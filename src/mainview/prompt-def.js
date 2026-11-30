@@ -633,6 +633,24 @@ ${_safeYamlFence(yamlDef)}
     o.JS_TO_YAML_USER_PROMPT = ENG_JS_TO_YAML_USER_PROMPT;
     o.JS_TO_YAML_RETRY_USER_PROMPT = ENG_JS_TO_YAML_RETRY_USER_PROMPT;
 
+    // [日本語対訳メモ]（AIには送られない）イベントのJSコードを、非プログラマー向けの日本語で解説させるプロンプト
+    // （＝JSタブの「📖 解説」）。JS_TO_YAMLと違い、YAMLの形（on_success/on_error等）は出させず、
+    // 「description」と「actions」だけを出させる（コードに無い成功/エラー処理を書き足す誤りを構造的に避けるため）。
+    const ENG_CODE_EXPLAIN_SYS_PROMPT = function ({ widgetsCtx, tablesCtx }) {
+        return _fillTpl(_loadPromptTpl("code-explain.sys.eng.md"), {
+            widgetsCtx: widgetsCtx || "(No widgets)",
+            tablesCtx: tablesCtx || "(No DB tables)",
+        }).trim() + "\n";
+    };
+    const ENG_CODE_EXPLAIN_USER_PROMPT = function (jsCode, usedWidgetNames) {
+        return _fillTpl(_loadPromptTpl("code-explain.user.eng.md"), {
+            jsCode: jsCode.trim(),
+            usedWidgets: (usedWidgetNames && usedWidgetNames.length > 0) ? usedWidgetNames.join(", ") : "(none)",
+        });
+    };
+    o.CODE_EXPLAIN_SYS_PROMPT = ENG_CODE_EXPLAIN_SYS_PROMPT;
+    o.CODE_EXPLAIN_USER_PROMPT = ENG_CODE_EXPLAIN_USER_PROMPT;
+
     // [プロンプト]自然言語要求からフォームデザインYAMLを生成
     // [日本語対訳メモ]（AIには送られない。内容確認用の要約）
     // 「画面デザインYAMLドラフト生成」（✨ YAMLドラフト生成ボタン）用プロンプト。

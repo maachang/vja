@@ -676,6 +676,48 @@ const _testJsToYamlGenerateFull = async (p: { wid: number | string; evName: stri
         return { ok: false, error: e.message };
     }
 };
+// 「📖 解説」（codeExplainGenerate）の実機E2E用。JSを仕込んでエディタを開き、ボタン操作フローを実行して、
+// 解説欄（#js-explain）の状態と、JS/YAMLが書き換わっていないことを返す。evNameが空のJSなら「JSが空」の経路を見る
+const _testExplainFull = async (p: { wid: number | string; evName: string; js: string }) => {
+    const g = window as any;
+    const el = (id: string) => document.getElementById(id) as any;
+    try {
+        const isApp = p.wid === "appev";
+        const isForm = p.wid === "form";
+        if (isApp) {
+            const pi = g.getProjectData().projectInfo;
+            if (!pi.appEvents) pi.appEvents = {};
+            pi.appEvents[p.evName] = p.js;
+            g.openAppEvents(p.evName);
+        } else if (isForm) {
+            const f = g.getProjectData().forms[g.getProjectData().curFormIdx];
+            if (!f.events) f.events = {};
+            f.events["_js_" + p.evName] = p.js;
+            g.openFormYaml(p.evName);
+        } else {
+            const w = g.getWidget(p.wid);
+            if (!w) return { ok: false, error: `ウィジェットが見つかりません: id=${p.wid}` };
+            if (!w.jsCode) w.jsCode = {};
+            w.jsCode[p.evName] = p.js;
+            g.openYaml(p.wid, p.evName);
+        }
+        const before = { js: el("js-ta")?.value ?? null, yaml: el("yaml-ta")?.value ?? null };
+        const hasBtn = !!el("ai-explain-btn");
+        // pvCallは戻り値を返さず待てないため、ボタンが呼ぶ登録済み関数を直接呼ぶ（登録されていなければ例外で失敗させる）
+        await g.pvRegistry.yamlExplain();
+        const after = { js: el("js-ta")?.value ?? null, yaml: el("yaml-ta")?.value ?? null };
+        g.yamlTabSwitch("js"); // 解説欄はJSタブにあるので、画面確認（スクリーンショット）用にJSタブを表示しておく
+        return {
+            ok: true, hasBtn,
+            boxOpen: el("js-explain")?.open ?? null,
+            body: el("js-explain-body")?.textContent ?? null,
+            jsUnchanged: before.js === after.js, yamlUnchanged: before.yaml === after.yaml,
+            prompt: g.__vjaLastPrompt || null,
+        };
+    } catch (e: any) {
+        return { ok: false, error: e.message };
+    }
+};
 const _testGetLastPrompt = () => {
     const g = window as any;
     return { ok: true, prompt: g.__vjaLastPrompt || null };
@@ -825,6 +867,7 @@ const rpc = Electroview.defineRPC({
             testGetFormEvent: _testGetFormEvent,
             testGetAppEvent: _testGetAppEvent,
             testJsToYamlGenerateFull: _testJsToYamlGenerateFull,
+            testExplainFull: _testExplainFull,
             testOpenTableEdit: _testOpenTableEdit,
             testOpenValidationEdit: _testOpenValidationEdit,
             testRenderCloudModal: _testRenderCloudModal,

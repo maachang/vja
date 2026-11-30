@@ -47,6 +47,7 @@ function openAppEvents(evKey) {
     pvRegister("yamlSave", saveAppEvent);
     pvRegister("yamlTextToYaml", () => textToYamlGenerate("appev", evKey));
     pvRegister("yamlJsToYaml", () => jsToYamlGenerate("appev", evKey));
+    pvRegister("yamlExplain", () => codeExplainGenerate("appev", evKey));
     pvRegister("yamlAiGen", () => yamlAiGenerate("appev", evKey));
     pvRegister("yamlAiGenRandom", () => yamlAiGenerate("appev", evKey, _getBoostedTemperature()));
     pvRegister("yamlMockCheck", () => manualMockCheck(true, evKey, undefined, "appev"));

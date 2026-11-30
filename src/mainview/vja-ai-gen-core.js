@@ -1120,10 +1120,49 @@ async function jsToYamlGenerate(wid, evName) {
     }));
 }
 
+// ── 📖 解説（JSコード→日本語の解説。JSタブ内の折りたたみ欄に表示するだけで、YAMLやJSは書き換えない） ──
+// 本体（DOM非依存）。jsCodeを日本語で解説した文字列（「説明:」「アクション:」の形）を返す。失敗時は例外を投げる。
+// aiChatOnce（画面操作なし）を使うので、ローディングモーダルでエディタのDOMが消えることはない。
+async function generateCodeExplain(wid, evName, jsCode, domOverride = null) {
+    const isAppEvent = (wid === "appev");
+    const isFormEvent = (wid === "form");
+    const { allWidgetsCtx, tablesCtx } = buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, false, domOverride);
+    const sysPrompt = _PROMPT_DEF.CODE_EXPLAIN_SYS_PROMPT({ widgetsCtx: allWidgetsCtx, tablesCtx: tablesCtx });
+    const userPrompt = _PROMPT_DEF.CODE_EXPLAIN_USER_PROMPT(jsCode, findWidgetNamesInCode(jsCode));
+    const raw = await aiChatOnce(sysPrompt, userPrompt);
+    const stripped = raw.replace(/^```[a-z]*\n?/i, "").replace(/\n?```$/i, "").trim();
+    return _convertTextToYamlEngKeysToJp(stripped);
+}
+
+// 「📖 解説」ボタンの入口。JSタブのコードを解説し、JSタブ下の折りたたみ欄（#js-explain）へ表示する。
+async function codeExplainGenerate(wid, evName) {
+    if (!(await ensureAiEnabled())) return;
+    const jsCode = $("js-ta")?.value?.trim() || "";
+    if (!jsCode) {
+        showToast("JSタブにコードがありません（先にJSコードを生成または記述してください）");
+        return;
+    }
+    // 解説欄は aiChatOnce の await 後に書く。エディタが閉じられていれば欄が無いので何もしない
+    const box = $("js-explain");
+    const body = $("js-explain-body");
+    if (!box || !body) return;
+    box.open = true;
+    body.textContent = "解説を作成中…";
+    const domOverride = { yamlCur: $("yaml-ta")?.value || "", addPrompt: "" };
+    try {
+        const text = await generateCodeExplain(wid, evName, jsCode, domOverride);
+        const bodyNow = $("js-explain-body");
+        if (bodyNow) bodyNow.textContent = text;
+    } catch (e) {
+        const bodyNow = $("js-explain-body");
+        if (bodyNow) bodyNow.textContent = "解説を作成できませんでした: " + (e?.message || e);
+    }
+}
+
 Object.assign(window, {
     buildTablesCtxText, getVjaApiWhitelist, narrowTablesByRequest, buildGenPromptContext,
     findMissingAwaits, fixMissingAwaits, stripTsTypeAnnotations, fixByteMojibake, findUnknownWidgetNames, formatJsCode, escapeRegExp,
     generateEventJs, yamlAiGenerate,
     generateTextToYaml, textToYamlGenerate,
-    generateJsToYaml, jsToYamlGenerate, findWidgetNamesInCode, isYamlActionsEmpty,
+    generateJsToYaml, jsToYamlGenerate, generateCodeExplain, codeExplainGenerate, findWidgetNamesInCode, isYamlActionsEmpty,
 });

@@ -294,7 +294,12 @@ style="height:30px;background:var(--bg3);border:1px solid var(--border);border-r
 <div class="js-hl-wrap">
 <div class="js-hl-bg" id="js-hl"></div>
 <textarea class="yaml" id="js-ta" autocorrect="off" autocapitalize="off" spellcheck="false" <%- attrInput %> <%- attrScroll %> placeholder="// AIでJavaScriptを生成、または直接編集できます"><%= curJs %></textarea>
-</div></div></div></div>
+</div></div></div>
+<details class="js-explain" id="js-explain">
+<summary>📖 解説（AIによる推測です。実際の動作と違うことがあります）</summary>
+<div class="js-explain-body" id="js-explain-body">上の「📖 解説」ボタンで、JSコードの内容を日本語で説明します。</div>
+</details>
+</div>
 </script>
 
 <script type="text/vja-tpl" id="ye-tpl-default-ai-bar">
@@ -303,6 +308,7 @@ style="height:30px;background:var(--bg3);border:1px solid var(--border);border-r
 <input id="ai-prompt-in" placeholder="AIへの補足指示（任意）" style="flex:1">
 <button class="yaml-ai-btn" id="ai-gen-yaml-btn" title="依頼内容からイベントYAMLドラフトを作成します" <%- attrGenYaml %>>✨ YAMLドラフト生成</button>
 <button class="yaml-ai-btn" id="ai-js-to-yaml-btn" title="JSタブのコードの内容からイベントYAMLを書き起こします" <%- attrJsToYaml %>>📖 JSからYAML化</button>
+<button class="yaml-ai-btn" id="ai-explain-btn" title="JSタブのコードの内容を日本語で解説します（JSタブの下に表示。YAMLやJSは書き換えません）" <%- attrExplain %>>📖 解説</button>
 <button class="yaml-ai-btn" id="ai-gen-random-btn" title="temperatureを一時的に上げて再生成します（同じ間違いを繰り返す場合に）" <%- attrGenRandom %>>🎲 再生成</button>
 <button class="yaml-ai-btn" id="ai-gen-btn" <%- attrGen %>><%= genLabel %></button>
 <span class="yaml-ai-right-spacer" id="ai-status"></span>

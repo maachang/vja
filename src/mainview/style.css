@@ -2465,6 +2465,27 @@ textarea.yaml:focus {
     display: flex
 }
 
+/* JSタブ下の「📖 解説」折りたたみ欄 */
+.js-explain {
+    flex: none;
+    border-top: 1px solid var(--border);
+    background: var(--bg2);
+    font-size: 12px
+}
+
+.js-explain summary {
+    cursor: pointer;
+    padding: 4px 8px
+}
+
+.js-explain-body {
+    max-height: 180px;
+    overflow: auto;
+    padding: 4px 12px 8px;
+    white-space: pre-wrap;
+    user-select: text
+}
+
 /* ── JavaScript シンタックスハイライト ── */
 .js-hl-wrap {
     position: relative;

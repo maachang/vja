@@ -356,6 +356,7 @@ function openFormYaml(evName) {
     pvRegister("yamlSave", () => saveFormYaml(evName));
     pvRegister("yamlTextToYaml", () => textToYamlGenerate("form", evName));
     pvRegister("yamlJsToYaml", () => jsToYamlGenerate("form", evName));
+    pvRegister("yamlExplain", () => codeExplainGenerate("form", evName));
     pvRegister("yamlAiGen", () => yamlAiGenerate("form", evName));
     pvRegister("yamlAiGenRandom", () => yamlAiGenerate("form", evName, _getBoostedTemperature()));
     pvRegister("yamlMockCheck", () => manualMockCheck(false, evName, undefined, "form"));
