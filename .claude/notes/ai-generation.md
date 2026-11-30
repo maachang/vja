@@ -155,3 +155,13 @@ vjaの中核コンセプトである「AIに雛形を作ってもらい、それ
 - 機械的な後処理（`_fixWidgetNameCase`、`generateTextToYaml`）: ウィジェット名が種別名と大文字小文字しか違わない場合（既定名の`Picture`/`Button`等）、YAML中の小文字化された語を正しい名前へ戻す。対象はそのウィジェットだけ（それ以外の名前は書き換える根拠が無い）。前後が識別子文字の語（`isPicture`等）は触らない
 - 画像0件のプロジェクトでも、②③のルールが増えるぶん、ドラフト生成のシステムプロンプトは従来と変わる（画像セクションだけが出ない）
 - 検証（2026-10-11、qwen2.5-coder-7b・temp0.3・各10回、ウィジェットはPicture/imgReceipt＋画像「領収書」「ロゴ」・テーブル0件）: 判定は「ウィジェット名が大文字小文字まで一致」「DB/テーブル/SQL/保存の語が無い」「領収書への切り替えの意図」の3条件。修正前は`Picture/画像一覧`0/10、`「Picture」/切り替え`0/10、`「imgReceipt」/切り替え`2/10。修正後は3つとも10/10。修正後の測定には`_fixWidgetNameCase`相当の是正を含む（プロンプトだけの効果は未分離）。修正前は画像名一覧を渡していない。測定したのはドラフト生成まで（ドラフト→JS生成の段階は未測定）
+
+# 📖 解説（JSコード→日本語の解説、2026-11-30）
+
+- JSタブの下にある折りたたみ欄（`#js-explain`）へ、イベントのJSコードの日本語解説を表示する。AIバーの「📖 解説」ボタンから呼ぶ（`pvRegister("yamlExplain", …)`をフォーム/ウィジェット/アプリイベントの3入口に登録）。**YAMLもJSも書き換えない**。欄の見出しに「AIによる推測です」の注記を出す
+- 実装: `generateCodeExplain`（DOM非依存本体）/`codeExplainGenerate`（ボタンの入口）、`vja-ai-gen-core.js`。プロンプトは`prompts/code-explain.{sys,user,retry.user}.eng.md`。出力は`description:`/`actions:`だけで、`_convertTextToYamlEngKeysToJp`で日本語キーへ変換する
+- **`aiChatOnce`（画面操作なし）を使う**。`runAiGenerate`だとローディングモーダルでエディタのDOMが消え（DOM読み取りタイミング事故、`mcp-test.md`）、解説欄へ書けない。生成中は欄に「解説を作成中…」を出し、完了時に欄が無ければ（エディタが閉じられた）何もしない
+- **専用プロンプトにした理由（2026-11-30、7B）**: 既存の「JSからYAML化」の出力は、構造は良い（分岐・繰り返し・名前保持）が、`on_success`/`on_error`にコードに無い内容を書いた（ログインで「トーストで完了を出力」、CSV出力で別の文言）。変数名（「rowsに格納」）の漏れ、`tables:`の欠落もあった。専用プロンプトで`description`と`actions`だけを出させたところ、5件のコードで作り話は出なかった
+- **ウィジェット名の言い換え（既知の弱さ）と対応**: 7Bは`testSearchInput`を「検索ボックス」、`testResultGrid`を「結果グリッド」に言い換える（実機フローで再現。プロンプトで禁止しても守らない）。対応は`generateJsToYaml`と同じ方式で、`findWidgetNamesInCode`で欠けた名前を検出し、指摘して**1回だけ**やり直し、欠けが減った時だけ採用する。実機のケースA（検索）はNG→OK。ただし確認は各シナリオ1回（temperature 0）で、名前保持率の測定は未実施。検査対象は手順内の名前で、「説明:」の1文は言い換わることがある
+- 実機確認（2026-11-30、実アプリ・実LLM 7B）: `bridge.ts`の`testExplainFull`（テスト専用）と、`.claudeWork/explain-e2e.ts`（Git管理外）で、ウィジェットClick/フォームLoad/アプリOnStart/JS空の4ケース。ボタン・解説欄・JS/YAML不変・空JS時に欄が動かないことを確認。見た目はvjaのウィンドウだけのスクリーンショット（`xwininfo`でID取得→`import -window <ID>`）で確認した（`-window root`は無関係なウィンドウも写るので使わない）。**撮影直後の画像が古いことがあるので、タブ切替などの直後は少し待ってから撮る**
+- テスト用vjaの停止は、`ss -ltnp | grep :4570`のPIDと`vja-dev/bin/launcher`のPIDをkillする（`pkill -f`は自分のシェルを落とす）
