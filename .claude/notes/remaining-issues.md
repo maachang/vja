@@ -3,7 +3,7 @@
 # 未対応・残課題(随時更新)
 
 - 【将来対応検討】ウィザードのシステムモデル定義（`src/wizard-system-models/`）を、カラム構成生成プロンプト（`ENG_TABLE_SCHEMA_GEN_SYS_PROMPT`、テーブル管理「✨ AI生成」と共有）にも反映したい場合、共有プロンプトの関数シグネチャ改修が必要。現状は未着手（詳細は`wizard.md`の「ウィザードのシステムモデル定義」節参照）
-- 【2026-11-30 対応済み】生成コードの日本語解説機能: JSタブの「📖 解説」ボタンとして実装した（`generateCodeExplain`/`codeExplainGenerate`、`vja-ai-gen-core.js`）。経緯と現行仕様は`ai-generation.md`の「📖 解説」節。先に実装した「📖 JSからYAML化」（2026-10-08）は、`on_success`/`on_error`にコードに無い内容を書く問題があり、解説の代わりには不十分だった。未対応: 名前保持率の体系的な測定、Windows/Macでの画面確認。
+- 【2026-11-30 対応済み】生成コードの日本語解説機能: JSタブの「📖 解説」ボタンとして実装した（`generateCodeExplain`/`codeExplainGenerate`、`vja-ai-gen-core.js`）。経緯と現行仕様は`ai-generation.md`の「📖 解説」節。先に実装した「📖 JSからYAML化」（2026-10-08）は、`on_success`/`on_error`にコードに無い内容を書く問題があり、解説の代わりには不十分だった。名前保持率は測定済み（単一名92%、複数名79%、やり直しの効果は低い。詳細は`ai-generation.md`）。対応は利用者の反応待ち。未対応: Windows/Macでの画面確認。
 - 【将来対応検討】vjaランタイムAPIの拡充候補（優先度低・未着手）:
   - 印刷・帳票機能（vja.io.print/printElementはwindow.print()呼び出しのみで、ページ設定・ヘッダーフッター・複数レコード帳票レイアウトが無い）
   - グローバルホットキー登録（F5=保存等、画面全体のショートカット登録手段が無い。VB6のKeyPreview相当）
