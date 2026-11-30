@@ -14,3 +14,4 @@
 14-cloud-aws.md
 15-notifications.md
 16-images.md
+17-file-exchange.md
