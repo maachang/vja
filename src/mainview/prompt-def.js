@@ -648,6 +648,15 @@ ${_safeYamlFence(yamlDef)}
             usedWidgets: (usedWidgetNames && usedWidgetNames.length > 0) ? usedWidgetNames.join(", ") : "(none)",
         });
     };
+    // [日本語対訳メモ]（AIには送られない）解説にコード中のウィジェット名が欠けていた時の、1回だけのやり直し用（JS_TO_YAML_RETRY_USER_PROMPTと同じ方式）。
+    const ENG_CODE_EXPLAIN_RETRY_USER_PROMPT = function (originalUser, previousText, missingNames) {
+        return _fillTpl(_loadPromptTpl("code-explain.retry.user.eng.md"), {
+            originalUser: originalUser.trim(),
+            previousText: previousText.trim(),
+            missingNames: missingNames.join(", "),
+        });
+    };
+    o.CODE_EXPLAIN_RETRY_USER_PROMPT = ENG_CODE_EXPLAIN_RETRY_USER_PROMPT;
     o.CODE_EXPLAIN_SYS_PROMPT = ENG_CODE_EXPLAIN_SYS_PROMPT;
     o.CODE_EXPLAIN_USER_PROMPT = ENG_CODE_EXPLAIN_USER_PROMPT;
 

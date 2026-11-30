@@ -1129,9 +1129,22 @@ async function generateCodeExplain(wid, evName, jsCode, domOverride = null) {
     const { allWidgetsCtx, tablesCtx } = buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, false, domOverride);
     const sysPrompt = _PROMPT_DEF.CODE_EXPLAIN_SYS_PROMPT({ widgetsCtx: allWidgetsCtx, tablesCtx: tablesCtx });
     const userPrompt = _PROMPT_DEF.CODE_EXPLAIN_USER_PROMPT(jsCode, findWidgetNamesInCode(jsCode));
-    const raw = await aiChatOnce(sysPrompt, userPrompt);
-    const stripped = raw.replace(/^```[a-z]*\n?/i, "").replace(/\n?```$/i, "").trim();
-    return _convertTextToYamlEngKeysToJp(stripped);
+    const stripFence = (t) => t.replace(/^```[a-z]*\n?/i, "").replace(/\n?```$/i, "").trim();
+    let text = stripFence(await aiChatOnce(sysPrompt, userPrompt));
+    // コード中のウィジェット名が解説から欠けていたら（「検索ボックス」のような言い換え）、欠けた名前を指摘して
+    // 1回だけやり直す。やり直しで欠けが減った時だけ採用する（JS→YAML化のgenerateJsToYamlと同じ方式）
+    const namesInCode = findWidgetNamesInCode(jsCode);
+    const missing0 = namesInCode.filter(n => !text.includes(n));
+    if (missing0.length > 0) {
+        window.vja?.log?.debug?.("[AI検証] 解説でウィジェット名が欠けたため、やり直します: " + missing0.join(", "));
+        try {
+            const retry = stripFence(await aiChatOnce(sysPrompt, _PROMPT_DEF.CODE_EXPLAIN_RETRY_USER_PROMPT(userPrompt, text, missing0)));
+            if (namesInCode.filter(n => !retry.includes(n)).length < missing0.length) text = retry;
+        } catch (e) {
+            // やり直しの失敗は、最初の解説をそのまま使う（解説自体は得られているため）
+        }
+    }
+    return _convertTextToYamlEngKeysToJp(text);
 }
 
 // 「📖 解説」ボタンの入口。JSタブのコードを解説し、JSタブ下の折りたたみ欄（#js-explain）へ表示する。
