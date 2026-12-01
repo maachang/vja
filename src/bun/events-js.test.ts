@@ -1,0 +1,101 @@
+import { describe, expect, test } from "bun:test";
+import { buildEventsJs } from "./events-js";
+import { hotkeyFromEvent } from "../shared/hotkey";
+
+// 生成されたイベントJSを、偽のDOM上で実行して確かめる。
+// 実行ウィンドウの本物のキー入力は自動化できないため、「こう押された」というキーイベントを作って渡す
+// （ホットキーの照合そのものは、実行側の埋め込み関数が行うので、その結果を確認する）。
+const mkForm = (events: Record<string, string>, widgets: any[] = []): any => ({ cfg: { name: "F1" }, widgets, events });
+
+type Run = { listeners: Record<string, Function[]>; runs: any[][]; };
+// 生成JSの「DOMContentLoaded内の処理」を、偽のdocumentで実行する
+const runGenerated = (form: any, isMac = false): Run => {
+    const js = buildEventsJs(form, [form]);
+    const start = js.indexOf("document.addEventListener('DOMContentLoaded', function() {");
+    expect(start).toBeGreaterThan(-1);
+    const inner = js.slice(start).replace("document.addEventListener('DOMContentLoaded', function() {", "").replace(/\}\);\s*$/, "");
+    const listeners: Record<string, Function[]> = {};
+    const runs: any[][] = [];
+    const doc: any = {
+        addEventListener: (t: string, f: Function) => (listeners[t] ||= []).push(f),
+        getElementById: () => null,
+    };
+    const fake: any = { platform: isMac ? "MacIntel" : "Linux" };
+    new Function("document", "_vjaRun", "_vjaB64", "navigator", inner)(
+        doc, (...a: any[]) => runs.push(a.slice(0, 2).concat(a[3] ?? null)), {}, fake,
+    );
+    return { listeners, runs };
+};
+const press = (r: Run, o: any) => {
+    let prevented = false;
+    const ev = { key: "", code: "", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, repeat: false, preventDefault: () => { prevented = true; }, ...o };
+    r.runs.length = 0;
+    (r.listeners["keydown"] || []).forEach((f) => f(ev));
+    return { runs: r.runs.map((x) => JSON.stringify(x)), prevented };
+};
+
+describe("buildEventsJs: ホットキー", () => {
+    const form = mkForm({
+        "HotKey:ctrl+s": "x", "_js_HotKey:ctrl+s": "1;",
+        "HotKey:F5": "x", "_js_HotKey:F5": "1;",
+        "HotKey:Ctrl+Q": "x", "_js_HotKey:Ctrl+Q": "",       // JSが空は登録しない
+        "HotKey:Alt+S": "x", "_js_HotKey:Alt+S": "1;",        // 使えない書式は無視
+        "HotKey:bad": "x", "_js_HotKey:bad": "1;",
+        "KeyDown": "x", "_js_KeyDown": "1;",
+    });
+    test("Ctrl+SとF5が実行され、ブラウザ標準の動作が止まる。表記ゆれ(ctrl+s)も正規形で照合される", () => {
+        const r = runGenerated(form);
+        const s = press(r, { key: "s", code: "KeyS", ctrlKey: true });
+        expect(s.prevented).toBe(true);
+        expect(s.runs).toContain(JSON.stringify(["form", "HotKey:ctrl+s", { type: "hotKey", hotkey: "Ctrl+S" }]));
+        const f = press(r, { key: "F5", code: "F5" });
+        expect(f.prevented).toBe(true);
+        expect(f.runs).toContain(JSON.stringify(["form", "HotKey:F5", { type: "hotKey", hotkey: "F5" }]));
+    });
+    test("別のキー・修飾キーの違い・長押し・Altつきでは実行されない（フォームのKeyDownは別に動く）", () => {
+        const r = runGenerated(form);
+        for (const o of [
+            { key: "s", code: "KeyS" },                                     // 単独のS
+            { key: "S", code: "KeyS", ctrlKey: true, shiftKey: true },      // Ctrl+Shift+S
+            { key: "s", code: "KeyS", ctrlKey: true, altKey: true },        // Ctrl+Alt+S
+            { key: "F5", code: "F5", repeat: true },                        // 長押し
+            { key: "q", code: "KeyQ", ctrlKey: true },                      // JSが空のCtrl+Q
+            { key: "s", code: "KeyS", altKey: true },                       // Alt+S（無視された登録）
+        ]) {
+            const p = press(r, o);
+            expect(p.prevented).toBe(false);
+            expect(p.runs.filter((x) => x.includes("HotKey"))).toEqual([]);
+        }
+    });
+    test("書式が不正なHotKeyは、通常のイベント（dom名 hotkey:xxx）として登録されない", () => {
+        const r = runGenerated(form);
+        expect(Object.keys(r.listeners).filter((k) => k.startsWith("hotkey"))).toEqual([]);
+        expect(Object.keys(r.listeners)).toContain("keydown");
+    });
+    test("MacではCmd(metaKey)がCtrlとして照合され、本物のCtrlは一致しない", () => {
+        const r = runGenerated(form, true);
+        expect(press(r, { key: "s", code: "KeyS", metaKey: true }).prevented).toBe(true);
+        expect(press(r, { key: "s", code: "KeyS", ctrlKey: true }).prevented).toBe(false);
+    });
+    test("生成側の正規形と、キーイベントからの変換結果が同じ文字列になる（デザイナーの登録ダイアログと同じ関数）", () => {
+        expect(hotkeyFromEvent({ key: "s", code: "KeyS", ctrlKey: true } as any, false)).toBe("Ctrl+S");
+    });
+    test("ホットキーが無いフォームでは、ホットキー用の関数を出力しない", () => {
+        const js = buildEventsJs(mkForm({ "KeyDown": "x", "_js_KeyDown": "1;" }), []);
+        expect(js).not.toContain("_vjaEvToHotkey");
+    });
+});
+
+describe("buildEventsJs: 既存のイベント", () => {
+    test("フォームのLoadは直接実行し、KeyDownはdocumentのkeydownに登録する", () => {
+        const form = mkForm({ "Load": "x", "_js_Load": "1;", "KeyDown": "x", "_js_KeyDown": "1;" });
+        const r = runGenerated(form);
+        expect(r.runs.map((x) => x.slice(0, 2).join(":"))).toContain("form:Load");
+        expect(Object.keys(r.listeners)).toContain("keydown");
+    });
+    test("JSが空のイベントは登録しない", () => {
+        const form = mkForm({ "Click": "x", "_js_Click": "" });
+        const r = runGenerated(form);
+        expect(Object.keys(r.listeners)).not.toContain("click");
+    });
+});

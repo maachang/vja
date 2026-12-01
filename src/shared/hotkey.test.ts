@@ -5,27 +5,35 @@ describe("normalizeHotkey", () => {
     test("大文字小文字・順序を正規形にする", () => {
         expect(normalizeHotkey("ctrl+s")).toBe("Ctrl+S");
         expect(normalizeHotkey("Shift+Ctrl+f5")).toBe("Ctrl+Shift+F5");
-        expect(normalizeHotkey("alt+ctrl+shift+a")).toBe("Ctrl+Alt+Shift+A");
+        expect(normalizeHotkey("shift+ctrl+a")).toBe("Ctrl+Shift+A");
         expect(normalizeHotkey("escape")).toBe("Escape");
-        expect(normalizeHotkey("ctrl+pagedown")).toBe("Ctrl+PageDown");
+        expect(normalizeHotkey("ctrl+enter")).toBe("Ctrl+Enter");
     });
     test("不正な書式はnull", () => {
-        for (const s of ["", "Ctrl+", "+S", "Ctrl+Ctrl+S", "Foo+S", "F13", "F0", "Ctrl+/", "Ctrl+SS", "Ctrl"]) expect(normalizeHotkey(s)).toBeNull();
+        for (const s of ["", "Ctrl+", "+S", "Ctrl+Ctrl+S", "Foo+S", "F13", "F0", "Ctrl+/", "Ctrl+SS", "Ctrl", "Alt+S", "Ctrl+Alt+S", "Ctrl+ArrowLeft", "Ctrl+Home", "Ctrl+Delete", "Ctrl+Tab", "Shift+Tab", "Tab", "Ctrl+Space", "Ctrl+PageDown", "Ctrl+Insert"]) expect(normalizeHotkey(s)).toBeNull();
     });
 });
 
 describe("validateHotkey", () => {
     test("F1〜F12・Escape・Ctrl/Alt組み合わせはOK", () => {
-        for (const s of ["F5", "Escape", "Ctrl+S", "Alt+1", "Ctrl+Shift+S", "Shift+F5"]) expect(validateHotkey(s)).toBeNull();
+        for (const s of ["F5", "Escape", "Ctrl+S", "Ctrl+1", "Ctrl+Shift+S", "Shift+F5", "Ctrl+Enter"]) expect(validateHotkey(s)).toBeNull();
     });
     test("修飾キーなしの文字キー・Shiftだけは不可", () => {
         expect(validateHotkey("S")).toContain("Ctrl");
         expect(validateHotkey("Enter")).toContain("Ctrl");
         expect(validateHotkey("Shift+S")).toContain("Shift");
     });
+    test("Altとの組み合わせは不可（環境によってページに届かないため）", () => {
+        for (const s of ["Alt+S", "Ctrl+Alt+S", "alt+1", "Alt+F4"]) expect(validateHotkey(s)).toContain("Alt");
+    });
+    test("カーソル移動・削除・フォーカス移動のキーは不可", () => {
+        for (const s of ["Ctrl+ArrowLeft", "Ctrl+Home", "Ctrl+Delete", "Tab", "Shift+Tab", "Ctrl+Tab"]) expect(validateHotkey(s)).not.toBeNull();
+    });
     test("入力欄で使うキーは不可", () => {
         for (const s of ["Ctrl+C", "ctrl+v", "Ctrl+X", "Ctrl+A", "Ctrl+Z", "Ctrl+Y"]) expect(validateHotkey(s)).toContain("登録できません");
-        expect(validateHotkey("Ctrl+Shift+Z")).toBeNull();
+        expect(validateHotkey("Ctrl+Shift+Z")).toContain("登録できません");
+        expect(validateHotkey("Ctrl+Shift+V")).toContain("登録できません");
+        expect(validateHotkey("Ctrl+Shift+X")).toBeNull();
     });
     test("登録済みは不可（表記ゆれも同じ扱い）", () => {
         expect(validateHotkey("ctrl+s", ["Ctrl+S"])).toContain("すでに");
@@ -51,13 +59,16 @@ describe("hotkeyFromEvent", () => {
         expect(hotkeyFromEvent(ev({ key: "s", code: "KeyS", metaKey: true }), true)).toBe("Ctrl+S");
         expect(hotkeyFromEvent(ev({ key: "s", code: "KeyS", ctrlKey: true }), true)).toBe("S");
     });
-    test("MacのAlt+英字は文字化けしたkeyでなくcodeを使う", () => {
-        expect(hotkeyFromEvent(ev({ key: "å", code: "KeyA", altKey: true }), true)).toBe("Alt+A");
+    test("Altを押している間は、Altなしのホットキーと一致しない（Ctrl+Alt+SがCtrl+Sとして動かない）", () => {
+        const r = hotkeyFromEvent(ev({ key: "å", code: "KeyA", altKey: true }), true);
+        expect(r).toBe("Alt+A");
+        expect(r).not.toBe(normalizeHotkey("A")!);
+        expect(hotkeyFromEvent(ev({ key: "s", code: "KeyS", ctrlKey: true, altKey: true }), false)).not.toBe("Ctrl+S");
     });
     test("F5・Escape・数字・空白", () => {
         expect(hotkeyFromEvent(ev({ key: "F5", code: "F5" }), false)).toBe("F5");
         expect(hotkeyFromEvent(ev({ key: "Esc" }), false)).toBe("Escape");
-        expect(hotkeyFromEvent(ev({ key: "1", code: "Digit1", altKey: true }), false)).toBe("Alt+1");
+        expect(hotkeyFromEvent(ev({ key: "1", code: "Digit1", ctrlKey: true }), false)).toBe("Ctrl+1");
         expect(hotkeyFromEvent(ev({ key: " ", code: "Space", ctrlKey: true }), false)).toBe("Ctrl+Space");
     });
     test("修飾キーだけ・変換中は空文字", () => {

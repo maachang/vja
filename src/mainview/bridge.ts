@@ -683,6 +683,34 @@ const _testJsToYamlGenerateFull = async (p: { wid: number | string; evName: stri
 };
 // 「📖 解説」（codeExplainGenerate）の実機E2E用。JSを仕込んでエディタを開き、ボタン操作フローを実行して、
 // 解説欄（#js-explain）の状態と、JS/YAMLが書き換わっていないことを返す。evNameが空のJSなら「JSが空」の経路を見る
+// ホットキー登録ダイアログ（openHotkeyAddModal）に、キー押下イベントを送る（テスト専用）。
+// 事前に testOpenModal({fn:"openHotkeyAddModal"}) でダイアログを開いておく。入力欄の値・メッセージ・有効判定を返す
+const _testHotkeyKey = (p: { key: string; code?: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; shiftKey?: boolean }) => {
+    try {
+        const input = document.getElementById("hk-input");
+        if (!input) return { ok: false, error: "登録ダイアログが開いていません" };
+        input.value = "";
+        const msg = document.getElementById("hk-msg");
+        if (msg) msg.textContent = "";
+        delete (input as any).dataset.valid;
+        const ev = new KeyboardEvent("keydown", { key: p.key, code: p.code || "", ctrlKey: !!p.ctrlKey, metaKey: !!p.metaKey, altKey: !!p.altKey, shiftKey: !!p.shiftKey, bubbles: true, cancelable: true });
+        input.dispatchEvent(ev);
+        return { ok: true, value: (input as HTMLInputElement).value, message: msg?.textContent ?? "", valid: (input as any).dataset.valid === "1", defaultPrevented: ev.defaultPrevented };
+    } catch (e: any) {
+        return { ok: false, error: e.message };
+    }
+};
+// 登録ダイアログの「追加」を実行し、現在のフォームのHotKeyイベント名一覧を返す（テスト専用）
+const _testHotkeyAdd = () => {
+    const g = window as any;
+    try {
+        g.addHotkeyEvent();
+        const f = g.getProjectData().forms[g.getProjectData().curFormIdx];
+        return { ok: true, hotkeys: Object.keys(f.events || {}).filter((k) => k.startsWith("HotKey:")), dialogOpen: !!document.getElementById("hk-input") };
+    } catch (e: any) {
+        return { ok: false, error: e.message };
+    }
+};
 const _testExplainFull = async (p: { wid: number | string; evName: string; js: string }) => {
     const g = window as any;
     const el = (id: string) => document.getElementById(id) as any;
@@ -873,6 +901,8 @@ const rpc = Electroview.defineRPC({
             testGetAppEvent: _testGetAppEvent,
             testJsToYamlGenerateFull: _testJsToYamlGenerateFull,
             testExplainFull: _testExplainFull,
+            testHotkeyKey: _testHotkeyKey,
+            testHotkeyAdd: _testHotkeyAdd,
             testOpenTableEdit: _testOpenTableEdit,
             testOpenValidationEdit: _testOpenValidationEdit,
             testRenderCloudModal: _testRenderCloudModal,

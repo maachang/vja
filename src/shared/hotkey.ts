@@ -5,19 +5,19 @@
 //
 // 【AIメモ】
 // - 表記は「Ctrl+Alt+Shift+キー」の順に正規化する（例: "Ctrl+Shift+S"）。大文字小文字は区別しない入力を受け、出力は正規形。
+// - 対象は「1キーだけ（F1〜F12・Escape）」「Ctrl付き」「Shift付き」「Ctrl+Shift付き」。Altは対象外
+//   （WebView2ではAltの組み合わせが別イベントで届いたりホスト側に取られたりし、WebKitでもホストへ渡るため、環境によって届かない）。
 // - Macでは Cmd を "Ctrl" として扱う（isMac=true のとき metaKey を見る）。
-// - 英数字は KeyboardEvent.code（KeyS / Digit1）から取る。Alt+英字がMacで別の文字（å等）になるため、keyは使わない。
+// - 英数字は KeyboardEvent.code（KeyS / Digit1）から取る（Shift/IME/配列の違いでkeyの値が変わるため）。
 // - 修飾キーなしで登録できるのは F1〜F12 と Escape だけ（文字キー等は入力欄での入力を邪魔するため）。
+// - 矢印・Home/End・PageUp/Down・Delete・Insert・Space・Tab は使わない（入力欄のカーソル移動・削除・選択、フォーカス移動と重なるため）。
 // - 実行側へ埋め込む関数は HOTKEY_EVENT_JS（文字列）。TypeScript版と二重実装にならないよう、
 //   TS側（hotkeyFromEvent）もこの文字列を評価して使う。
 
 export const HOTKEY_PREFIX = "HotKey:";
 
-const NAMED_KEYS = [
-    "Escape", "Enter", "Space", "Insert", "Delete", "Home", "End", "PageUp", "PageDown",
-    "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
-];
-const MODS = ["Ctrl", "Alt", "Shift"];
+const NAMED_KEYS = ["Escape", "Enter"];
+const MODS = ["Ctrl", "Shift"];
 
 // キー名部分を正規形にする。使えないキーはnull
 const normalizeKeyName = (k: string): string | null => {
@@ -48,18 +48,22 @@ export const normalizeHotkey = (spec: string): string | null => {
 // 登録できるかの確認。問題があれば利用者向けの文言を、なければnullを返す
 // existing: 同じフォームで登録済みのホットキー（正規形）
 export const validateHotkey = (spec: string, existing: string[] = []): string | null => {
+    if (typeof spec === "string" && spec.split("+").some((p) => p.trim().toLowerCase() === "alt")) {
+        return "Altとの組み合わせは使えません（環境によってページに届かないため）。CtrlまたはShiftと組み合わせてください";
+    }
     const n = normalizeHotkey(spec);
-    if (!n) return "使えないキーです。英数字・F1〜F12・Escape・Enter・矢印キーなどと、Ctrl/Alt/Shiftの組み合わせが使えます";
+    if (!n) return "使えないキーです。英数字・F1〜F12・Escape・Enterと、Ctrl/Shiftの組み合わせが使えます";
     const parts = n.split("+");
     const key = parts[parts.length - 1];
     const hasMod = parts.length > 1;
-    if (!hasMod && !/^F[0-9]+$/.test(key) && key !== "Escape") {
-        return "文字キーなどは、Ctrl または Alt と組み合わせてください（入力欄での入力と重なるため）。単独で使えるのはF1〜F12とEscapeです";
+    const isFnOrEsc = /^F[0-9]+$/.test(key) || key === "Escape";
+    if (!hasMod && !isFnOrEsc) {
+        return "文字キーなどは、Ctrl と組み合わせてください（入力欄での入力と重なるため）。単独で使えるのはF1〜F12とEscapeです";
     }
-    if (hasMod && !parts.includes("Ctrl") && !parts.includes("Alt") && !/^F[0-9]+$/.test(key) && key !== "Escape") {
-        return "Shiftだけとの組み合わせは使えません。Ctrl または Alt と組み合わせてください";
+    if (hasMod && !parts.includes("Ctrl") && !isFnOrEsc) {
+        return "Shiftだけとの組み合わせは使えません。Ctrl と組み合わせてください";
     }
-    if (["Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+A", "Ctrl+Z", "Ctrl+Y"].includes(n)) {
+    if (["Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+A", "Ctrl+Z", "Ctrl+Y", "Ctrl+Shift+Z", "Ctrl+Shift+V"].includes(n)) {
         return n + " は、入力欄のコピー・貼り付け・元に戻す等に使われるため登録できません";
     }
     if (existing.some((e) => normalizeHotkey(e) === n)) return n + " は、すでに登録されています";
@@ -88,8 +92,8 @@ export const HOTKEY_EVENT_JS = `function _vjaEvToHotkey(e, isMac) {
   else name = k;
   var mods = [];
   if (isMac ? e.metaKey : e.ctrlKey) mods.push("Ctrl");
-  if (e.altKey) mods.push("Alt");
   if (e.shiftKey) mods.push("Shift");
+  if (e.altKey) mods.unshift("Alt");
   mods.push(name);
   return mods.join("+");
 }`;
