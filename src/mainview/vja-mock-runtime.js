@@ -292,6 +292,7 @@
             app: {
                 showDialog: async () => {},
                 showConfirm: async () => true,
+                showPrompt: async () => "",
                 closeWindow: () => {},
             },
             crypto: {

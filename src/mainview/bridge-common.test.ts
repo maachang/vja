@@ -144,6 +144,23 @@ describe("makeDialogHelpers", () => {
         expect(await dialog.showConfirm("sure?")).toBe(true);
     });
 
+    test("showPrompt: OKなら入力文字列、キャンセル(false)ならnull。初期値は既定で空文字", async () => {
+        const seen: any[] = [];
+        const w: any = {
+            vja: { ui: { loading: () => {} } },
+            showVjaPrompt: (m: string, d: string, cb: (v: any) => void) => { seen.push([m, d]); cb(m === "ok" ? "山田" : false); },
+        };
+        const dialog = makeDialogHelpers(w);
+        expect(await dialog.showPrompt("ok", "既定")).toBe("山田");
+        expect(await dialog.showPrompt("cancel")).toBeNull();
+        expect(seen).toEqual([["ok", "既定"], ["cancel", ""]]);
+    });
+
+    test("showPrompt: 空文字をOKで確定した場合は空文字（nullにしない）", async () => {
+        const w: any = { vja: { ui: { loading: () => {} } }, showVjaPrompt: (_m: string, _d: string, cb: (v: any) => void) => cb("") };
+        expect(await makeDialogHelpers(w).showPrompt("x")).toBe("");
+    });
+
     test("showDialog: vja/showVjaAlertが未定義でも例外にならず、Promiseは残る（呼び出し側の実装意図の確認）", () => {
         const w: any = {};
         const dialog = makeDialogHelpers(w);

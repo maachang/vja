@@ -11,6 +11,7 @@ vja.ui.loading: { args: [show:boolean, message?:string], return: "void", desc: "
 
 await vja.app.showDialog: { args: [message:string], return: "void", desc: "Shows a message dialog. MUST use await, including inside catch blocks (e.g., catch (e) { console.error(e.message, e); await vja.app.showDialog('...'); }). Forgetting await is a common mistake — do not omit it, even in error handling." }
 await vja.app.showConfirm: { args: [message:string], return: "boolean", desc: "Confirm dialog. OK=true, Cancel=false. Use ONLY when the YAML asks to confirm (確認 / YES・NO / OK・キャンセル). A plain 「…」とダイアログを表示する is vja.app.showDialog even if the next step says 「閉じられたら」 or 「その後」: that step simply runs after the dialog." }
+await vja.app.showPrompt: { args: [message:string, defaultValue?:string], return: "string|null", desc: "Input dialog with a text field. Returns the entered string on OK (may be an empty string), or null on Cancel. Use ONLY when the YAML asks to have the user type a value in a dialog (入力ダイアログ / 入力させる). Check for null before using the value (e.g., if (name === null) return;)." }
 vja.app.closeWindow: { args: [], return: "void", desc: "Closes the running app window. Same effect as clicking the titlebar's close (✕) button." }
 
 await vja.crypto.encrypt: { args: [text:string, key:string], return: "string", desc: "Encrypts text, returns a Base64 string. Counterpart: await vja.crypto.decrypt(b64:string, key:string) -> string (throws if key is wrong)." }

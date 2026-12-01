@@ -235,6 +235,14 @@ export const makeDialogHelpers = (w: any) => ({
             w.vja?.ui?.loading?.(false);
             w.showVjaDialog?.(message, (confirmed: boolean) => resolve(confirmed));
         }),
+    // 入力欄つきダイアログ。OKなら入力した文字列、キャンセルなら null を返す。
+    // 【AIメモ】showVjaPrompt（vja-runtime.js）はキャンセル時にコールバックへfalseを渡す
+    // （確認ダイアログと共通の_onVjaDialogCancelを使うため）。ここで文字列以外はnullへ統一する。
+    showPrompt: (message: string, defaultValue?: string) =>
+        new Promise<string | null>((resolve) => {
+            w.vja?.ui?.loading?.(false);
+            w.showVjaPrompt?.(message, defaultValue ?? "", (v: any) => resolve(typeof v === "string" ? v : null));
+        }),
 });
 
 

@@ -930,6 +930,18 @@ getKey()/getKeyCode()/isEnter()等はKeyDown/KeyUpイベント専用で、それ
       if (!ok) return;
   - 使用例説明: 削除確認ダイアログを表示し、キャンセル時は処理を中断する
 
+- 関数名: await vja.app.showPrompt(message, defaultValue):
+  - 説明: 入力欄つきのダイアログを表示し、利用者が入力した文字列を受け取る
+  - 引数:
+    - message: string - 表示するメッセージ
+    - defaultValue: string - 省略可。入力欄の初期値
+  - 戻り値: string|null - OKを押した場合は入力した文字列（空のままOKなら空文字）、キャンセルの場合はnull
+  - 使用例: |
+      const name = await vja.app.showPrompt('名前を入力してください', '');
+      if (name === null) return;
+      vja.widget.setValue('lblName', name);
+  - 使用例説明: 入力ダイアログで名前を受け取り、キャンセル時は処理を中断する
+
 - 関数名: vja.app.closeWindow():
   - 説明: 実行中のアプリ（フォームウィンドウ）を終了する。タイトルバーの✕ボタンと同じ終了処理
   - 引数: なし
