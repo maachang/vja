@@ -176,3 +176,11 @@ vjaの中核コンセプトである「AIに雛形を作ってもらい、それ
 - 【測定の教訓】①`testYamlAiGenerate`はエディタを開かずに呼ぶとYAMLが入らない（mcp-test.mdの偽OKと同じ。`testOpenYamlEditor`→`testYamlAiGenerateFull`で生成し、ウィジェットの`jsCode`を取り出す。事前に`jsCode`を空にしないと古いコードを拾う）。②判定式は`vja.widget.set`と`setValue`の両方を許す（AIは`set`を使う）。1回目の0/5は①、2回目の0/5は②の測定ミスで、モデルの限界ではなかった。API選択は`apiOptOverrides["<wid>_<evName>"]=["util","io"]`で指定できる。
 - ヘルプ: `17-file-exchange.md`へ「Excelの表を貼り付ける」節を追加。**要約の語の選び方で関係のない質問の振り分けが変わった**: 「、Excelからコピーした表をテーブル（datagrid）へ貼り付ける（クリップボード、vja.io.parseTsv）」や「…（クリップボード、vja.io.parseTsv）」を付けると「CSVファイルのデータをテーブルに取り込みたい」が17だけになり（期待は9・11）63問が50/57に悪化。「、Excelの表の貼り付け」だけなら51/57に戻る。原因（なぜその語で動くか）は未特定で、短い形が通ることを測っただけ。要約を変えたら必ず63問を測り直す。
 - 未実施: 実アプリの実行ウィンドウでの、実際のExcelからの貼り付けの確認（ランタイム単体は`.claudeWork/tsv-rt.ts`で確認済み）。
+
+# 入力付きダイアログ（vja.app.showPrompt、2026-12-01）
+- 仕様: `await vja.app.showPrompt(message, defaultValue?)`。OKなら入力した文字列（空のままOKは空文字）、キャンセルなら`null`。実装は`src/mainview/bridge-common.ts`の`makeDialogHelpers`（`showDialog`/`showConfirm`と同じ場所。呼ぶ前にローディングを自動OFF）。ダイアログ部品は既存の`showVjaPrompt`（`vja-runtime.js`、デザイナーの画面名変更でも使用）を流用。
+- **【教訓】** `showVjaPrompt`のキャンセルは、確認ダイアログと共通の`_onVjaDialogCancel`を通るため、コールバックへ`null`ではなく`false`が渡る。`makeDialogHelpers`側で「文字列以外はnull」に統一している（`bun test`あり）。
+- AI向け: `vja-front-api-mandatory.eng.md`（毎回渡す一覧）に1行、`vja-front-api-full.ja.md`に節を追加。説明は`showConfirm`と同じ形（YAMLが入力を求めるときだけ使う、nullを確認してから使う）。`window.prompt`禁止の案内文（`vja-mock-check.js`・`yaml-to-js.rule-part.front.eng.md`）にも`showPrompt`を足した。モック2か所（`vja-mock-runtime.js`・`vja-mock-check.js`）にも追加。
+- 7Bの生成確認（2026-12-01、temperature 0、エディタを開く経路）: 入力ダイアログを求めるYAML 2通り×各5回で、`await vja.app.showPrompt`＋`!== null`確認＋対象ウィジェットへ設定が10/10。誤用の確認として、確認ダイアログ（showConfirmのまま）と完了メッセージ（showDialogのまま）の各5回も、`showPrompt`は混ざらず10/10。測定スクリプトは`.claudeWork/prompt-ai.ts`（Git管理外。`tsv-ai.ts`の測定方法の教訓と同じく、エディタを開いて生成し、jsCodeを事前に空にする）。
+- ヘルプ: `02-event-editor.md`の本文に「入力を受け取るダイアログ」を追加（summaryは変えていない。採点はsummaryだけで決まるため、振り分けへの影響は無い）。
+- 未実施・未対応: 実アプリの実行ウィンドウで入力ダイアログを出す確認。Enterキーでの確定（既存のダイアログ部品に無い。確認・メッセージのダイアログも同様）。複数項目の入力、子ウィンドウ。
