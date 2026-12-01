@@ -9,7 +9,7 @@
 
 // CSV1行のパースは src/shared/csv-utils.ts に統一（Bun側・
 // project-bridge.tsと共通）。
-import { parseCsvLine } from "../shared/csv-utils";
+import { parseCsvLine, parseTsv } from "../shared/csv-utils";
 
 (function (global) {
     "use strict";
@@ -840,6 +840,25 @@ import { parseCsvLine } from "../shared/csv-utils";
         parseCsv(csvText, hasHeader = true) {
             if (typeof csvText !== "string") throw new Error("vja.io.parseCsv: csvTextは文字列である必要があります。");
             return this._parseCsv(csvText, hasHeader);
+        },
+
+        // Excel等からコピーしたタブ区切りテキスト（vja.util.readClipboard()の戻り値など）をパースする。
+        // 戻り値はparseCsvと同じ形式（オブジェクトの配列）なので、そのままdatagridへvja.widget.setできる。
+        // headerOrCols: true(既定)=1行目を列名にする / false=列名をcol1,col2,...にする /
+        //               文字列の配列=その名前を列名にする（全行をデータとして扱う。datagridの列名を渡す使い方）
+        parseTsv(tsvText, headerOrCols = true) {
+            if (typeof tsvText !== "string") throw new Error("vja.io.parseTsv: tsvTextは文字列である必要があります。");
+            let rows = parseTsv(tsvText).filter(r => r.some(v => v.trim() !== ""));
+            if (rows.length === 0) return [];
+            let names;
+            if (Array.isArray(headerOrCols)) names = headerOrCols.map(String);
+            else if (headerOrCols === false) names = rows[0].map((_, i) => "col" + (i + 1));
+            else names = rows.shift().map(String);
+            return rows.map(r => {
+                const o = {};
+                names.forEach((h, i) => { o[h] = r[i] ?? ""; });
+                return o;
+            });
         },
 
         // JSONファイルを選択して読み込み

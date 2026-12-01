@@ -500,6 +500,7 @@ function _buildFrontMock(evName, wtag, overrides, widgets, tables) {
             parseNumber: () => _utilValue("parseNumber", 0),
             uuid: () => _utilValue("uuid", "00000000-0000-0000-0000-000000000000"),
             copyToClipboard: async () => {},
+            readClipboard: async () => "",
         },
         io: {
             openCsv: async () => [{}],
@@ -507,6 +508,7 @@ function _buildFrontMock(evName, wtag, overrides, widgets, tables) {
             saveCsv: async () => {},
             saveJson: async () => {},
             parseCsv: () => [{}],
+            parseTsv: () => [{}],
             toCsv: () => "",
         },
         file: {

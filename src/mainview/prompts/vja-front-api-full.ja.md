@@ -311,6 +311,12 @@
   - 使用例: "await vja.util.copyToClipboard(vja.widget.getValue('txtCode'));"
   - 使用例説明: 入力コードをクリップボードにコピーする
 
+- 関数名: await vja.util.readClipboard():
+  - 説明: クリップボードのテキストを読み取る
+  - 戻り値: string|null - クリップボードのテキスト。読み取れない場合はnull
+  - 使用例: "const text = await vja.util.readClipboard();"
+  - 使用例説明: Excelなどでコピーした内容を取得する（表として使うときはvja.io.parseTsvに渡す）
+
 ## ファイルI/O (vja.io.*)
 
 - 関数名: await vja.io.openCsv():
@@ -343,6 +349,17 @@
       const res = await vja.http.get('https://example.com/data.csv');
       const rows = vja.io.parseCsv(res);
   - 使用例説明: HTTP経由で取得したCSV文字列をその場でパースする
+
+- 関数名: vja.io.parseTsv(tsvText, headerOrCols):
+  - 説明: Excel等からコピーしたタブ区切りテキスト（vja.util.readClipboard()の戻り値など）をパースする
+  - 引数:
+    - tsvText: string - パース対象のタブ区切り文字列
+    - headerOrCols: boolean|string[] - 省略可（既定true）。trueなら1行目を列名にする。falseなら「col1」「col2」...のキー名を使う。文字列の配列なら、その名前を列名にして全行をデータとして扱う（datagridのカラム名を渡すと、そのままdatagridへセットできる）
+  - 戻り値: "Record<string, string>[] - 常に配列オブジェクト形式（vja.widget.setValueのdatagrid等と同じ形式）"
+  - 使用例: |
+      const text = await vja.util.readClipboard();
+      if (text) vja.widget.setValue('gridList', vja.io.parseTsv(text, ['ID', '名前', '値']));
+  - 使用例説明: Excelでコピーした表をクリップボードから読み取り、datagridに貼り付ける
 
 - 関数名: vja.io.toCsv(rows, headers):
   - 説明: 行データ配列をCSV文字列に変換する（ダウンロードはしない。vja.io.parseCsvと対になるAPI）
