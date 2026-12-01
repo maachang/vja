@@ -365,6 +365,9 @@
             if (eventName === "Click" && wtag === "datagrid") {
                 return "\n- IMPORTANT: This code is for the \"Click\" event on a datagrid. If you call vja.event.get(), ev.type will be either 'rowClick' or 'headerClick' — no other value is possible.\n";
             }
+            if (eventName.startsWith("HotKey:")) {
+                return `\n- IMPORTANT: This code runs when the hotkey "${eventName.slice(7)}" is pressed on this form. The runtime has ALREADY checked the key. Do NOT check which key was pressed: never call vja.event.getKey()/getKeyCode()/isEnter()/isEscape()/isShift()/isCtrl() and never write an if-condition for the key. Write only the steps the YAML describes.\n`;
+            }
             if (eventName === "KeyDown" || eventName === "KeyUp") {
                 const correct = eventName.charAt(0).toLowerCase() + eventName.slice(1);
                 const wrongSibling = eventName === "KeyDown" ? "keyUp" : "keyDown";

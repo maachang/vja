@@ -8,6 +8,11 @@ import {
     normalizeRuntimeError, addRuntimeError,
 } from "./bridge-common";
 
+import { HOTKEY_PREFIX, hotkeyOfEventName, normalizeHotkey, validateHotkey, hotkeyFromEvent } from "../shared/hotkey";
+
+// フォームのホットキー登録ダイアログ・イベント一覧（素の<script>）から使うため、キー表記の共通処理をwindowへ公開する
+(window as any).vjaHotkey = { HOTKEY_PREFIX, hotkeyOfEventName, normalizeHotkey, validateHotkey, hotkeyFromEvent };
+
 // 一覧UI（素の<script>のvja-runtime-errors.js）から使うため、一覧への追加ロジックをwindowへ公開する
 (window as any).vjaAddRuntimeError = addRuntimeError;
 
@@ -241,7 +246,7 @@ const _TEST_OPEN_MODAL_FNS = [
     "openFormConstEditor", "openCloudInfraConfig", "openFontConfig",
     "openDebugTools", "openApiRef", "openAiValidationDetailModal", "openFormDesignAi",
     "openAiConfig", "openConstEditor", "openTableManager", "openValidationEditor",
-    "openLearnedFixesModal", "openFormDesignTemplateModal",
+    "openLearnedFixesModal", "openFormDesignTemplateModal", "openHotkeyAddModal",
 ];
 const _testOpenModal = (p: { fn: string }) => {
     const g = window as any;

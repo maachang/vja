@@ -4,3 +4,11 @@
     詳細は templates/pinput.html のAIメモを参照。
 -->
 <script type="text/vja-tpl" id="eu-tpl-hl-span"><span class="<%= cls %>"><%= text %></span></script>
+
+<script type="text/vja-tpl" id="eu-tpl-hotkey-add">
+<div class="mbody" style="gap:10px">
+<div style="color:var(--text2);font-size:12px;line-height:1.6">下の欄を選んだまま、登録したいキーを実際に押してください（例: F5、Ctrl+S）。<br>文字キーはCtrlまたはAltと組み合わせます。単独で使えるのはF1〜F12とEscapeです。MacではCtrlはCmdキーです。</div>
+<input id="hk-input" class="pinput" readonly placeholder="ここでキーを押す" style="font-size:16px;padding:8px 10px;text-align:center" <%- attrKey %>>
+<div id="hk-msg" style="font-size:12px;min-height:18px"></div>
+</div>
+</script>

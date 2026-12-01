@@ -1147,6 +1147,22 @@ function renderEvents() {
             });
             el.appendChild(row);
         });
+        // 登録済みのホットキー（イベント名 "HotKey:Ctrl+S"）。キーごとに別イベント
+        Object.keys(fev).filter(k => window.vjaHotkey.hotkeyOfEventName(k)).sort().forEach(ev => {
+            const hasY = fev[ev]?.trim().length > 0;
+            const row = document.createElement("div");
+            row.className = "erow";
+            row.innerHTML = render("ev-tpl-row", {
+                ev, hasY,
+                attrOpen: evtAttr("onmousedown", "openFormYaml('" + ev + "')"),
+                attrDelete: evtAttr("onmousedown", "deleteFormYaml('" + ev + "')"),
+            });
+            el.appendChild(row);
+        });
+        const addRow = document.createElement("div");
+        addRow.className = "erow";
+        addRow.innerHTML = render("ev-tpl-hotkey-add", { attrAdd: evtAttr("onmousedown", "openHotkeyAddModal()") });
+        el.appendChild(addRow);
         return;
     }
     const w = getWidget(getDesignerState().selIds[0]);

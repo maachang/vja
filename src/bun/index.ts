@@ -19,6 +19,7 @@ import { Database } from "bun:sqlite";
 import * as prettier from "prettier";
 import { type VjaRPCType, type DbRow, type DbResult } from "../shared/types";
 import { initLogger, writeLog } from "./logger";
+import { HOTKEY_PREFIX, HOTKEY_EVENT_JS, hotkeyOfEventName } from "../shared/hotkey";
 // 実際にインストール(ビルド)されているElectrobunのバージョンを取得する（ビルド時にバンドルされる）.
 import electrobunPkg from "electrobun/package.json";
 import { copyCompileAssets, getVersion, resolveWebviewLibPath, listWebviewLibFiles, COPY_BUILD_FILES, BUILD_VJA_SRC_PATH, WEBVIEW_RUNTIME_LIBS, ELECTROBUN_PIN_VERSION, ELECTROBUN_BUN_VERSION, ELECTROBUN_PATCH_FILE } from "./copy-compile-assets";
@@ -1598,10 +1599,29 @@ const buildEventsJs = (form: any, allForms: any[]): string => {
     }
     // フォームイベント
     const formEvs = form.events || {};
+    let hasHotkeyHelper = false;
     for (const evName of Object.keys(formEvs)) {
         if (evName.startsWith("_js_")) continue;
         const js = ((formEvs as Record<string, string>)["_js_" + evName] || "").trim();
         if (!js) continue;
+        // ホットキー（"HotKey:Ctrl+S"）: キーの照合は実行側で行う（AIにキー判定を書かせない）。
+        // 一致したらブラウザ標準の動作（Ctrl+Sの保存・F5の再読み込み等）を止め、フォームイベントとして実行する。
+        const hotkey = hotkeyOfEventName(evName);
+        if (hotkey) {
+            if (!hasHotkeyHelper) {
+                hasHotkeyHelper = true;
+                lines.push(`  ${HOTKEY_EVENT_JS.replace(/\n/g, "\n  ")}`);
+                lines.push(`  var _vjaIsMac = /Mac/i.test(navigator.platform || "");`);
+            }
+            const b64Hk = Buffer.from(js, "utf-8").toString("base64");
+            const keyHk = `form_${evName}`;
+            lines.push(`  // form.${evName}`);
+            lines.push(`  _vjaB64[${JSON.stringify(keyHk)}] = ${JSON.stringify(b64Hk)};`);
+            lines.push(`  document.addEventListener("keydown", function(event) { if (event.repeat) return; if (_vjaEvToHotkey(event, _vjaIsMac) !== ${JSON.stringify(hotkey)}) return; event.preventDefault(); _vjaRun("form", ${JSON.stringify(evName)}, event, { type: "hotKey", hotkey: ${JSON.stringify(hotkey)} }); });`);
+            continue;
+        }
+        // 書式が不正なホットキー名（手で書き換えた等）は、通常のイベント登録に落とさず無視する
+        if (evName.startsWith(HOTKEY_PREFIX)) continue;
         const domEv = evNameToDom(evName);
         if (!domEv) continue;
         const b64Form = Buffer.from(js, "utf-8").toString("base64");

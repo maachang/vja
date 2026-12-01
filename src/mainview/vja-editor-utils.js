@@ -381,7 +381,8 @@ async function saveFormYaml(evName) {
 async function deleteFormYaml(evName) {
     const f = getProjectData().forms[getProjectData().curFormIdx];
     const hasY = f.events?.[evName]?.trim().length > 0;
-    if (!hasY) return;
+    // ホットキーは、YAMLが空でも登録だけ残るため、空でも削除できるようにする
+    if (!hasY && !window.vjaHotkey.hotkeyOfEventName(evName)) return;
     const dlg = await vja.app.showConfirm("「" + evName + "」のイベント定義を削除してよろしいですか？");
     if (!dlg) return;
     if (f.events) { delete f.events[evName]; delete f.events["_js_" + evName]; }
@@ -389,6 +390,52 @@ async function deleteFormYaml(evName) {
     // （残すと二度と参照されないゴミデータになるため）。
     purgeOverridesForKey("form", evName);
     renderEventsAndPush();
+}
+
+/* ── フォームのホットキー登録 ──
+   イベント名は "HotKey:Ctrl+S" 形式。登録だけ先に行い（YAMLは空）、YAML/JSは他のフォームイベントと同じ editor で書く。
+   キーの照合は実行側（bun/index.ts の buildEventsJs）が行うので、AIにはキー判定を書かせない。
+   【AIメモ】キー表記の共通処理は src/shared/hotkey.ts（bridge.tsでwindow.vjaHotkeyとして公開）。 */
+function _hotkeyRegistered() {
+    const f = getProjectData().forms[getProjectData().curFormIdx];
+    return Object.keys(f.events || {}).map(k => window.vjaHotkey.hotkeyOfEventName(k)).filter(Boolean);
+}
+function openHotkeyAddModal() {
+    const body = render("eu-tpl-hotkey-add", {
+        attrKey: evtAttr("onkeydown", "hotkeyCaptureKey(event)"),
+    });
+    showModal(mhdrHTML("⌨ ホットキーを追加") + body + mfootHTML([
+        { label: "追加", cls: "primary", action: "addHotkeyEvent()" },
+        { label: "キャンセル", cls: "", action: "closeModal()" },
+    ]));
+    requestAnimationFrame(() => $("hk-input")?.focus());
+}
+function hotkeyCaptureKey(e) {
+    // 入力欄への文字入力・ブラウザ標準の動作（F5の再読み込み等）は止めて、押されたキーだけを受け取る
+    e.preventDefault();
+    e.stopPropagation();
+    const isMac = /Mac/i.test(navigator.platform || "");
+    const hk = window.vjaHotkey.hotkeyFromEvent(e, isMac);
+    if (!hk) return;
+    const input = $("hk-input"), msg = $("hk-msg");
+    if (!input || !msg) return;
+    input.value = hk;
+    const err = window.vjaHotkey.validateHotkey(hk, _hotkeyRegistered());
+    msg.textContent = err || "登録できます";
+    msg.style.color = err ? "var(--danger, #e06c75)" : "var(--text2)";
+    input.dataset.valid = err ? "" : "1";
+}
+function addHotkeyEvent() {
+    const input = $("hk-input");
+    const hk = window.vjaHotkey.normalizeHotkey(input?.value || "");
+    const err = hk ? window.vjaHotkey.validateHotkey(hk, _hotkeyRegistered()) : "キーを押してください";
+    if (err) { showToast(err); return; }
+    const f = getProjectData().forms[getProjectData().curFormIdx];
+    if (!f.events) f.events = {};
+    f.events[window.vjaHotkey.HOTKEY_PREFIX + hk] = "";
+    closeModal();
+    renderEventsAndPush();
+    showToast(hk + " を追加しました。一覧の鉛筆ボタンから処理を書きます");
 }
 
 /* ═══════════════════════════════════════════
@@ -401,4 +448,5 @@ Object.assign(window, {
     jsHlUpdate, jsHlSync, jsTokenize,
     colorVal, ensureCursorVisible,
     saveYamlData, saveYaml, openFormYaml, saveFormYaml, deleteFormYaml,
+    openHotkeyAddModal, hotkeyCaptureKey, addHotkeyEvent,
 });
