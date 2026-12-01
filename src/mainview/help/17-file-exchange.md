@@ -1,4 +1,4 @@
-<!-- summary: 署名付きURL（S3のプリサインドURL・AzureのSAS・Google Cloudの署名付きURL）でファイルを受け渡す。vja.fetchでCSVのダウンロード・アップロード、バイナリ、Shift_JIS、BOM、有効期限、ファイル名の付け方、Excelからコピーした表をテーブル（datagrid）へ貼り付ける（クリップボード、vja.io.parseTsv） -->
+<!-- summary: 署名付きURL（S3のプリサインドURL・AzureのSAS・Google Cloudの署名付きURL）でファイルを受け渡す。vja.fetchでCSVのダウンロード・アップロード、バイナリ、Shift_JIS、BOM、有効期限、ファイル名の付け方、Excelの表の貼り付け -->
 # 署名付きURLでファイルを受け渡す（vja.fetch）
 
 クラウドのストレージ（S3・Azure Blob Storage・Google Cloudなど）には、「期限付きで、特定のファイルだけを読み書きできるURL」（署名付きURL）を発行する仕組みがあります。管理側がユーザー・日付ごとのURLを発行し、VJAのアプリはそのURLへGET／PUTするだけでファイルを受け渡せます。アプリにアクセスキーを持たせずに済みます。
