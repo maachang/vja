@@ -173,6 +173,7 @@ try {
 ### 🤖 AI コード生成
 - 「✨ YAMLドラフト」タブに日本語でやりたいことを書くだけで、AIがイベント処理YAMLのドラフトを生成 → そのYAMLから AI が JavaScript を生成
 - 既にあるJavaScriptは、「📖 解説」で日本語の手順として読める（JSタブの下に表示。YAMLやJSは書き換えない）。「📖 JSからYAML化」でYAMLへ書き起こすこともできる
+- Excelでコピーした表は、`vja.util.readClipboard()` と `vja.io.parseTsv()` で、ボタンからテーブル（datagrid）へ貼り付けられる（テーブルを選択してCtrl+Vする操作は未対応）
 - ローカル LLM（llama.cpp / mlx-lm / Foundry Local）対応
 - OpenAI 互換 API であればクラウド API にも対応
 - AI接続設定は「📁 プロジェクト固有」「🌐 プロジェクト共通（他プロジェクトからも再利用可）」の2種類のプリセットとして保存・切り替え可能
