@@ -272,7 +272,7 @@ function renderCloudModal() {
         mhdrHTML("☁️ クラウドインフラ設定") +
         render("cm-tpl-body", { rows, attrAdd: evtAttr("onmousedown", "addCloudInfra()") }) +
         mfootHTML([
-            { label: "保存", cls: "primary", action: "saveCloudInfraConfig()" },
+            { label: "保存", cls: "pri", action: "saveCloudInfraConfig()" },
             { label: "キャンセル", action: "closeModal()" },
         ]),
         "modal-cloud"

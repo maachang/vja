@@ -405,7 +405,7 @@ function openHotkeyAddModal() {
         attrKey: evtAttr("onkeydown", "hotkeyCaptureKey(event)"),
     });
     showModal(mhdrHTML("⌨ ホットキーを追加") + body + mfootHTML([
-        { label: "追加", cls: "primary", action: "addHotkeyEvent()" },
+        { label: "追加", cls: "pri", action: "addHotkeyEvent()" },
         { label: "キャンセル", cls: "", action: "closeModal()" },
     ]));
     requestAnimationFrame(() => $("hk-input")?.focus());
