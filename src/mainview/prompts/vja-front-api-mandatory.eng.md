@@ -5,7 +5,8 @@ vja.widget.setVisible: { args: [name:string, visible:boolean], return: "void", d
 vja.widget.show: { args: [name:string], return: "void", desc: "Shows the widget. Same argument pattern for vja.widget.hide(name), vja.widget.enable(name), vja.widget.disable(name)." }
 vja.widget.setSuggestions: { args: [name:string, list:(string|{label:string,value:string})[]], return: "void", desc: "Shows suggestion dropdown candidates below an inputtype widget whose SuggestEnabled property is true. MUST be called only from that widget's own Suggest event (fires on every keystroke, same timing as TextChanged). List is capped to the widget's SuggestMaxCount property (default 3)." }
 
-vja.trigger.click: { args: [name:string], return: "void", desc: "Triggers click on widget. name is the widget's NAME STRING (e.g. 'btnSearch'). For other events use same pattern: vja.trigger.focus(name), vja.trigger.blur(name), vja.trigger.change(name), vja.trigger.mouseDown(name), vja.trigger.mouseUp(name), vja.trigger.mouseEnter(name), vja.trigger.mouseLeave(name), vja.trigger.scroll(name)" }
+vja.trigger.click: { args: [name:string], return: "void", desc: "Triggers click on widget. name is the widget's NAME STRING (e.g. 'btnSearch'). For other events use same pattern: vja.trigger.blur(name), vja.trigger.change(name), vja.trigger.mouseDown(name), vja.trigger.mouseUp(name), vja.trigger.mouseEnter(name), vja.trigger.mouseLeave(name), vja.trigger.scroll(name)" }
+vja.trigger.focus: { args: [name:string], return: "void", desc: "Moves keyboard focus to the widget (the ONLY way to focus a widget). name is the widget's NAME STRING." }
 
 vja.ui.loading: { args: [show:boolean, message?:string], return: "void", desc: "Toggle loading overlay screen. MUST wrap the actual code in try{} finally{ vja.ui.loading(false); } structure to ensure turn off on errors." }
 

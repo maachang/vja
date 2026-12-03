@@ -64,6 +64,12 @@
 - **実機相当のコンテキストで測る**: ウィジェット/テーブルを簡略化した合成条件では`finally`が18/20守られたが、テスト用プロジェクトから`buildGenPromptContext`相当を組み立てると後置8/10となり、実機の問題が初めて再現した。`userLen`が実機ログの値と一致するまで合わせる。実機はtemp0で毎回同じ出力なので「たまたま」ではない。簡略条件で「問題なし」と読むと実機の不具合を見逃す
 - **ルール追加は「勝手にやる」副作用も測る**: `vja.ui.loading`のfinally指定を全イベントに足すと、YAMLに指示のないloadingの追加が1/12から9/12に増えた（「ONLY ... never add」の否定表現でも悪化）。対策は`loadingRule`（上記）で、対照ケース（指示なしのYAML）を必ず入れて測る
 
+## 操作APIは、別APIの説明文の途中に埋めず独立した行にする（2026-12-03）
+- 症状: KeyDownで「Ctrl+Fが押されたら、検索欄にフォーカスを移す」と依頼すると、7Bが`vja.widget.show`（0/8で`trigger.focus`にならず）、Enterでは存在しない`vja.widget.focus`（3/6）を生成した。キー条件の無い依頼やClickでは正しく`trigger.focus`になる（8/8）。
+- 原因: `vja.trigger.focus`がAPI一覧に独立した行を持たず、`vja.trigger.click`の説明の途中に1文あるだけだった。キー条件の記述が`vja.event.*`/`vja.widget.*`系の語へ引っ張られていた（メカニズムは実験からの推定）。
+- 対処: `vja-front-api-mandatory.eng.md`で`vja.trigger.focus`を独立行にした。結果はCtrl+F・Enter・Clickとも全件`trigger.focus`、js-gen-e2e(2周)は174/174で悪化なし。
+- 教訓: 使わせたいAPIは、他APIの説明の付け足しにせず1行で定義する。未対応: `vja.trigger.blur`/`change`等も同じ付け足し形式のまま（必要になったら同様に独立行化を検討）。
+
 ## 2026-10-04のプロンプト見直しで見送った項目（再提案しない）
 - 「datagrid必須」の重複整理（品質低下の兆候が出て戻した）
 - 画面レイアウト生成の数値の末尾寄せ（同サイズなら96%キャッシュ済み、リスク大）
