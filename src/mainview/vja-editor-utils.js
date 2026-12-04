@@ -314,45 +314,43 @@ async function saveYamlData(wid, evName) {
     // （手動でブロックを消してしまっていても、保存時に補完される）
     if (typeof applyTableYamlSync === "function") applyTableYamlSync(wid, evName);
     const jsCode = await formatJsCode($("js-ta")?.value || "");
-    if (wid === "form") {
-        const f = getProjectData().forms[getProjectData().curFormIdx];
-        if (!f.events) f.events = {};
-        f.events[evName] = $("yaml-ta")?.value || "";
-        f.events["_js_" + evName] = jsCode;
-        saveEventAuxFromEditor(wid, evName);
-        return;
-    }
-    if (wid === "appev") {
-        if (!getProjectData().projectInfo.appEvents) getProjectData().projectInfo.appEvents = {};
-        getProjectData().projectInfo.appEvents[evName + "_yaml"] = $("yaml-ta")?.value || "";
-        getProjectData().projectInfo.appEvents[evName] = jsCode;
-        saveEventAuxFromEditor(wid, evName);
-        return;
-    }
-    const w = getWidget(wid);
-    if (!w) return;
-    if (!w.events) w.events = {};
-    if (!w.jsCode) w.jsCode = {};
-    w.events[evName] = $("yaml-ta")?.value || "";
-    w.jsCode[evName] = jsCode;
-    saveEventAuxFromEditor(wid, evName);
-    renderEventsAndPush();
+    if (!eventOwnerOf(wid, false)) return; // ウィジェットが無い
+    saveEventFieldsFromEditor(wid, evName, jsCode);
+    if (wid !== "form" && wid !== "appev") renderEventsAndPush();
 }
 async function saveYaml(wid, evName) {
     await saveYamlData(wid, evName);
     closeModal();
 }
 
-/* ── イベント1件に付随するテキスト（依頼文doc 等）の共通読み書き ──
-   保存キーの形がウィジェット/フォーム/アプリイベントで違う（w.docCode[ev] / f.events["_doc_"+ev] / appEvents[ev+"_doc"]）ため、
-   その違いはここだけに閉じ込める。読み書きは必ずgetEventAux/setEventAuxを通すこと（各所に分岐を書かない）。
-   種別を増やす時は EVENT_AUX_KINDS へ1行足す。 */
-const EVENT_AUX_KINDS = {
-    doc: { widget: "docCode", form: "_doc_", app: "_doc" },
-    // 解説（📖 解説タブ）とその作成時点のJSのハッシュ（JSが変わって解説が古くなったかの判定用）
-    explain: { widget: "explainCode", form: "_explain_", app: "_explain" },
-    explainHash: { widget: "explainHash", form: "_explainhash_", app: "_explainhash" },
-};
+/* ── イベント1件が持つ値（YAML・JS・依頼文・解説・ハッシュ）の共通読み書き ──
+   保存キーの形がウィジェット/フォーム/アプリイベントで違うため、その表は src/shared/event-fields.ts（window.vjaEventFields）にだけある。
+   読み書き・削除は必ずgetEventField/setEventField/deleteEventFieldsを通すこと（各所に "_js_"+evName 等を書かない）。
+   kind: "yaml" | "js" | "doc" | "explain" | "explainHash" */
+// widとevNameの持ち主を返す。ウィジェットが無ければnull。create=trueならアプリイベントの入れ物も作る
+function eventOwnerOf(wid, create) {
+    if (wid === "form") return { type: "form", form: getProjectData().forms[getProjectData().curFormIdx] };
+    if (wid === "appev") {
+        const pi = getProjectData().projectInfo;
+        if (!pi.appEvents && create) pi.appEvents = {};
+        return { type: "app", appEvents: pi.appEvents || {} };
+    }
+    const w = getWidget(wid);
+    return w ? { type: "widget", widget: w } : null;
+}
+function getEventField(wid, evName, kind) {
+    const o = eventOwnerOf(wid, false);
+    return o ? window.vjaEventFields.getEventField(o, evName, kind) : "";
+}
+function setEventField(wid, evName, kind, text) {
+    const o = eventOwnerOf(wid, true);
+    if (o) window.vjaEventFields.setEventField(o, evName, kind, text);
+}
+// イベント1件の値をすべて消す（YAML・JS・依頼文・解説・ハッシュ）
+function deleteEventFields(wid, evName) {
+    const o = eventOwnerOf(wid, false);
+    if (o) window.vjaEventFields.deleteEventFields(o, evName);
+}
 // 文字列のハッシュ（cyrb53。暗号用途ではなく、JSが変わったかの検出用）
 function hashText(str) {
     let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
@@ -366,18 +364,20 @@ function hashText(str) {
     return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
 }
 // エディタ（依頼文・解説タブ）へ渡す、イベント1件の付随テキストをまとめて返す。
-function getEventAuxView(wid, evName) {
+function getEventFieldsView(wid, evName) {
     return {
-        doc: getEventAux(wid, evName, "doc"),
-        explain: getEventAux(wid, evName, "explain"),
-        explainHash: getEventAux(wid, evName, "explainHash"),
+        doc: getEventField(wid, evName, "doc"),
+        explain: getEventField(wid, evName, "explain"),
+        explainHash: getEventField(wid, evName, "explainHash"),
     };
 }
-// エディタの付随テキスト（依頼文・解説）をデータへ書く。YAML/JSの保存と一緒に、保存処理から呼ぶ。
-// 解説のハッシュは、AIが解説を作った時（codeExplainGenerate）だけ更新する（手で編集しても更新しない）。
-function saveEventAuxFromEditor(wid, evName) {
-    setEventAux(wid, evName, "doc", $("prompt-ta")?.value || "");
-    if ($("explain-ta")) setEventAux(wid, evName, "explain", $("explain-ta").value);
+// エディタの内容（YAML・JS・依頼文・解説）をデータへ書く。ウィジェット/フォーム/アプリイベントの保存処理から共通で呼ぶ。
+// jsCodeは呼び出し側で整形済みのもの。解説のハッシュは、AIが解説を作った時（codeExplainGenerate）だけ更新する（手で編集しても更新しない）。
+function saveEventFieldsFromEditor(wid, evName, jsCode) {
+    setEventField(wid, evName, "yaml", $("yaml-ta")?.value || "");
+    setEventField(wid, evName, "js", jsCode);
+    setEventField(wid, evName, "doc", $("prompt-ta")?.value || "");
+    if ($("explain-ta")) setEventField(wid, evName, "explain", $("explain-ta").value);
 }
 // 解説タブの「JSが古い」表示を更新する。解説の作成時のハッシュ（#explain-stale の data-hash）と、
 // 今のJSタブの内容のハッシュを比べる。ハッシュが無い（手で書いた解説）場合は表示しない。
@@ -394,44 +394,16 @@ function reopenEventEditor(wid, evName) {
     else if (wid === "appev") openAppEvents(evName);
     else openYaml(wid, evName);
 }
-function getEventAux(wid, evName, kind) {
-    const k = EVENT_AUX_KINDS[kind];
-    if (wid === "form") {
-        const f = getProjectData().forms[getProjectData().curFormIdx];
-        return (f && f.events && f.events[k.form + evName]) || "";
-    }
-    if (wid === "appev") return (getProjectData().projectInfo.appEvents || {})[evName + k.app] || "";
-    const w = getWidget(wid);
-    return (w && w[k.widget] && w[k.widget][evName]) || "";
-}
-function setEventAux(wid, evName, kind, text) {
-    const k = EVENT_AUX_KINDS[kind];
-    if (wid === "form") {
-        const f = getProjectData().forms[getProjectData().curFormIdx];
-        if (!f.events) f.events = {};
-        f.events[k.form + evName] = text;
-        return;
-    }
-    if (wid === "appev") {
-        if (!getProjectData().projectInfo.appEvents) getProjectData().projectInfo.appEvents = {};
-        getProjectData().projectInfo.appEvents[evName + k.app] = text;
-        return;
-    }
-    const w = getWidget(wid);
-    if (!w) return;
-    if (!w[k.widget]) w[k.widget] = {};
-    w[k.widget][evName] = text;
-}
 
 /* ── フォームイベント編集 ── */
 function openFormYaml(evName) {
     const f = getProjectData().forms[getProjectData().curFormIdx];
     if (!f.events) f.events = {};
-    const cur = f.events[evName] ||
+    const cur = getEventField("form", evName, "yaml") ||
         // 空の場合はデフォルトのYAMLセット.
         _PROMPT_DEF.DEFAULT_YAML_VALUE(evName, "form");
-    const curJs = f.events["_js_" + evName] || "";
-    const aux = getEventAuxView("form", evName);
+    const curJs = getEventField("form", evName, "js");
+    const aux = getEventFieldsView("form", evName);
     pvRegister("yamlSave", () => saveFormYaml(evName));
     pvRegister("yamlTextToYaml", () => textToYamlGenerate("form", evName));
     pvRegister("yamlJsToYaml", () => jsToYamlGenerate("form", evName));
@@ -447,11 +419,7 @@ function openFormYaml(evName) {
 }
 
 async function saveFormYaml(evName) {
-    const f = getProjectData().forms[getProjectData().curFormIdx];
-    if (!f.events) f.events = {};
-    f.events[evName] = $("yaml-ta")?.value || "";
-    f.events["_js_" + evName] = await formatJsCode($("js-ta")?.value || "");
-    saveEventAuxFromEditor("form", evName);
+    saveEventFieldsFromEditor("form", evName, await formatJsCode($("js-ta")?.value || ""));
     closeModal();
     renderEventsAndPush();
     showToast("フォームイベントを保存しました");
@@ -459,12 +427,12 @@ async function saveFormYaml(evName) {
 
 async function deleteFormYaml(evName) {
     const f = getProjectData().forms[getProjectData().curFormIdx];
-    const hasY = f.events?.[evName]?.trim().length > 0;
+    const hasY = getEventField("form", evName, "yaml").trim().length > 0;
     // ホットキーは、YAMLが空でも登録だけ残るため、空でも削除できるようにする
     if (!hasY && !window.vjaHotkey.hotkeyOfEventName(evName)) return;
     const dlg = await vja.app.showConfirm("「" + evName + "」のイベント定義を削除してよろしいですか？");
     if (!dlg) return;
-    if (f.events) { delete f.events[evName]; delete f.events["_js_" + evName]; }
+    deleteEventFields("form", evName);
     // フォームイベントのオーバーライド（wid="form"固定）もあわせて削除する
     // （残すと二度と参照されないゴミデータになるため）。
     purgeOverridesForKey("form", evName);
@@ -509,9 +477,7 @@ function addHotkeyEvent() {
     const hk = window.vjaHotkey.normalizeHotkey(input?.value || "");
     const err = hk ? window.vjaHotkey.validateHotkey(hk, _hotkeyRegistered()) : "キーを押してください";
     if (err) { showToast(err); return; }
-    const f = getProjectData().forms[getProjectData().curFormIdx];
-    if (!f.events) f.events = {};
-    f.events[window.vjaHotkey.HOTKEY_PREFIX + hk] = "";
+    setEventField("form", window.vjaHotkey.HOTKEY_PREFIX + hk, "yaml", "");
     closeModal();
     renderEventsAndPush();
     showToast(hk + " を追加しました。一覧の鉛筆ボタンから処理を書きます");
@@ -526,6 +492,6 @@ Object.assign(window, {
     hlSync, hlUpdate, yamlHlUpdate, yamlHlSync, yamlTokenize,
     jsHlUpdate, jsHlSync, jsTokenize,
     colorVal, ensureCursorVisible,
-    getEventAux, setEventAux, hashText, getEventAuxView, saveEventAuxFromEditor, explainStaleRefresh, reopenEventEditor, saveYamlData, saveYaml, openFormYaml, saveFormYaml, deleteFormYaml,
+    getEventField, setEventField, deleteEventFields, eventOwnerOf, hashText, getEventFieldsView, saveEventFieldsFromEditor, explainStaleRefresh, reopenEventEditor, saveYamlData, saveYaml, openFormYaml, saveFormYaml, deleteFormYaml,
     openHotkeyAddModal, hotkeyCaptureKey, addHotkeyEvent,
 });

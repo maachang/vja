@@ -147,11 +147,11 @@ function openYaml(wid, evName) {
     const w = getWidget(wid);
     if (!w) return;
     if (!w.events) w.events = {};
-    const cur = w.events[evName] ||
+    const cur = getEventField(wid, evName, "yaml") ||
         // 空の場合はデフォルトのYAMLセット.
         _PROMPT_DEF.DEFAULT_YAML_VALUE(evName, w.name);
-    const curJs = (w.jsCode && w.jsCode[evName]) || "";
-    const aux = getEventAuxView(wid, evName);
+    const curJs = getEventField(wid, evName, "js");
+    const aux = getEventFieldsView(wid, evName);
     const isAppEvent = (wid === "appev");
     pvRegister("yamlSave", () => saveYaml(wid, evName));
     pvRegister("yamlTextToYaml", () => textToYamlGenerate(wid, evName));
@@ -459,24 +459,13 @@ function apiOptCategoryOfApiName(api) {
     return null;
 }
 
-// wid（通常ウィジェットID、または擬似ID"form"）とevNameから、
-// 既存の生成済みJSコードを取得する（保存済みデータの格納先が異なるため共通化）。
-function _getExistingJsCodeFor(wid, evName) {
-    if (wid === "form") {
-        const f = getProjectData().forms[getProjectData().curFormIdx];
-        return f?.events?.["_js_" + evName] || "";
-    }
-    const w = getWidget(wid);
-    return (w?.jsCode && w.jsCode[evName]) || "";
-}
-
 // 「利用API」セクションを初期状態でオープン表示すべきか判定する。
 // 既に何らかの任意カテゴリが有効化されている（≒既存コードで使用中）場合はtrue。
 // ただし「event」がロック対象イベント（KeyDown/KeyUp/RowClick/HeaderClick）で
 // 常時有効固定されているだけの状態（ユーザーが操作できるカテゴリは0件）は、
 // オープンにする理由にはならないため除外する。
 function _hasEnabledApiOpts(wid, evName, ext = false) {
-    const code = _getExistingJsCodeFor(wid, evName);
+    const code = getEventField(wid, evName, "js");
     const enabled = _ensureApiOptInitialized(wid, evName, code);
     const locked = isEventCategoryLocked(evName);
     const extKeys = new Set(_PROMPT_DEF.VJA_FRONT_API_EXTENSION_KEYS || []);
@@ -643,7 +632,7 @@ function _rpBuildLearnedFixesSection(wid, evName) {
 // フロントエンドイベントのみ表示。バックエンド（isAppEvent）では表示しない。
 // ext=false: 「利用API」（vja本体のAPI）、ext=true: 「拡張API」（クラウド設定のサービス用）
 function _rpBuildApiOptSection(wid, evName, ext = false) {
-    const code = _getExistingJsCodeFor(wid, evName);
+    const code = getEventField(wid, evName, "js");
     const enabledArr = _ensureApiOptInitialized(wid, evName, code);
     const enabled = new Set(enabledArr);
     const locked = isEventCategoryLocked(evName);

@@ -641,22 +641,9 @@ async function generateEventJs(wid, evName, isAppEvent, isFormEvent, temperature
                 : codeForEditor;
             // モーダルを再表示してJSタブに切り替え
             // ウィジェット/フォーム/アプリイベントで「開き直す」関数が異なるため出し分ける
-            if (isFormEvent) {
-                const f = getProjectData().forms[getProjectData().curFormIdx];
-                if (!f.events) f.events = {};
-                f.events["_js_" + evName] = finalCode;
-                openFormYaml(evName);
-            } else if (isAppEvent) {
-                if (!getProjectData().projectInfo.appEvents) getProjectData().projectInfo.appEvents = {};
-                getProjectData().projectInfo.appEvents[evName] = finalCode;
-                openAppEvents(evName);
-            } else {
-                const w2 = getWidget(wid);
-                if (!w2) return;
-                if (!w2.jsCode) w2.jsCode = {};
-                w2.jsCode[evName] = finalCode;
-                openYaml(wid, evName);
-            }
+            if (!isFormEvent && !isAppEvent && !getWidget(wid)) return;
+            setEventField(wid, evName, "js", finalCode);
+            reopenEventEditor(wid, evName);
             if (!validation.ok) {
                 trackLearnedFixRecurrence(wid, evName, formatValidationIssuesForLog(validation));
             }
@@ -768,25 +755,8 @@ function _convertTextToYamlEngKeysToJp(yamlText) {
 // 生成したイベントYAML（と依頼文）をデータモデルへ書き込み、エディタを開き直す。
 // generateTextToYaml()とgenerateJsToYaml()で共用。docText===undefinedなら依頼文は変更しない。
 function _applyGeneratedEventYaml(wid, evName, yamlText, docText) {
-    const isAppEvent = (wid === "appev");
-    const isFormEvent = (wid === "form");
-    if (isFormEvent) {
-        const f = getProjectData().forms[getProjectData().curFormIdx];
-        if (!f.events) f.events = {};
-        f.events[evName] = yamlText;
-        if (docText !== undefined) setEventAux(wid, evName, "doc", docText);
-    } else if (isAppEvent) {
-        if (!getProjectData().projectInfo.appEvents) getProjectData().projectInfo.appEvents = {};
-        getProjectData().projectInfo.appEvents[evName + "_yaml"] = yamlText;
-        if (docText !== undefined) setEventAux(wid, evName, "doc", docText);
-    } else {
-        const w = getWidget(wid);
-        if (w) {
-            if (!w.events) w.events = {};
-            w.events[evName] = yamlText;
-            if (docText !== undefined) setEventAux(wid, evName, "doc", docText);
-        }
-    }
+    setEventField(wid, evName, "yaml", yamlText);
+    if (docText !== undefined) setEventField(wid, evName, "doc", docText);
     reopenEventEditor(wid, evName);
 }
 
@@ -1040,7 +1010,7 @@ async function generateJsToYaml(wid, evName, jsCode, domOverride = null) {
             }
             const stripped = _convertTextToYamlEngKeysToJp(stripped0);
             let docText;
-            if (!getEventAux(wid, evName, "doc").trim()) {
+            if (!getEventField(wid, evName, "doc").trim()) {
                 const m = stripped.match(/^説明[ \t]*:[ \t]*(.+)$/m);
                 if (m) docText = m[1].trim();
             }
@@ -1166,9 +1136,9 @@ async function codeExplainGenerate(wid, evName) {
     showLoadingModal("JSコードの解説を作成中…");
     const text = await generateCodeExplain(wid, evName, jsCode, domOverride);
     if (text !== null) {
-        setEventAux(wid, evName, "explain", text);
+        setEventField(wid, evName, "explain", text);
         // 保存されるJS（saveYamlDataでformatJsCode済み）と同じ形でハッシュを取る
-        setEventAux(wid, evName, "explainHash", hashText((await formatJsCode(jsCode)).trim()));
+        setEventField(wid, evName, "explainHash", hashText((await formatJsCode(jsCode)).trim()));
     }
     // 成功でも失敗でも、閉じられたエディタを開き直す（失敗時はAI生成エラーのトーストが出ている）
     reopenEventEditor(wid, evName);

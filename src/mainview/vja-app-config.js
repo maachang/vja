@@ -31,14 +31,13 @@ function openFormConstEditor() {
 function openAppEvents(evKey) {
     evKey = evKey || "onStart";
     APPEVENT_MODAL.curKey = evKey;
-    const ae = getProjectData().projectInfo.appEvents || {};
-    const cur = ae[evKey + "_yaml"] || "# アプリイベント: " + evKey + "\n# YAML形式でAIへの指示を記述します\n";
+    const cur = getEventField("appev", evKey, "yaml") || "# アプリイベント: " + evKey + "\n# YAML形式でAIへの指示を記述します\n";
     // OnStart/OnExitはBun側でTypeScriptとして実行される
     const _tsHint = evKey === "onStart"
         ? "// ⚠️ このコードはBun側でTypeScriptとして実行されます\n// vja.db.query() / vja.session.get() 等が使用できます\n\n"
         : "// ⚠️ このコードはBun側でTypeScriptとして実行されます（アプリ終了時）\n// vja.db / vja.session 等が使用できます\n\n";
-    const curJs = ae[evKey] || _tsHint;
-    const aux = getEventAuxView("appev", evKey);
+    const curJs = getEventField("appev", evKey, "js") || _tsHint;
+    const aux = getEventFieldsView("appev", evKey);
     const evTabs = APP_EV_TYPES.map(t => render("ac-tpl-appev-tab", {
         active: t.key === evKey ? "active" : "",
         key: t.key,
@@ -68,10 +67,7 @@ function openAppEvents(evKey) {
 }
 
 async function saveAppEvent() {
-    if (!getProjectData().projectInfo.appEvents) getProjectData().projectInfo.appEvents = {};
-    getProjectData().projectInfo.appEvents[APPEVENT_MODAL.curKey + "_yaml"] = $("yaml-ta")?.value || "";
-    getProjectData().projectInfo.appEvents[APPEVENT_MODAL.curKey] = await formatJsCode($("js-ta")?.value || "");
-    saveEventAuxFromEditor("appev", APPEVENT_MODAL.curKey);
+    saveEventFieldsFromEditor("appev", APPEVENT_MODAL.curKey, await formatJsCode($("js-ta")?.value || ""));
     closeModal();
     pushUndo();
     showToast("アプリイベントを保存しました");

@@ -1118,7 +1118,7 @@ async function deleteYaml(wid, evName) {
     if (!hasY) return;
     const _dlg1 = await vja.app.showConfirm("「" + evName + "」のイベント定義を削除してよろしいですか？");
     if (!_dlg1) return;
-    if (w.events) delete w.events[evName];
+    deleteEventFields(wid, evName);
     // このイベントに紐づくオーバーライド（モック値・API/テーブル選択・検証定義等）も
     // あわせて削除する（残すと二度と参照されないゴミデータになるため）。
     purgeOverridesForKey(wid, evName);

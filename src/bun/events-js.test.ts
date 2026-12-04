@@ -86,6 +86,19 @@ describe("buildEventsJs: ホットキー", () => {
     });
 });
 
+describe("buildEventsJs: 付随キー（依頼文・解説等）", () => {
+    test("フォームのeventsに_doc_/_explain_/_explainhash_のキーがあっても、イベントとして生成しない（JSのあるイベントだけ生成する）", () => {
+        const js = buildEventsJs(mkForm({
+            "KeyDown": "x", "_js_KeyDown": "console.log(1);", "_doc_KeyDown": "依頼", "_explain_KeyDown": "解説", "_explainhash_KeyDown": "abc",
+            "Unload": "x", "_doc_Unload": "依頼だけ（JSなし）", "_explain_Unload": "解説だけ",
+        }), []);
+        expect(js).toContain("form.KeyDown");
+        expect(js).not.toContain("form.Unload");
+        expect(js).not.toContain("_explain_");
+        expect(js).not.toContain("_doc_");
+    });
+});
+
 describe("buildEventsJs: 既存のイベント", () => {
     test("フォームのLoadは直接実行し、KeyDownはdocumentのkeydownに登録する", () => {
         const form = mkForm({ "Load": "x", "_js_Load": "1;", "KeyDown": "x", "_js_KeyDown": "1;" });

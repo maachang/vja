@@ -13,6 +13,10 @@ import { HOTKEY_PREFIX, hotkeyOfEventName, normalizeHotkey, validateHotkey, hotk
 // フォームのホットキー登録ダイアログ・イベント一覧（素の<script>）から使うため、キー表記の共通処理をwindowへ公開する
 (window as any).vjaHotkey = { HOTKEY_PREFIX, hotkeyOfEventName, normalizeHotkey, validateHotkey, hotkeyFromEvent };
 
+import { getEventField, setEventField, deleteEventFields, isFormFieldKey } from "../shared/event-fields";
+// イベントのエディタ・保存処理（素の<script>のvja-editor-utils.js）から使うため、イベントの値の保存キーの共通処理をwindowへ公開する
+(window as any).vjaEventFields = { getEventField, setEventField, deleteEventFields, isFormFieldKey };
+
 // 一覧UI（素の<script>のvja-runtime-errors.js）から使うため、一覧への追加ロジックをwindowへ公開する
 (window as any).vjaAddRuntimeError = addRuntimeError;
 
@@ -103,7 +107,7 @@ const _testDeleteYaml = (p: { wid: number; evName: string }) => {
     try {
         const w = g.getWidget(p.wid);
         if (!w) return { ok: false, error: `ウィジェットが見つかりません: id=${p.wid}` };
-        if (w.events) delete w.events[p.evName];
+        g.deleteEventFields(p.wid, p.evName);
         g.purgeOverridesForKey(p.wid, p.evName);
         g.renderEventsAndPush();
         return { ok: true };
@@ -197,15 +201,12 @@ const _testOpenFormYaml = (p: { evName: string }) => {
 // 現在のフォームのイベントのYAML/JSを返す（生成後のJSの取り出し用。JSは`_js_<イベント名>`キー）
 const _testGetFormEvent = (p: { evName: string }) => {
     const g = window as any;
-    const f = g.getProjectData().forms[g.getProjectData().curFormIdx];
-    const ev = f?.events || {};
-    return { ok: true, js: ev["_js_" + p.evName] || "", yaml: ev[p.evName] || "" };
+    return { ok: true, js: g.getEventField("form", p.evName, "js"), yaml: g.getEventField("form", p.evName, "yaml") };
 };
 // アプリイベントのデータモデル上のYAML/JSを返す（生成後のJSの取り出し用）
 const _testGetAppEvent = (p: { evName: string }) => {
     const g = window as any;
-    const ae = g.getProjectData().projectInfo?.appEvents || {};
-    return { ok: true, js: ae[p.evName] || "", yaml: ae[p.evName + "_yaml"] || "" };
+    return { ok: true, js: g.getEventField("appev", p.evName, "js"), yaml: g.getEventField("appev", p.evName, "yaml") };
 };
 // テーブル編集モーダル（新規作成/idx指定編集）を開き、描画結果のHTMLを返す
 // （jhtmlテンプレート移行の検証用）
@@ -640,29 +641,21 @@ const _testJsToYamlGenerateFull = async (p: { wid: number | string; evName: stri
     try {
         const isApp = p.wid === "appev";
         if (isApp) {
-            const pi = g.getProjectData().projectInfo;
-            if (!pi.appEvents) pi.appEvents = {};
-            pi.appEvents[p.evName] = p.js;
-            pi.appEvents[p.evName + "_yaml"] = "";
-            pi.appEvents[p.evName + "_doc"] = "";
+            g.setEventField("appev", p.evName, "js", p.js);
+            g.setEventField("appev", p.evName, "yaml", "");
+            g.setEventField("appev", p.evName, "doc", "");
             g.openAppEvents(p.evName);
         } else {
             const w = g.getWidget(p.wid);
             if (!w) return { ok: false, error: `ウィジェットが見つかりません: id=${p.wid}` };
-            if (!w.jsCode) w.jsCode = {};
-            w.jsCode[p.evName] = p.js;
+            g.setEventField(p.wid, p.evName, "js", p.js);
             g.openYaml(p.wid, p.evName);
         }
         await g.jsToYamlGenerate(p.wid, p.evName);
         // 生成後のエディタ反映(requestAnimationFrame×2)を待つ
         await new Promise((r) => setTimeout(r, 300));
         const read = () => {
-            if (isApp) {
-                const ae = g.getProjectData().projectInfo.appEvents || {};
-                return { yaml: ae[p.evName + "_yaml"] || "", doc: ae[p.evName + "_doc"] || "" };
-            }
-            const w2 = g.getWidget(p.wid);
-            return { yaml: (w2.events && w2.events[p.evName]) || "", doc: (w2.docCode && w2.docCode[p.evName]) || "" };
+            return { yaml: g.getEventField(p.wid, p.evName, "yaml"), doc: g.getEventField(p.wid, p.evName, "doc") };
         };
         const { yaml, doc } = read();
         const out: any = {
@@ -718,20 +711,15 @@ const _testExplainFull = async (p: { wid: number | string; evName: string; js: s
         const isApp = p.wid === "appev";
         const isForm = p.wid === "form";
         if (isApp) {
-            const pi = g.getProjectData().projectInfo;
-            if (!pi.appEvents) pi.appEvents = {};
-            pi.appEvents[p.evName] = p.js;
+            g.setEventField("appev", p.evName, "js", p.js);
             g.openAppEvents(p.evName);
         } else if (isForm) {
-            const f = g.getProjectData().forms[g.getProjectData().curFormIdx];
-            if (!f.events) f.events = {};
-            f.events["_js_" + p.evName] = p.js;
+            g.setEventField("form", p.evName, "js", p.js);
             g.openFormYaml(p.evName);
         } else {
             const w = g.getWidget(p.wid);
             if (!w) return { ok: false, error: `ウィジェットが見つかりません: id=${p.wid}` };
-            if (!w.jsCode) w.jsCode = {};
-            w.jsCode[p.evName] = p.js;
+            g.setEventField(p.wid, p.evName, "js", p.js);
             g.openYaml(p.wid, p.evName);
         }
         const before = { js: el("js-ta")?.value ?? null, yaml: el("yaml-ta")?.value ?? null };
@@ -756,8 +744,8 @@ const _testExplainFull = async (p: { wid: number | string; evName: string; js: s
             ok: true, hasBtn,
             body: el("explain-ta")?.value ?? null,
             stale: el("explain-stale")?.classList.contains("on") ?? null,
-            saved: g.getEventAux(p.wid, p.evName, "explain"),
-            savedHash: g.getEventAux(p.wid, p.evName, "explainHash"),
+            saved: g.getEventField(p.wid, p.evName, "explain"),
+            savedHash: g.getEventField(p.wid, p.evName, "explainHash"),
             jsUnchanged: before.js === after.js, yamlUnchanged: before.yaml === after.yaml,
             prompt: g.__vjaLastPrompt || null,
         };
@@ -818,10 +806,9 @@ const _testVerifyPromptIntegrity = async (p: { wid: number | string; evName: str
         let savedYaml = "";
         let currentWidgetName: string | null = null;
         if (isFormEvent) {
-            const f = g.getProjectData().forms[g.getProjectData().curFormIdx];
-            savedYaml = f?.events?.[p.evName] || "";
+            savedYaml = g.getEventField("form", p.evName, "yaml");
         } else if (isAppEvent) {
-            savedYaml = g.getProjectData().projectInfo?.appEvents?.[p.evName + "_yaml"] || "";
+            savedYaml = g.getEventField("appev", p.evName, "yaml");
         } else {
             const w = g.getWidget(p.wid);
             savedYaml = w?.events?.[p.evName] || "";

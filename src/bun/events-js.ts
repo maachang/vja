@@ -6,6 +6,7 @@
 
 import { RUNTIME_ERROR_SNIPPET } from "./runtime-error-snippet";
 import { HOTKEY_PREFIX, HOTKEY_EVENT_JS, hotkeyOfEventName } from "../shared/hotkey";
+import { getEventField, isFormFieldKey } from "../shared/event-fields";
 
 // ウィジェットのイベントJSを生成
 export const buildEventsJs = (form: any, allForms: any[]): string => {
@@ -251,10 +252,9 @@ export const buildEventsJs = (form: any, allForms: any[]): string => {
     }
     for (const w of (form.widgets || [])) {
         const evs = w.events || {};
-        const jsCode = w.jsCode || {};
         for (const [evName, yaml] of Object.entries(evs)) {
-            if (evName.startsWith("_js_")) continue;
-            const js = (jsCode[evName] || "").trim();
+            if (isFormFieldKey(evName)) continue;
+            const js = getEventField({ type: "widget", widget: w }, evName, "js").trim();
             if (!js) continue;
             const b64 = Buffer.from(js, "utf-8").toString("base64");
             const key = `${w.name}_${evName}`;
@@ -284,8 +284,8 @@ export const buildEventsJs = (form: any, allForms: any[]): string => {
     const formEvs = form.events || {};
     let hasHotkeyHelper = false;
     for (const evName of Object.keys(formEvs)) {
-        if (evName.startsWith("_js_")) continue;
-        const js = ((formEvs as Record<string, string>)["_js_" + evName] || "").trim();
+        if (isFormFieldKey(evName)) continue;
+        const js = getEventField({ type: "form", form }, evName, "js").trim();
         if (!js) continue;
         // ホットキー（"HotKey:Ctrl+S"）: キーの照合は実行側で行う（AIにキー判定を書かせない）。
         // 一致したらブラウザ標準の動作（Ctrl+Sの保存・F5の再読み込み等）を止め、フォームイベントとして実行する。
