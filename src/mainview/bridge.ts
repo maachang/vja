@@ -711,7 +711,7 @@ const _testHotkeyAdd = () => {
         return { ok: false, error: e.message };
     }
 };
-const _testExplainFull = async (p: { wid: number | string; evName: string; js: string }) => {
+const _testExplainFull = async (p: { wid: number | string; evName: string; js: string; editJs?: string | null }) => {
     const g = window as any;
     const el = (id: string) => document.getElementById(id) as any;
     try {
@@ -739,11 +739,25 @@ const _testExplainFull = async (p: { wid: number | string; evName: string; js: s
         // pvCallは戻り値を返さず待てないため、ボタンが呼ぶ登録済み関数を直接呼ぶ（登録されていなければ例外で失敗させる）
         await g.pvRegistry.yamlExplain();
         const after = { js: el("js-ta")?.value ?? null, yaml: el("yaml-ta")?.value ?? null };
-        g.yamlTabSwitch("js"); // 解説欄はJSタブにあるので、画面確認（スクリーンショット）用にJSタブを表示しておく
+        // 解説は解説タブ（保存済みデータ）へ書かれ、エディタは開き直される。画面確認用に解説タブを表示しておく
+        g.yamlTabSwitch("explain");
+        // 古さの判定の確認用: editJsがあれば、保存したエディタを開き直し（保存データから復元されるか）、JSを書き換えて判定を更新する
+        let reopened: any = null, staleAfterEdit: any = null;
+        if (p.editJs !== undefined) {
+            g.reopenEventEditor(p.wid, p.evName);
+            await new Promise((r) => setTimeout(r, 500));
+            reopened = { body: el("explain-ta")?.value ?? null, stale: el("explain-stale")?.classList.contains("on") ?? null };
+            if (p.editJs !== null) el("js-ta").value = p.editJs;
+            g.explainStaleRefresh();
+            staleAfterEdit = el("explain-stale")?.classList.contains("on") ?? null;
+        }
         return {
+            reopened, staleAfterEdit,
             ok: true, hasBtn,
-            boxOpen: el("js-explain")?.open ?? null,
-            body: el("js-explain-body")?.textContent ?? null,
+            body: el("explain-ta")?.value ?? null,
+            stale: el("explain-stale")?.classList.contains("on") ?? null,
+            saved: g.getEventAux(p.wid, p.evName, "explain"),
+            savedHash: g.getEventAux(p.wid, p.evName, "explainHash"),
             jsUnchanged: before.js === after.js, yamlUnchanged: before.yaml === after.yaml,
             prompt: g.__vjaLastPrompt || null,
         };

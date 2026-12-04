@@ -151,7 +151,7 @@ function openYaml(wid, evName) {
         // 空の場合はデフォルトのYAMLセット.
         _PROMPT_DEF.DEFAULT_YAML_VALUE(evName, w.name);
     const curJs = (w.jsCode && w.jsCode[evName]) || "";
-    const curDoc = getEventAux(wid, evName, "doc");
+    const aux = getEventAuxView(wid, evName);
     const isAppEvent = (wid === "appev");
     pvRegister("yamlSave", () => saveYaml(wid, evName));
     pvRegister("yamlTextToYaml", () => textToYamlGenerate(wid, evName));
@@ -163,8 +163,8 @@ function openYaml(wid, evName) {
     pvRegister("yamlMockEdit", () => openMockOverrideEditor(wid, evName));
     pvRegister("yamlRecordSnapshot", () => yamlRecordSnapshot(wid, evName));
     pvRegister("yamlSnapshotHistory", () => openSnapshotHistoryModal(wid, evName));
-    showModal(buildYamlEditorHTML(cur, curJs, true, mhdrHTML("📋 " + esc(w.name) + " — " + esc(evName)), "", null, isAppEvent, wid, evName, curDoc));
-    initYamlEditorModal(cur, curJs, undefined, isAppEvent, curDoc);
+    showModal(buildYamlEditorHTML(cur, curJs, true, mhdrHTML("📋 " + esc(w.name) + " — " + esc(evName)), "", null, isAppEvent, wid, evName, aux));
+    initYamlEditorModal(cur, curJs, undefined, isAppEvent, aux);
 }
 
 /* ── YAMLエディタ 右パネル ── */
@@ -817,7 +817,7 @@ function yamlInsert(text) {
 
 
 // 通常構成（✨ YAMLドラフト + 📋 YAML + 📜 JavaScript）
-function buildYamlEditorHTML(cur, curJs, showWidgets = true, headerHTML = "", extraTabsHTML = "", tabConfig = null, isAppEvent = false, wid = null, evName = null, curDoc = "") {
+function buildYamlEditorHTML(cur, curJs, showWidgets = true, headerHTML = "", extraTabsHTML = "", tabConfig = null, isAppEvent = false, wid = null, evName = null, aux = {}) {
     const aiEnabled = getProjectData().aiConfig.enabled;
 
     // カスタムタブ構成
@@ -891,6 +891,7 @@ function buildYamlEditorHTML(cur, curJs, showWidgets = true, headerHTML = "", ex
         attrYaml: evtAttr("onmousedown", "yamlTabSwitch(\"yaml\")"),
         attrPrompt: evtAttr("onmousedown", "yamlTabSwitch(\"prompt\")"),
         attrJs: evtAttr("onmousedown", "yamlTabSwitch(\"js\");jsHlUpdate();"),
+        attrExplain: evtAttr("onmousedown", "yamlTabSwitch(\"explain\");editorUpdateGutter(\"explain-ta\",\"explain-gutter\");explainStaleRefresh()"),
         attrApiRef: evtAttr("onmousedown", "openApiRef(" + isAppEvent + ")"),
         attrMockCheck: evtAttr("onmousedown", "pvCall(\"yamlMockCheck\")"),
         attrMockEdit: evtAttr("onmousedown", "pvCall(\"yamlMockEdit\")"),
@@ -903,7 +904,7 @@ function buildYamlEditorHTML(cur, curJs, showWidgets = true, headerHTML = "", ex
         attrScroll: evtAttr("onscroll", "yamlHlSync();editorSyncGutter(\"yaml-ta\",\"yaml-gutter\")"),
     });
     const panePrompt = render("ye-tpl-default-pane-prompt", {
-        curDoc,
+        curDoc: aux.doc || "",
         attrInput: evtAttr("oninput", "editorUpdateGutter(\"prompt-ta\",\"prompt-gutter\")"),
         attrScroll: evtAttr("onscroll", "editorSyncGutter(\"prompt-ta\",\"prompt-gutter\")"),
     });
@@ -911,6 +912,12 @@ function buildYamlEditorHTML(cur, curJs, showWidgets = true, headerHTML = "", ex
         curJs,
         attrInput: evtAttr("oninput", "jsHlUpdate();editorUpdateGutter(\"js-ta\",\"js-gutter\")"),
         attrScroll: evtAttr("onscroll", "jsHlSync();editorSyncGutter(\"js-ta\",\"js-gutter\")"),
+    });
+    const paneExplain = render("ye-tpl-default-pane-explain", {
+        curExplain: aux.explain || "",
+        explainHash: aux.explainHash || "",
+        attrInput: evtAttr("oninput", "editorUpdateGutter(\"explain-ta\",\"explain-gutter\");explainStaleRefresh()"),
+        attrScroll: evtAttr("onscroll", "editorSyncGutter(\"explain-ta\",\"explain-gutter\")"),
     });
     const aiBar = render("ye-tpl-default-ai-bar", {
         attrGenYaml: evtAttr("onmousedown", "pvCall(\"yamlTextToYaml\")"),
@@ -930,7 +937,7 @@ function buildYamlEditorHTML(cur, curJs, showWidgets = true, headerHTML = "", ex
     return render("ye-tpl-default-body", {
         headerHTML,
         extraTabs: extraTabsHTML ? render("ye-tpl-ev-tabs-wrap", { inner: extraTabsHTML }) : "",
-        tabBar, paneYaml, panePrompt, paneJs, aiBar,
+        tabBar, paneYaml, panePrompt, paneJs, paneExplain, aiBar,
         rightPanel: yamlBuildRightPanel(showWidgets, wid, evName, isAppEvent, cur),
         footBtns: mfootHTML([{ label: "キャンセル", action: "closeModal()" }]),
         attrSave: evtAttr("onmousedown", "pvCall(\"yamlSave\")"),
@@ -938,7 +945,8 @@ function buildYamlEditorHTML(cur, curJs, showWidgets = true, headerHTML = "", ex
 }
 
 /* ── YAMLエディタ初期化（requestAnimationFrame内の共通処理） ── */
-function initYamlEditorModal(cur, curJs, onAfterInit, isAppEvent = false, curDoc = "") {
+function initYamlEditorModal(cur, curJs, onAfterInit, isAppEvent = false, aux = {}) {
+    const curDoc = aux.doc || "";
     getEditorContext().isAppEvent = isAppEvent;
     getEditorContext().completion = { active: false, list: [], sel: 0, wordStart: 0, wordEnd: 0, mode: "api" };
     requestAnimationFrame(() => {
@@ -948,6 +956,8 @@ function initYamlEditorModal(cur, curJs, onAfterInit, isAppEvent = false, curDoc
         jsHlUpdate();
         editorUpdateGutter("js-ta", "js-gutter");
         editorUpdateGutter("prompt-ta", "prompt-gutter");
+        editorUpdateGutter("explain-ta", "explain-gutter");
+        explainStaleRefresh();
         const pta = $("prompt-ta");
         const yta = $("yaml-ta");
         const jta = $("js-ta");

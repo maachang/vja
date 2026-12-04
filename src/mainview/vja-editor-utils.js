@@ -319,14 +319,14 @@ async function saveYamlData(wid, evName) {
         if (!f.events) f.events = {};
         f.events[evName] = $("yaml-ta")?.value || "";
         f.events["_js_" + evName] = jsCode;
-        setEventAux(wid, evName, "doc", $("prompt-ta")?.value || "");
+        saveEventAuxFromEditor(wid, evName);
         return;
     }
     if (wid === "appev") {
         if (!getProjectData().projectInfo.appEvents) getProjectData().projectInfo.appEvents = {};
         getProjectData().projectInfo.appEvents[evName + "_yaml"] = $("yaml-ta")?.value || "";
         getProjectData().projectInfo.appEvents[evName] = jsCode;
-        setEventAux(wid, evName, "doc", $("prompt-ta")?.value || "");
+        saveEventAuxFromEditor(wid, evName);
         return;
     }
     const w = getWidget(wid);
@@ -335,7 +335,7 @@ async function saveYamlData(wid, evName) {
     if (!w.jsCode) w.jsCode = {};
     w.events[evName] = $("yaml-ta")?.value || "";
     w.jsCode[evName] = jsCode;
-    setEventAux(wid, evName, "doc", $("prompt-ta")?.value || "");
+    saveEventAuxFromEditor(wid, evName);
     renderEventsAndPush();
 }
 async function saveYaml(wid, evName) {
@@ -349,7 +349,51 @@ async function saveYaml(wid, evName) {
    種別を増やす時は EVENT_AUX_KINDS へ1行足す。 */
 const EVENT_AUX_KINDS = {
     doc: { widget: "docCode", form: "_doc_", app: "_doc" },
+    // 解説（📖 解説タブ）とその作成時点のJSのハッシュ（JSが変わって解説が古くなったかの判定用）
+    explain: { widget: "explainCode", form: "_explain_", app: "_explain" },
+    explainHash: { widget: "explainHash", form: "_explainhash_", app: "_explainhash" },
 };
+// 文字列のハッシュ（cyrb53。暗号用途ではなく、JSが変わったかの検出用）
+function hashText(str) {
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < str.length; i++) {
+        const ch = str.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 2654435761);
+        h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+}
+// エディタ（依頼文・解説タブ）へ渡す、イベント1件の付随テキストをまとめて返す。
+function getEventAuxView(wid, evName) {
+    return {
+        doc: getEventAux(wid, evName, "doc"),
+        explain: getEventAux(wid, evName, "explain"),
+        explainHash: getEventAux(wid, evName, "explainHash"),
+    };
+}
+// エディタの付随テキスト（依頼文・解説）をデータへ書く。YAML/JSの保存と一緒に、保存処理から呼ぶ。
+// 解説のハッシュは、AIが解説を作った時（codeExplainGenerate）だけ更新する（手で編集しても更新しない）。
+function saveEventAuxFromEditor(wid, evName) {
+    setEventAux(wid, evName, "doc", $("prompt-ta")?.value || "");
+    if ($("explain-ta")) setEventAux(wid, evName, "explain", $("explain-ta").value);
+}
+// 解説タブの「JSが古い」表示を更新する。解説の作成時のハッシュ（#explain-stale の data-hash）と、
+// 今のJSタブの内容のハッシュを比べる。ハッシュが無い（手で書いた解説）場合は表示しない。
+function explainStaleRefresh() {
+    const el = $("explain-stale");
+    if (!el) return;
+    const saved = el.dataset.hash || "";
+    const stale = !!saved && !!($("explain-ta")?.value || "").trim() && saved !== hashText(($("js-ta")?.value || "").trim());
+    el.classList.toggle("on", stale);
+}
+// イベントのエディタを開き直す（フォーム/アプリイベント/ウィジェット共通）。
+function reopenEventEditor(wid, evName) {
+    if (wid === "form") openFormYaml(evName);
+    else if (wid === "appev") openAppEvents(evName);
+    else openYaml(wid, evName);
+}
 function getEventAux(wid, evName, kind) {
     const k = EVENT_AUX_KINDS[kind];
     if (wid === "form") {
@@ -387,7 +431,7 @@ function openFormYaml(evName) {
         // 空の場合はデフォルトのYAMLセット.
         _PROMPT_DEF.DEFAULT_YAML_VALUE(evName, "form");
     const curJs = f.events["_js_" + evName] || "";
-    const curDoc = getEventAux("form", evName, "doc");
+    const aux = getEventAuxView("form", evName);
     pvRegister("yamlSave", () => saveFormYaml(evName));
     pvRegister("yamlTextToYaml", () => textToYamlGenerate("form", evName));
     pvRegister("yamlJsToYaml", () => jsToYamlGenerate("form", evName));
@@ -398,8 +442,8 @@ function openFormYaml(evName) {
     pvRegister("yamlMockEdit", () => openMockOverrideEditor("form", evName));
     pvRegister("yamlRecordSnapshot", () => yamlRecordSnapshot("form", evName));
     pvRegister("yamlSnapshotHistory", () => openSnapshotHistoryModal("form", evName));
-    showModal(buildYamlEditorHTML(cur, curJs, true, mhdrHTML("📋 フォーム — " + esc(evName)), "", null, false, "form", evName, curDoc));
-    initYamlEditorModal(cur, curJs, undefined, false, curDoc);
+    showModal(buildYamlEditorHTML(cur, curJs, true, mhdrHTML("📋 フォーム — " + esc(evName)), "", null, false, "form", evName, aux));
+    initYamlEditorModal(cur, curJs, undefined, false, aux);
 }
 
 async function saveFormYaml(evName) {
@@ -407,7 +451,7 @@ async function saveFormYaml(evName) {
     if (!f.events) f.events = {};
     f.events[evName] = $("yaml-ta")?.value || "";
     f.events["_js_" + evName] = await formatJsCode($("js-ta")?.value || "");
-    setEventAux("form", evName, "doc", $("prompt-ta")?.value || "");
+    saveEventAuxFromEditor("form", evName);
     closeModal();
     renderEventsAndPush();
     showToast("フォームイベントを保存しました");
@@ -482,6 +526,6 @@ Object.assign(window, {
     hlSync, hlUpdate, yamlHlUpdate, yamlHlSync, yamlTokenize,
     jsHlUpdate, jsHlSync, jsTokenize,
     colorVal, ensureCursorVisible,
-    getEventAux, setEventAux, saveYamlData, saveYaml, openFormYaml, saveFormYaml, deleteFormYaml,
+    getEventAux, setEventAux, hashText, getEventAuxView, saveEventAuxFromEditor, explainStaleRefresh, reopenEventEditor, saveYamlData, saveYaml, openFormYaml, saveFormYaml, deleteFormYaml,
     openHotkeyAddModal, hotkeyCaptureKey, addHotkeyEvent,
 });

@@ -775,12 +775,10 @@ function _applyGeneratedEventYaml(wid, evName, yamlText, docText) {
         if (!f.events) f.events = {};
         f.events[evName] = yamlText;
         if (docText !== undefined) setEventAux(wid, evName, "doc", docText);
-        openFormYaml(evName);
     } else if (isAppEvent) {
         if (!getProjectData().projectInfo.appEvents) getProjectData().projectInfo.appEvents = {};
         getProjectData().projectInfo.appEvents[evName + "_yaml"] = yamlText;
         if (docText !== undefined) setEventAux(wid, evName, "doc", docText);
-        openAppEvents(evName);
     } else {
         const w = getWidget(wid);
         if (w) {
@@ -788,8 +786,8 @@ function _applyGeneratedEventYaml(wid, evName, yamlText, docText) {
             w.events[evName] = yamlText;
             if (docText !== undefined) setEventAux(wid, evName, "doc", docText);
         }
-        openYaml(wid, evName);
     }
+    reopenEventEditor(wid, evName);
 }
 
 // イベントYAMLドラフト自動生成（Text to YAML）のロジック本体（DOM非依存）。
@@ -1108,9 +1106,10 @@ async function jsToYamlGenerate(wid, evName) {
     }));
 }
 
-// ── 📖 解説（JSコード→日本語の解説。JSタブ内の折りたたみ欄に表示するだけで、YAMLやJSは書き換えない） ──
-// 本体（DOM非依存）。jsCodeを日本語で解説した文字列（「説明:」「アクション:」の形）を返す。失敗時は例外を投げる。
-// aiChatOnce（画面操作なし）を使うので、ローディングモーダルでエディタのDOMが消えることはない。
+// ── 📖 解説（JSコード→日本語の解説。解説タブへ保存する。YAMLやJSは書き換えない） ──
+// 本体（DOM非依存）。jsCodeを日本語で解説した文字列（「説明:」「アクション:」の形）を返す。失敗・キャンセル時はnull。
+// runAiGenerate（ローディング表示・経過秒数あり）を使う。ローディングでエディタのDOMが消えるため、
+// 呼び出し元は事前にDOM値をdomOverrideで渡し、結果はデータへ書いてエディタを開き直すこと（generateJsToYamlと同じ方式）。
 async function generateCodeExplain(wid, evName, jsCode, domOverride = null) {
     const isAppEvent = (wid === "appev");
     const isFormEvent = (wid === "form");
@@ -1118,24 +1117,40 @@ async function generateCodeExplain(wid, evName, jsCode, domOverride = null) {
     const sysPrompt = _PROMPT_DEF.CODE_EXPLAIN_SYS_PROMPT({ widgetsCtx: allWidgetsCtx, tablesCtx: tablesCtx });
     const userPrompt = _PROMPT_DEF.CODE_EXPLAIN_USER_PROMPT(jsCode, findWidgetNamesInCode(jsCode));
     const stripFence = (t) => t.replace(/^```[a-z]*\n?/i, "").replace(/\n?```$/i, "").trim();
-    let text = stripFence(await aiChatOnce(sysPrompt, userPrompt));
-    // コード中のウィジェット名が解説から欠けていたら（「検索ボックス」のような言い換え）、欠けた名前を指摘して
-    // 1回だけやり直す。やり直しで欠けが減った時だけ採用する（JS→YAML化のgenerateJsToYamlと同じ方式）
-    const namesInCode = findWidgetNamesInCode(jsCode);
-    const missing0 = namesInCode.filter(n => !text.includes(n));
-    if (missing0.length > 0) {
-        window.vja?.log?.debug?.("[AI検証] 解説でウィジェット名が欠けたため、やり直します: " + missing0.join(", "));
-        try {
-            const retry = stripFence(await aiChatOnce(sysPrompt, _PROMPT_DEF.CODE_EXPLAIN_RETRY_USER_PROMPT(userPrompt, text, missing0)));
-            if (namesInCode.filter(n => !retry.includes(n)).length < missing0.length) text = retry;
-        } catch (e) {
-            // やり直しの失敗は、最初の解説をそのまま使う（解説自体は得られているため）
-        }
-    }
-    return _convertTextToYamlEngKeysToJp(text);
+    let result = null;
+    await runAiGenerate({
+        systemPrompt: sysPrompt,
+        userPrompt: userPrompt,
+        loadingMsg: "JSコードの解説を作成中…",
+        onSuccess: async (raw) => {
+            let text = stripFence(raw);
+            // コード中のウィジェット名が解説から欠けていたら（「検索ボックス」のような言い換え）、欠けた名前を指摘して
+            // 1回だけやり直す。やり直しで欠けが減った時だけ採用する（JS→YAML化のgenerateJsToYamlと同じ方式）
+            const namesInCode = findWidgetNamesInCode(jsCode);
+            const missing0 = namesInCode.filter(n => !text.includes(n));
+            if (missing0.length > 0) {
+                window.vja?.log?.debug?.("[AI検証] 解説でウィジェット名が欠けたため、やり直します: " + missing0.join(", "));
+                let retry = null;
+                await runAiGenerate({
+                    systemPrompt: sysPrompt,
+                    userPrompt: _PROMPT_DEF.CODE_EXPLAIN_RETRY_USER_PROMPT(userPrompt, text, missing0),
+                    loadingMsg: "ウィジェット名を修正して再生成中…",
+                    onSuccess: async (fixed) => { retry = stripFence(fixed); },
+                    onCancel: async () => {},
+                    onError: async () => {},
+                });
+                // やり直しの失敗は、最初の解説をそのまま使う（解説自体は得られているため）
+                if (retry && namesInCode.filter(n => !retry.includes(n)).length < missing0.length) text = retry;
+            }
+            result = _convertTextToYamlEngKeysToJp(text);
+        },
+        onCancel: async () => {},
+        onError: async () => {},
+    });
+    return result;
 }
 
-// 「📖 解説」ボタンの入口。JSタブのコードを解説し、JSタブ下の折りたたみ欄（#js-explain）へ表示する。
+// 「📖 解説」ボタンの入口。JSタブのコードを解説し、解説（と作成時のJSのハッシュ）を保存して、解説タブを開く。
 async function codeExplainGenerate(wid, evName) {
     if (!(await ensureAiEnabled())) return;
     const jsCode = $("js-ta")?.value?.trim() || "";
@@ -1143,21 +1158,27 @@ async function codeExplainGenerate(wid, evName) {
         showToast("JSタブにコードがありません（先にJSコードを生成または記述してください）");
         return;
     }
-    // 解説欄は aiChatOnce の await 後に書く。エディタが閉じられていれば欄が無いので何もしない
-    const box = $("js-explain");
-    const body = $("js-explain-body");
-    if (!box || !body) return;
-    box.open = true;
-    body.textContent = "解説を作成中…";
+    // AI生成操作の前に現在のエディタ内容（依頼・YAML・JS・解説）を即時保存
+    await saveYamlData(wid, evName);
+    // showLoadingModal()でYAMLエディタのDOMが消える前に、必要なDOM値を確保する（詳細はgenerateEventJs()のAIメモ参照）
     const domOverride = { yamlCur: $("yaml-ta")?.value || "", addPrompt: "" };
-    try {
-        const text = await generateCodeExplain(wid, evName, jsCode, domOverride);
-        const bodyNow = $("js-explain-body");
-        if (bodyNow) bodyNow.textContent = text;
-    } catch (e) {
-        const bodyNow = $("js-explain-body");
-        if (bodyNow) bodyNow.textContent = "解説を作成できませんでした: " + (e?.message || e);
+    const aiStartTime = Date.now();
+    showLoadingModal("JSコードの解説を作成中…");
+    const text = await generateCodeExplain(wid, evName, jsCode, domOverride);
+    if (text !== null) {
+        setEventAux(wid, evName, "explain", text);
+        // 保存されるJS（saveYamlDataでformatJsCode済み）と同じ形でハッシュを取る
+        setEventAux(wid, evName, "explainHash", hashText((await formatJsCode(jsCode)).trim()));
     }
+    // 成功でも失敗でも、閉じられたエディタを開き直す（失敗時はAI生成エラーのトーストが出ている）
+    reopenEventEditor(wid, evName);
+    if (text === null) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        yamlTabSwitch("explain");
+        editorUpdateGutter("explain-ta", "explain-gutter");
+        explainStaleRefresh();
+        showToast("📖 解説を作成しました（" + Math.round((Date.now() - aiStartTime) / 1000) + "秒）。保存済みです（📖 解説タブ）", 5000);
+    }));
 }
 
 Object.assign(window, {

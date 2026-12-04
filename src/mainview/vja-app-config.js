@@ -38,7 +38,7 @@ function openAppEvents(evKey) {
         ? "// ⚠️ このコードはBun側でTypeScriptとして実行されます\n// vja.db.query() / vja.session.get() 等が使用できます\n\n"
         : "// ⚠️ このコードはBun側でTypeScriptとして実行されます（アプリ終了時）\n// vja.db / vja.session 等が使用できます\n\n";
     const curJs = ae[evKey] || _tsHint;
-    const curDoc = getEventAux("appev", evKey, "doc");
+    const aux = getEventAuxView("appev", evKey);
     const evTabs = APP_EV_TYPES.map(t => render("ac-tpl-appev-tab", {
         active: t.key === evKey ? "active" : "",
         key: t.key,
@@ -58,20 +58,20 @@ function openAppEvents(evKey) {
         evTabs,
         attrClose: evtAttr("onmousedown", "closeModal()"),
     });
-    showModal(buildYamlEditorHTML(cur, curJs, false, appEvHeader, "", null, true, "appev", evKey, curDoc));
+    showModal(buildYamlEditorHTML(cur, curJs, false, appEvHeader, "", null, true, "appev", evKey, aux));
     initYamlEditorModal(cur, curJs, () => {
         APP_EV_TYPES.forEach(t => {
             const tabEl = $("appev-tab-" + t.key);
             if (tabEl) tabEl.addEventListener("click", () => openAppEvents(t.key));
         });
-    }, true, curDoc);
+    }, true, aux);
 }
 
 async function saveAppEvent() {
     if (!getProjectData().projectInfo.appEvents) getProjectData().projectInfo.appEvents = {};
     getProjectData().projectInfo.appEvents[APPEVENT_MODAL.curKey + "_yaml"] = $("yaml-ta")?.value || "";
     getProjectData().projectInfo.appEvents[APPEVENT_MODAL.curKey] = await formatJsCode($("js-ta")?.value || "");
-    setEventAux("appev", APPEVENT_MODAL.curKey, "doc", $("prompt-ta")?.value || "");
+    saveEventAuxFromEditor("appev", APPEVENT_MODAL.curKey);
     closeModal();
     pushUndo();
     showToast("アプリイベントを保存しました");

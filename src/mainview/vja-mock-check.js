@@ -86,7 +86,7 @@ function purgeOverridesForWid(wid) {
 }
 /* ── イベント単位の「正常版」スナップショット履歴（ロールバック用） ──
    保存先: getProjectData().snapshotHistory["wid_evName"] = [
-     { id, createdAt, yaml, jsCode, docCode }, ...
+     { id, createdAt, yaml, jsCode, docCode, explain, explainHash }, ...
    ]（新しい順、最大5件）
    AI再生成でコードが悪化した場合に、ユーザーが手動で「📌 記録」した
    過去のYAML/JS/依頼文へ手動で戻せるようにするための機能。
@@ -135,6 +135,8 @@ function doRecordSnapshot(wid, evName) {
         yaml,
         jsCode,
         docCode: $("prompt-ta")?.value || "",
+        explain: $("explain-ta")?.value || "",
+        explainHash: $("explain-stale")?.dataset.hash || "",
         yamlChanged: !prev || prev.yaml !== yaml,
         jsChanged: !prev || prev.jsCode !== jsCode,
     };
@@ -179,11 +181,15 @@ async function restoreSnapshotHistory(wid, evName, idx) {
     if ($("yaml-ta")) $("yaml-ta").value = entry.yaml || "";
     if ($("js-ta")) $("js-ta").value = entry.jsCode || "";
     if ($("prompt-ta")) $("prompt-ta").value = entry.docCode || "";
+    if ($("explain-ta")) $("explain-ta").value = entry.explain || "";
+    if ($("explain-stale")) $("explain-stale").dataset.hash = entry.explainHash || "";
     yamlHlUpdate();
     jsHlUpdate();
     editorUpdateGutter("yaml-ta", "yaml-gutter");
     editorUpdateGutter("js-ta", "js-gutter");
     editorUpdateGutter("prompt-ta", "prompt-gutter");
+    editorUpdateGutter("explain-ta", "explain-gutter");
+    explainStaleRefresh();
     closeModal("modal-layer-1");
     showToast("履歴から復元しました（内容を確認のうえ保存してください）");
 }
