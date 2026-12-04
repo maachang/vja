@@ -774,20 +774,19 @@ function _applyGeneratedEventYaml(wid, evName, yamlText, docText) {
         const f = getProjectData().forms[getProjectData().curFormIdx];
         if (!f.events) f.events = {};
         f.events[evName] = yamlText;
-        if (docText !== undefined) f.events["_doc_" + evName] = docText;
+        if (docText !== undefined) setEventAux(wid, evName, "doc", docText);
         openFormYaml(evName);
     } else if (isAppEvent) {
         if (!getProjectData().projectInfo.appEvents) getProjectData().projectInfo.appEvents = {};
         getProjectData().projectInfo.appEvents[evName + "_yaml"] = yamlText;
-        if (docText !== undefined) getProjectData().projectInfo.appEvents[evName + "_doc"] = docText;
+        if (docText !== undefined) setEventAux(wid, evName, "doc", docText);
         openAppEvents(evName);
     } else {
         const w = getWidget(wid);
         if (w) {
             if (!w.events) w.events = {};
-            if (!w.docCode) w.docCode = {};
             w.events[evName] = yamlText;
-            if (docText !== undefined) w.docCode[evName] = docText;
+            if (docText !== undefined) setEventAux(wid, evName, "doc", docText);
         }
         openYaml(wid, evName);
     }
@@ -982,17 +981,6 @@ async function textToYamlGenerate(wid, evName) {
     }));
 }
 
-// 既存の依頼文（docCode）を取得する（フォーム/アプリイベント/ウィジェット共通）。
-function _getEventDocText(wid, evName) {
-    if (wid === "form") {
-        const f = getProjectData().forms[getProjectData().curFormIdx];
-        return (f && f.events && f.events["_doc_" + evName]) || "";
-    }
-    if (wid === "appev") return (getProjectData().projectInfo.appEvents || {})[evName + "_doc"] || "";
-    const w = getWidget(wid);
-    return (w && w.docCode && w.docCode[evName]) || "";
-}
-
 // 生成したイベントYAMLの「アクション:」に手順が1つも無いか（`アクション: []`や見出しだけ）を判定する。
 function isYamlActionsEmpty(yamlText) {
     const lines = yamlText.split("\n");
@@ -1054,7 +1042,7 @@ async function generateJsToYaml(wid, evName, jsCode, domOverride = null) {
             }
             const stripped = _convertTextToYamlEngKeysToJp(stripped0);
             let docText;
-            if (!_getEventDocText(wid, evName).trim()) {
+            if (!getEventAux(wid, evName, "doc").trim()) {
                 const m = stripped.match(/^説明[ \t]*:[ \t]*(.+)$/m);
                 if (m) docText = m[1].trim();
             }

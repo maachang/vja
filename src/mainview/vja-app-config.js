@@ -38,7 +38,7 @@ function openAppEvents(evKey) {
         ? "// ⚠️ このコードはBun側でTypeScriptとして実行されます\n// vja.db.query() / vja.session.get() 等が使用できます\n\n"
         : "// ⚠️ このコードはBun側でTypeScriptとして実行されます（アプリ終了時）\n// vja.db / vja.session 等が使用できます\n\n";
     const curJs = ae[evKey] || _tsHint;
-    const curDoc = ae[evKey + "_doc"] || "";
+    const curDoc = getEventAux("appev", evKey, "doc");
     const evTabs = APP_EV_TYPES.map(t => render("ac-tpl-appev-tab", {
         active: t.key === evKey ? "active" : "",
         key: t.key,
@@ -71,7 +71,7 @@ async function saveAppEvent() {
     if (!getProjectData().projectInfo.appEvents) getProjectData().projectInfo.appEvents = {};
     getProjectData().projectInfo.appEvents[APPEVENT_MODAL.curKey + "_yaml"] = $("yaml-ta")?.value || "";
     getProjectData().projectInfo.appEvents[APPEVENT_MODAL.curKey] = await formatJsCode($("js-ta")?.value || "");
-    getProjectData().projectInfo.appEvents[APPEVENT_MODAL.curKey + "_doc"] = $("prompt-ta")?.value || "";
+    setEventAux("appev", APPEVENT_MODAL.curKey, "doc", $("prompt-ta")?.value || "");
     closeModal();
     pushUndo();
     showToast("アプリイベントを保存しました");

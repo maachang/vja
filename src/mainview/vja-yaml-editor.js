@@ -151,7 +151,7 @@ function openYaml(wid, evName) {
         // 空の場合はデフォルトのYAMLセット.
         _PROMPT_DEF.DEFAULT_YAML_VALUE(evName, w.name);
     const curJs = (w.jsCode && w.jsCode[evName]) || "";
-    const curDoc = (w.docCode && w.docCode[evName]) || "";
+    const curDoc = getEventAux(wid, evName, "doc");
     const isAppEvent = (wid === "appev");
     pvRegister("yamlSave", () => saveYaml(wid, evName));
     pvRegister("yamlTextToYaml", () => textToYamlGenerate(wid, evName));

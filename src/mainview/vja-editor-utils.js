@@ -319,29 +319,64 @@ async function saveYamlData(wid, evName) {
         if (!f.events) f.events = {};
         f.events[evName] = $("yaml-ta")?.value || "";
         f.events["_js_" + evName] = jsCode;
-        f.events["_doc_" + evName] = $("prompt-ta")?.value || "";
+        setEventAux(wid, evName, "doc", $("prompt-ta")?.value || "");
         return;
     }
     if (wid === "appev") {
         if (!getProjectData().projectInfo.appEvents) getProjectData().projectInfo.appEvents = {};
         getProjectData().projectInfo.appEvents[evName + "_yaml"] = $("yaml-ta")?.value || "";
         getProjectData().projectInfo.appEvents[evName] = jsCode;
-        getProjectData().projectInfo.appEvents[evName + "_doc"] = $("prompt-ta")?.value || "";
+        setEventAux(wid, evName, "doc", $("prompt-ta")?.value || "");
         return;
     }
     const w = getWidget(wid);
     if (!w) return;
     if (!w.events) w.events = {};
     if (!w.jsCode) w.jsCode = {};
-    if (!w.docCode) w.docCode = {};
     w.events[evName] = $("yaml-ta")?.value || "";
     w.jsCode[evName] = jsCode;
-    w.docCode[evName] = $("prompt-ta")?.value || "";
+    setEventAux(wid, evName, "doc", $("prompt-ta")?.value || "");
     renderEventsAndPush();
 }
 async function saveYaml(wid, evName) {
     await saveYamlData(wid, evName);
     closeModal();
+}
+
+/* ── イベント1件に付随するテキスト（依頼文doc 等）の共通読み書き ──
+   保存キーの形がウィジェット/フォーム/アプリイベントで違う（w.docCode[ev] / f.events["_doc_"+ev] / appEvents[ev+"_doc"]）ため、
+   その違いはここだけに閉じ込める。読み書きは必ずgetEventAux/setEventAuxを通すこと（各所に分岐を書かない）。
+   種別を増やす時は EVENT_AUX_KINDS へ1行足す。 */
+const EVENT_AUX_KINDS = {
+    doc: { widget: "docCode", form: "_doc_", app: "_doc" },
+};
+function getEventAux(wid, evName, kind) {
+    const k = EVENT_AUX_KINDS[kind];
+    if (wid === "form") {
+        const f = getProjectData().forms[getProjectData().curFormIdx];
+        return (f && f.events && f.events[k.form + evName]) || "";
+    }
+    if (wid === "appev") return (getProjectData().projectInfo.appEvents || {})[evName + k.app] || "";
+    const w = getWidget(wid);
+    return (w && w[k.widget] && w[k.widget][evName]) || "";
+}
+function setEventAux(wid, evName, kind, text) {
+    const k = EVENT_AUX_KINDS[kind];
+    if (wid === "form") {
+        const f = getProjectData().forms[getProjectData().curFormIdx];
+        if (!f.events) f.events = {};
+        f.events[k.form + evName] = text;
+        return;
+    }
+    if (wid === "appev") {
+        if (!getProjectData().projectInfo.appEvents) getProjectData().projectInfo.appEvents = {};
+        getProjectData().projectInfo.appEvents[evName + k.app] = text;
+        return;
+    }
+    const w = getWidget(wid);
+    if (!w) return;
+    if (!w[k.widget]) w[k.widget] = {};
+    w[k.widget][evName] = text;
 }
 
 /* ── フォームイベント編集 ── */
@@ -352,7 +387,7 @@ function openFormYaml(evName) {
         // 空の場合はデフォルトのYAMLセット.
         _PROMPT_DEF.DEFAULT_YAML_VALUE(evName, "form");
     const curJs = f.events["_js_" + evName] || "";
-    const curDoc = f.events["_doc_" + evName] || "";
+    const curDoc = getEventAux("form", evName, "doc");
     pvRegister("yamlSave", () => saveFormYaml(evName));
     pvRegister("yamlTextToYaml", () => textToYamlGenerate("form", evName));
     pvRegister("yamlJsToYaml", () => jsToYamlGenerate("form", evName));
@@ -372,7 +407,7 @@ async function saveFormYaml(evName) {
     if (!f.events) f.events = {};
     f.events[evName] = $("yaml-ta")?.value || "";
     f.events["_js_" + evName] = await formatJsCode($("js-ta")?.value || "");
-    f.events["_doc_" + evName] = $("prompt-ta")?.value || "";
+    setEventAux("form", evName, "doc", $("prompt-ta")?.value || "");
     closeModal();
     renderEventsAndPush();
     showToast("フォームイベントを保存しました");
@@ -447,6 +482,6 @@ Object.assign(window, {
     hlSync, hlUpdate, yamlHlUpdate, yamlHlSync, yamlTokenize,
     jsHlUpdate, jsHlSync, jsTokenize,
     colorVal, ensureCursorVisible,
-    saveYamlData, saveYaml, openFormYaml, saveFormYaml, deleteFormYaml,
+    getEventAux, setEventAux, saveYamlData, saveYaml, openFormYaml, saveFormYaml, deleteFormYaml,
     openHotkeyAddModal, hotkeyCaptureKey, addHotkeyEvent,
 });
