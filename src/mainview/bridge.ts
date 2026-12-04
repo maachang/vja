@@ -652,11 +652,16 @@ const _testJsToYamlGenerateFull = async (p: { wid: number | string; evName: stri
             g.openYaml(p.wid, p.evName);
         }
         await g.jsToYamlGenerate(p.wid, p.evName);
-        // 生成後のエディタ反映(requestAnimationFrame×2)を待つ
-        await new Promise((r) => setTimeout(r, 300));
+        // 生成後のエディタ反映(requestAnimationFrame×2)と、保存処理（saveYamlData）の完了を待つ。
+        // 固定待ちだと、保存処理が整形（Prettier）を挟んでデータへ書く前に読んでしまい、エディタとデータが
+        // 食い違って見えることがあった（2026-12-04、mcp-test.mdの該当節）。エディタとデータが一致するまで待つ（上限10秒。
+        // 一致しないまま上限に達した場合は、そのままの値を返し、呼び出し側（js-to-yaml-e2e）が不一致と判定する）
         const read = () => {
             return { yaml: g.getEventField(p.wid, p.evName, "yaml"), doc: g.getEventField(p.wid, p.evName, "doc") };
         };
+        const taValue = () => (document.getElementById("yaml-ta") as HTMLTextAreaElement | null)?.value ?? null;
+        await new Promise((r) => setTimeout(r, 300));
+        for (let i = 0; i < 50 && read().yaml !== taValue(); i++) await new Promise((r) => setTimeout(r, 200));
         const { yaml, doc } = read();
         const out: any = {
             ok: true, yaml, doc,
