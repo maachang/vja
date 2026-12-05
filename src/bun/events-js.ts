@@ -9,6 +9,30 @@ import { HOTKEY_PREFIX, HOTKEY_EVENT_JS, hotkeyOfEventName } from "../shared/hot
 import { getEventField, isFormFieldKey, appEventNames } from "../shared/event-fields";
 
 // ウィジェットのイベントJSを生成
+// FileDropイベント用に埋め込むJS（DOMContentLoaded内。_vjaRunが使える位置に置く）。
+// ファイルを含むドラッグだけを対象にする（画面内のテキスト・要素のドラッグには反応しない）
+export const FILE_DROP_EVENT_JS = `var _vjaDropOv = null;
+var _vjaHasFiles = function(e) { var t = e.dataTransfer && e.dataTransfer.types; return !!t && Array.prototype.indexOf.call(t, "Files") >= 0; };
+var _vjaDropShow = function(on) {
+  if (!_vjaDropOv) {
+    _vjaDropOv = document.createElement("div");
+    _vjaDropOv.style.cssText = "position:fixed;inset:0;z-index:2147483000;display:none;align-items:center;justify-content:center;background:rgba(40,100,220,.18);border:3px dashed #4a8cff;color:#fff;font-size:22px;pointer-events:none;text-shadow:0 1px 3px #000";
+    _vjaDropOv.textContent = "ここにファイルをドロップ";
+    document.body.appendChild(_vjaDropOv);
+  }
+  _vjaDropOv.style.display = on ? "flex" : "none";
+};
+document.addEventListener("dragover", function(e) { if (!_vjaHasFiles(e)) return; e.preventDefault(); _vjaDropShow(true); });
+document.addEventListener("dragleave", function(e) { if (e.relatedTarget === null) _vjaDropShow(false); });
+document.addEventListener("drop", function(e) {
+  if (!_vjaHasFiles(e)) return;
+  e.preventDefault(); _vjaDropShow(false);
+  var fs = Array.prototype.slice.call(e.dataTransfer.files || []);
+  if (!fs.length) return;
+  window._vjaDropFiles = fs;
+  _vjaRun("form", "FileDrop", e, { type: "fileDrop", files: fs.map(function(f) { return { name: f.name, size: f.size, type: f.type }; }) });
+});`;
+
 // appEvents: アプリ共通ホットキー（"HotKey:F1"等）用。全フォームへ同じ登録を埋め込む（フォーム側の同じキーが優先）
 export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): string => {
     const lines: string[] = ["// ── ウィジェットイベント ──"];
@@ -305,6 +329,15 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         const hotkey = hotkeyOfEventName(evName);
         if (hotkey) {
             emitHotkey(evName, hotkey, js);
+            continue;
+        }
+        // ファイルドロップ（"FileDrop"）: 画面にファイルが落とされたら実行する。落とされたファイルは window._vjaDropFiles へ
+        // 保存し、vja.drop.* で読む（WebViewではパスは取れない）。ドロップ中は全画面の案内を出し、標準動作（ファイルを開く等）を止める
+        if (evName === "FileDrop") {
+            const b64Fd = Buffer.from(js, "utf-8").toString("base64");
+            lines.push(`  // form.${evName}`);
+            lines.push(`  _vjaB64[${JSON.stringify(`form_${evName}`)}] = ${JSON.stringify(b64Fd)};`);
+            lines.push(`  ${FILE_DROP_EVENT_JS.replace(/\n/g, "\n  ")}`);
             continue;
         }
         // 書式が不正なホットキー名（手で書き換えた等）は、通常のイベント登録に落とさず無視する

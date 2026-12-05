@@ -532,6 +532,11 @@ function _buildFrontMock(evName, wtag, overrides, widgets, tables) {
             list: async () => [],
             exists: async () => true,
         },
+        drop: {
+            files: () => [{ name: "sample.csv", size: 12, type: "text/csv" }],
+            readText: async () => "a,b\\n1,2",
+            readBytes: async () => new Uint8Array(),
+        },
         os: {
             open: async () => true,
             run: async () => ({ ok: true, exitCode: 0, stdout: "", stderr: "" }),

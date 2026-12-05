@@ -1,0 +1,3 @@
+vja.drop.files: { args: [], return: "{name:string,size:number,type:string}[]", desc: "Returns the files dropped on the form by the user (name, size in bytes, MIME type). Only meaningful inside the FileDrop event. The file PATH is NOT available." }
+await vja.drop.readText: { args: [index:number], return: "string", desc: "Reads the index-th dropped file (0-based, same order as vja.drop.files()) as text. For CSV: pass the result to vja.io.parseCsv(text). MUST use await." }
+await vja.drop.readBytes: { args: [index:number], return: "Uint8Array", desc: "Reads the index-th dropped file as bytes (e.g. an image). MUST use await." }

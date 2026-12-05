@@ -480,6 +480,28 @@
   - 戻り値: { ok: boolean, exitCode: number, stdout: string, stderr: string } - 起動できなければok=false。exitCodeが0なら正常終了
   - 使用例: "const r = await vja.os.run('git', ['--version']); vja.notify.toast(r.stdout);"
 
+## ファイルドロップ (vja.drop.*)
+
+フォームの「FileDrop」イベント（画面にファイルが落とされた時）で使う。WebViewの制約で、ファイルのパスは取れない（名前・サイズ・種類・中身のみ）。
+
+- 関数名: vja.drop.files():
+  - 説明: 落とされたファイルの一覧を取得する
+  - 戻り値: { name: string, size: number, type: string }[] - 名前・バイト数・MIMEタイプ
+  - 使用例: "const fs = vja.drop.files();"
+
+- 関数名: await vja.drop.readText(index):
+  - 説明: index番目（0始まり）の落とされたファイルをテキストとして読む。CSVならvja.io.parseCsv(text)へ渡す
+  - 引数:
+    - index: number - vja.drop.files()と同じ順番の番号
+  - 戻り値: string
+  - 使用例: "const rows = vja.io.parseCsv(await vja.drop.readText(0));"
+
+- 関数名: await vja.drop.readBytes(index):
+  - 説明: index番目の落とされたファイルをバイト列として読む（画像等）
+  - 引数:
+    - index: number - vja.drop.files()と同じ順番の番号
+  - 戻り値: Uint8Array
+
 ## イベントトリガー実行 (vja.trigger.*)
 
 指定したウィジェットのイベントを発火させる。

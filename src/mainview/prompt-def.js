@@ -97,6 +97,7 @@
         io: _loadPromptTpl("vja-front-api-optional.io.eng.md").trim(),
         dir: _loadPromptTpl("vja-front-api-optional.dir.eng.md").trim(),
         os: _loadPromptTpl("vja-front-api-optional.os.eng.md").trim(),
+        drop: _loadPromptTpl("vja-front-api-optional.drop.eng.md").trim(),
         http: _loadPromptTpl("vja-front-api-optional.http.eng.md").trim(),
         // クラウド設定に登録済みのAWSサービス用（キー名は aws_ + サービス名）
         aws_s3: _loadPromptTpl("vja-front-api-optional.aws_s3.eng.md").trim(),
@@ -124,6 +125,7 @@
         io: "ファイルI/O ダイアログ (vja.io.*)",
         dir: "ディレクトリ操作 (vja.dir.*)",
         os: "外部プログラムの起動 (vja.os.*)",
+        drop: "ファイルドロップ (vja.drop.*)",
         http: "外部API (vja.http.*)",
         aws_s3: "AWS S3 (vja.aws.s3.*)",
         aws_dynamodb: "AWS DynamoDB (vja.aws.dynamodb.*)",
@@ -370,6 +372,9 @@
             }
             if (eventName.startsWith("HotKey:")) {
                 return `\n- IMPORTANT: This code runs when the hotkey "${eventName.slice(7)}" is pressed${isGlobalHotkey ? " on ANY form of this application (application-wide hotkey). The code runs on whichever form is open, so do NOT operate widgets by name (the widget names differ per form). Use only screen navigation, vja.session, vja.db, dialogs/toasts and similar form-independent APIs." : " on this form."} The runtime has ALREADY checked the key. Do NOT check which key was pressed: never call vja.event.getKey()/getKeyCode()/isEnter()/isEscape()/isShift()/isCtrl() and never write an if-condition for the key. Write only the steps the YAML describes.\n`;
+            }
+            if (eventName === "FileDrop") {
+                return "\n- IMPORTANT: This code runs when the user drops file(s) onto this form. The runtime has ALREADY received the files. Read them with vja.drop.files() (name/size/type), await vja.drop.readText(i) or await vja.drop.readBytes(i). The file path is NOT available, so never use vja.file.* or vja.os.* with a dropped file's path. Do NOT use vja.event.get() to get the files.\n";
             }
             if (eventName === "KeyDown" || eventName === "KeyUp") {
                 const correct = eventName.charAt(0).toLowerCase() + eventName.slice(1);

@@ -10,7 +10,7 @@
   - クリップボードからdatagridへの貼り付け: **ボタン経由は対応済み（2026-12-01）**（`vja.io.parseTsv`＋`vja.util.readClipboard`、詳細は`ai-generation.md`の「Excelの表の貼り付け」節）。未対応: datagridを選択してCtrl+Vで直接貼る操作（セル選択・編集機能が要る）
   - 汎用モーダルダイアログ: **入力付きプロンプトは対応済み（2026-12-01）**（`vja.app.showPrompt`、詳細は`ai-generation.md`の「入力付きダイアログ」節）。未対応: 子ウィンドウ、複数項目の入力フォーム
   - 外部プログラム起動: **対応済み（2026-12-05）**。`vja.os.open(対象)`（ファイル/フォルダ/URLを関連付けのアプリで開く。待たない）と`vja.os.run(コマンド, 引数配列)`（シェルを使わず起動し、終了まで待って`{ok,exitCode,stdout,stderr}`）。任意API（カテゴリ`os`、既定OFF）。制限（許可コマンド一覧等）は設けていない（ローカルアプリで`vja.file`/`vja.dir`も無制限のため、ユーザー承認済み）。実装: `src/bun/os-handlers.ts`（`osOpenRequest`/`osRunRequest`。index.tsとproject-runner.tsで登録）、`bridge-common.ts`の`makeOsWrappers`、プロンプト`vja-front-api-optional.os.eng.md`＋**日本語全量版`vja-front-api-full.ja.md`への追記が必須**（API名のホワイトリスト・await必須の判定はこちらから作られる。ここに無いと生成コードが「未知のAPI」扱いになる）。7B測定（5回ずつ）: 「PDFを開く」5/5、「URLを開く」5/5、「gitを--versionで実行し標準出力を表示」5/5、「notepad.exeを引数memo.txtで**実行する**」8/8、同じ依頼を「**起動する**」と書くと1/5（`vja.os.open("notepad.exe memo.txt")`を書く。説明文に「起動/実行はrun」と足しても0/5→1/5で、依頼文の言い回しに左右される）。実機確認は、デザイナー本体のwebview→Bun（`testVjaCall`）まで。実行ウィンドウ（`project-bridge.ts`）からの呼び出しは未確認
-  - バーコード対応（QRはウィジェット`qrcode`で実装済み）、画像サムネイル生成、ドラッグ&ドロップファイル入力
+  - バーコード対応（QRはウィジェット`qrcode`で実装済み）、画像サムネイル生成、ドラッグ&ドロップファイル入力（**フォーム全体へのファイルドロップは対応済み（2026-12-05）**。下の「ファイルドロップ」節）
     （QR生成用に `src/mainview/qrcode.js` を配置済み。実装時はこれを利用する。
     文字数が多いとQRコードが生成されなくなるため、生成時は
     `correctLevel: QRCode.CorrectLevel.L` を指定する必要がある）
@@ -63,3 +63,11 @@
 - ホットキー登録ダイアログの見た目: 確認済み（2026-12-02、Linux。「追加」ボタンの`cls`が`primary`で`.pri`に当たらず、入力欄の`pinput`にCSSが無かったのが原因。修正済み）。クラウド設定の「保存」ボタン（同じ`cls`誤りを修正）は画面未確認
 - **実アプリでの動作確認（未実施）**: Excel貼り付け（`vja.io.parseTsv`/`vja.util.readClipboard`）、入力ダイアログ（`vja.app.showPrompt`）、ホットキーの実行ウィンドウでの動作
 - **実行時エラーAI修正の未確認3点**: Windows/Mac実機が必要（ユーザーが後回しにしている）
+
+
+## ファイルドロップ（FileDrop、2026-12-05）
+- フォームイベント`FileDrop`（画面にファイルが落とされた時）。`vja.drop.files()`（`[{name,size,type}]`）、`await vja.drop.readText(i)`、`await vja.drop.readBytes(i)`で読む。任意API（カテゴリ`drop`、既定OFF）。
+- **ファイルのパスは取れない**（WebViewの制約。Electrobun 1.18.1にもドロップ用のAPIは無い）。名前・サイズ・種類・中身だけ。そのため`vja.file.*`/`vja.os.*`へ落としたファイルのパスは渡せない。プロンプトのイベントヒント（prompt-def.js、eventName==="FileDrop"）で禁止を伝えている。
+- 実装: `src/bun/events-js.ts`の`FILE_DROP_EVENT_JS`（document の dragover/dragleave/drop。ファイルを含むドラッグだけ対象。ドロップ中は全画面の案内を出す。落とされたファイルは`window._vjaDropFiles`へ保存し`_vjaRun("form","FileDrop",…,{type:"fileDrop",files})`）。`vja.drop`本体は`vja-runtime.js`。新APIなので**日本語全量版`vja-front-api-full.ja.md`にも追記済み**（ホワイトリスト・await判定の元。無いと「未知のAPI」扱い）。モックは2か所（`vja-mock-runtime.js`と`vja-mock-check.js`のWorker複製。後者はテンプレート文字列内なので`\\n`のようにエスケープが要る。ズレはvja-mock-runtime.test.tsが検出する）。
+- テスト: `events-js.test.ts`（偽のDOMでdragover/drop/非ファイルのドラッグ/JS空）。7B測定（`.claudeWork/drop-measure.ts`、5回ずつ）: 「CSVをグリッドへ」5/5、「ファイル名をトースト」5/5、「テキストを入力欄へ」5/5（禁止API混入0）。
+- 未確認: **実行ウィンドウへの本物のドラッグ&ドロップ**（自動化できない。Windows/Mac/Linuxの手作業）。未対応: ウィジェット単位のドロップ（datagrid等）。

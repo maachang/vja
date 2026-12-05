@@ -7,7 +7,7 @@ import { hotkeyFromEvent } from "../shared/hotkey";
 // （ホットキーの照合そのものは、実行側の埋め込み関数が行うので、その結果を確認する）。
 const mkForm = (events: Record<string, string>, widgets: any[] = []): any => ({ cfg: { name: "F1" }, widgets, events });
 
-type Run = { listeners: Record<string, Function[]>; runs: any[][]; };
+type Run = { listeners: Record<string, Function[]>; runs: any[][]; win: any; };
 // 生成JSの「DOMContentLoaded内の処理」を、偽のdocumentで実行する
 const runGenerated = (form: any, isMac = false, appEvents: any = {}): Run => {
     const js = buildEventsJs(form, [form], appEvents);
@@ -19,12 +19,15 @@ const runGenerated = (form: any, isMac = false, appEvents: any = {}): Run => {
     const doc: any = {
         addEventListener: (t: string, f: Function) => (listeners[t] ||= []).push(f),
         getElementById: () => null,
+        createElement: () => ({ style: {} }),
+        body: { appendChild: () => { } },
     };
     const fake: any = { platform: isMac ? "MacIntel" : "Linux" };
-    new Function("document", "_vjaRun", "_vjaB64", "navigator", inner)(
-        doc, (...a: any[]) => runs.push(a.slice(0, 2).concat(a[3] ?? null)), {}, fake,
+    const win: any = {};
+    new Function("document", "_vjaRun", "_vjaB64", "navigator", "window", inner)(
+        doc, (...a: any[]) => runs.push(a.slice(0, 2).concat(a[3] ?? null)), {}, fake, win,
     );
-    return { listeners, runs };
+    return { listeners, runs, win };
 };
 const press = (r: Run, o: any) => {
     let prevented = false;
@@ -124,5 +127,35 @@ describe("buildEventsJs: アプリ共通ホットキー", () => {
     test("フォームが同じキーを登録（JSあり）していれば、フォーム側だけが動く", () => {
         const r = runGenerated(mkForm({ "HotKey:F1": "y", "_js_HotKey:F1": "f;" }), false, app);
         expect(press(r, { key: "F1", code: "F1" }).runs.length).toBe(1);
+    });
+});
+
+describe("buildEventsJs: FileDrop（ファイルドロップ）", () => {
+    const mk = () => runGenerated(mkForm({ "FileDrop": "y", "_js_FileDrop": "x;" }));
+    const fire = (r: Run, type: string, o: any) => {
+        let prevented = false;
+        r.runs.length = 0;
+        (r.listeners[type] || []).forEach((f) => f({ dataTransfer: { types: ["Files"], files: [] }, relatedTarget: null, preventDefault: () => { prevented = true; }, ...o }));
+        return { runs: r.runs.map((x) => JSON.stringify(x)), prevented };
+    };
+    const file = (name: string) => ({ name, size: 3, type: "text/csv" });
+    test("ファイルを落とすと実行され、vja.drop用にファイルが保存される。標準動作は止める", () => {
+        const r = mk();
+        expect(fire(r, "dragover", {}).prevented).toBe(true);
+        const o = fire(r, "drop", { dataTransfer: { types: ["Files"], files: [file("a.csv"), file("b.csv")] } });
+        expect(o.prevented).toBe(true);
+        expect(o.runs).toEqual([JSON.stringify(["form", "FileDrop", { type: "fileDrop", files: [file("a.csv"), file("b.csv")] }])]);
+        expect(r.win._vjaDropFiles.map((f: any) => f.name)).toEqual(["a.csv", "b.csv"]);
+    });
+    test("ファイル以外のドラッグ（テキスト等）には反応しない", () => {
+        const r = mk();
+        expect(fire(r, "dragover", { dataTransfer: { types: ["text/plain"], files: [] } }).prevented).toBe(false);
+        const o = fire(r, "drop", { dataTransfer: { types: ["text/plain"], files: [] } });
+        expect(o.runs.length).toBe(0);
+        expect(o.prevented).toBe(false);
+    });
+    test("JSが空なら登録しない", () => {
+        const r = runGenerated(mkForm({ "FileDrop": "y" }));
+        expect((r.listeners["drop"] || []).length).toBe(0);
     });
 });
