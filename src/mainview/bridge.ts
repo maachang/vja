@@ -206,7 +206,7 @@ const _testGetFormEvent = (p: { evName: string }) => {
 // アプリイベントのデータモデル上のYAML/JSを返す（生成後のJSの取り出し用）
 const _testGetAppEvent = (p: { evName: string }) => {
     const g = window as any;
-    return { ok: true, js: g.getEventField("appev", p.evName, "js"), yaml: g.getEventField("appev", p.evName, "yaml") };
+    return { ok: true, js: g.getEventField("appev", p.evName, "js"), yaml: g.getEventField("appev", p.evName, "yaml"), doc: g.getEventField("appev", p.evName, "doc"), explain: g.getEventField("appev", p.evName, "explain"), explainHash: g.getEventField("appev", p.evName, "explainHash") };
 };
 // テーブル編集モーダル（新規作成/idx指定編集）を開き、描画結果のHTMLを返す
 // （jhtmlテンプレート移行の検証用）
@@ -247,7 +247,7 @@ const _TEST_OPEN_MODAL_FNS = [
     "openFormConstEditor", "openCloudInfraConfig", "openFontConfig",
     "openDebugTools", "openApiRef", "openAiValidationDetailModal", "openFormDesignAi",
     "openAiConfig", "openConstEditor", "openTableManager", "openValidationEditor",
-    "openLearnedFixesModal", "openFormDesignTemplateModal", "openHotkeyAddModal", "openRuntimeErrorEvent",
+    "openLearnedFixesModal", "openFormDesignTemplateModal", "openHotkeyAddModal", "openRuntimeErrorEvent", "deleteAppHotkey",
 ];
 const _testOpenModal = (p: { fn: string; arg?: string }) => {
     const g = window as any;
