@@ -60,6 +60,7 @@ const loadProject = async (): Promise<boolean> => {
         setProjectData({
             forms,
             tables: proj.tables || [],
+            reports: Array.isArray(proj.reports) ? proj.reports : [],
             name: proj.projectInfo?.name || "project",
             dbDir: _dbDir,
             extRuntime: proj.extRuntime?.js || "",

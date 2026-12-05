@@ -161,6 +161,7 @@ window._getProjectData = function () {
         images: p.images, // 画像管理。実行時のvja.image.getとimageウィジェットの表示に使う
         startFormId: p.startFormId, // 起動フォーム（★）。実行時の最初の画面に使う
         tables: p.tables,
+        reports: p.reports || [], // 帳票定義。渡さないとBun側が空で上書きし、実行中のアプリから帳票が見えなくなる
         extRuntime: p.extRuntime,
         // 実行時のvja.getCloudInfraCredential等で使う。渡さないとBun側が空リストで上書きし、
         // 実行中のアプリからクラウド設定が見えなくなる（bun/index.tsの_updateProjectData）

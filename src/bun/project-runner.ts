@@ -54,6 +54,7 @@ export const decryptCredential = async (b64: string): Promise<string> => {
 // ── プロジェクトデータ ────────────────────────────────
 export let _currentProjectForms: any[] = [];
 export let _currentProjectTables: TableDef[] = [];
+export let _currentProjectReports: any[] = [];
 export let _currentProjectName: string = "";
 export let _currentProjectDbDir: string = "";
 export let _currentProjectExtRuntime: string = "";
@@ -66,6 +67,7 @@ export let _vjaProject: boolean = false;
 export const setProjectData = (data: {
     forms: any[];
     tables: TableDef[];
+    reports?: any[];
     name: string;
     dbDir: string;
     extRuntime: string;
@@ -76,6 +78,7 @@ export const setProjectData = (data: {
 }): void => {
     _currentProjectForms = data.forms;
     _currentProjectTables = data.tables;
+    _currentProjectReports = Array.isArray(data.reports) ? data.reports : [];
     _currentProjectName = data.name;
     _currentProjectDbDir = data.dbDir;
     _currentProjectExtRuntime = data.extRuntime;

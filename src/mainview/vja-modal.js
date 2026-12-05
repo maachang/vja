@@ -322,6 +322,7 @@ function snapshot() {
         aiConfig: p.aiConfig,
         cloudInfras: p.cloudInfras,
         tables: p.tables,
+        reports: p.reports || [],
         snapOn: getDesignerState().snapOn,
         showGrid: getDesignerState().showGrid,
         projectInfo: p.projectInfo,
@@ -369,6 +370,7 @@ function applyProjectData(d) {
     getProjectData().images = d.images || [];
     getProjectData().startFormId = d.startFormId || (d.forms?.[0]?.id ?? "");
     getProjectData().tables = d.tables || [];
+    getProjectData().reports = d.reports || [];
     // 旧形式互換: 画面デザイン依頼ドラフトがプロジェクト直下の単一値だった頃の
     // 保存データを読み込んだ場合、先頭フォームの値として引き継ぐ
     // （旧形式にはフォーム別の値の区別が無いため、先頭フォームにのみ割り当てる）

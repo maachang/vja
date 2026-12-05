@@ -405,6 +405,28 @@ const _testApplyProjectData = (p: { data: any }) => {
         return { ok: false, error: e.message };
     }
 };
+// 帳票定義（reports）が、保存ファイル相当（開く・snapshot）・Undo・実行用データ（_getProjectData）の
+// 全てで保持されるかを確かめるテスト窓口（.claude/notes/report.md 段階0）。
+// 渡したreportsを「開く」経路で反映し、各経路での値を返す。
+const _testReportsRoundtrip = (p: { reports: any[] }) => {
+    const g = window as any;
+    const cp = (v: any) => JSON.parse(JSON.stringify(v));
+    try {
+        const base = g.snapshot();
+        g.loadProjectData(JSON.stringify({ ...base, reports: p.reports }));
+        const afterOpen = cp(g.getProjectData().reports);
+        const snapAfter = cp(g.snapshot().reports);
+        const runData = cp(g._getProjectData().reports);
+        // Undo: pushUndo()は「変更の前の状態」を積む規約。値ありの状態を積んでから空にし、Undoで値ありへ戻るか
+        g.pushUndo();
+        g.getProjectData().reports = [];
+        g.actUndo();
+        const afterUndo = cp(g.getProjectData().reports);
+        return { ok: true, afterOpen, snapAfter, runData, afterUndo };
+    } catch (e: any) {
+        return { ok: false, error: e.message };
+    }
+};
 const _testSetAiMockQueue = (p: { responses: string[] }) => {
     try {
         (window as any).__vjaTestAiMockQueue = Array.isArray(p.responses) ? [...p.responses] : [];
@@ -938,6 +960,7 @@ const rpc = Electroview.defineRPC({
             testDeleteTable: _testDeleteTable,
             testGenerateDdl: _testGenerateDdl,
             testApplyProjectData: _testApplyProjectData,
+            testReportsRoundtrip: _testReportsRoundtrip,
             testSetAiMockQueue: _testSetAiMockQueue,
             testSetAiConfig: _testSetAiConfig,
             testWizardDecomposeForms: _testWizardDecomposeForms,

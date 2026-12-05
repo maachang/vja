@@ -102,3 +102,20 @@ describe("ドキュメント(プロンプト)と実行環境のズレ防止", ()
         expect(missing).toEqual([]);
     });
 });
+
+// 帳票定義（reports）の保持（.claude/notes/report.md 段階0）。渡した値が保持され、省略・不正値は空配列になる
+describe("setProjectData: reports", () => {
+    const base = () => ({ forms: [], tables: [] as any, name: "t", dbDir: "", extRuntime: "", cloudInfras: [], onStartCode: "", onExitCode: "", vjaPass: "" });
+    test("渡したreportsが保持される", () => {
+        const reports = [{ id: "r1", name: "請求書" }];
+        runner.setProjectData({ ...base(), reports });
+        expect(runner._currentProjectReports).toEqual(reports);
+    });
+    test("省略または配列でない値は空配列になる（前の値が残らない）", () => {
+        runner.setProjectData({ ...base(), reports: [{ id: "r1" }] });
+        runner.setProjectData(base());
+        expect(runner._currentProjectReports).toEqual([]);
+        runner.setProjectData({ ...base(), reports: "x" as any });
+        expect(runner._currentProjectReports).toEqual([]);
+    });
+});

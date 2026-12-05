@@ -802,6 +802,7 @@ const _updateProjectData = async (jsonStr: string, filePath?: string, keepPass: 
         setProjectData({
             forms,
             tables: proj.tables || [],
+            reports: Array.isArray(proj.reports) ? proj.reports : [],
             name,
             dbDir: _currentProjectDbDir,
             extRuntime: proj.extRuntime?.js || "",
@@ -1402,7 +1403,7 @@ if (process.env.VJA_TEST_MODE === "1") {
         "testSaveYaml", "testDeleteYaml", "testGetOverrides",
         "testGetValidations", "testSaveValidation", "testDeleteValidation",
         "testGetTables", "testSaveTable", "testDeleteTable", "testGenerateDdl",
-        "testApplyProjectData", "testSetAiMockQueue", "testSetAiConfig", "testWizardDecomposeForms", "testWizardGenerateFormYaml", "testWizardGenerateFormLayout",
+        "testApplyProjectData", "testReportsRoundtrip", "testSetAiMockQueue", "testSetAiConfig", "testWizardDecomposeForms", "testWizardGenerateFormYaml", "testWizardGenerateFormLayout",
         "testTblAiGenerateSchema", "testValidAiGenerateRules", "testExtRtGenDoc", "testTextToYamlGenerate", "testJsToYamlGenerateFull", "testExplainFull", "testHotkeyKey", "testHotkeyAdd", "testManualRetryAiFix", "testFormDesignTextToYamlGenerate", "testYamlAiGenerate", "testMockRunRecord", "testValidateJs", "testSetAutoConfirm", "testGetLastPrompt", "testYamlAiGenerateFull", "testVerifyPromptIntegrity", "testFormDesignAiGenerate", "testReportRuntimeError", "testGetRuntimeErrors",
     ] as const;
     const testPort = Number(process.env.VJA_TEST_PORT || "4570");

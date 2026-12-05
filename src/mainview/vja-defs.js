@@ -935,6 +935,7 @@ var CTX = {
         constants: [],
         images: [], // 画像管理（{name, data:"data:image/...;base64,..."}）。image(picture)ウィジェットのsrcは名前で参照する
         tables: [],
+        reports: [], // 帳票定義（.claude/notes/report.md）。保存・Undo・実行・コンパイルへ届く全地点は同ノートの表を参照
         cloudInfras: [],
         extRuntime: { js: "", doc: "" },
         formDesignDraft: "",
