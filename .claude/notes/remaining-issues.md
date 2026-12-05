@@ -63,3 +63,9 @@
 - ホットキー登録ダイアログの見た目: 確認済み（2026-12-02、Linux。「追加」ボタンの`cls`が`primary`で`.pri`に当たらず、入力欄の`pinput`にCSSが無かったのが原因。修正済み）。クラウド設定の「保存」ボタン（同じ`cls`誤りを修正）は画面未確認
 - **実アプリでの動作確認（未実施）**: Excel貼り付け（`vja.io.parseTsv`/`vja.util.readClipboard`）、入力ダイアログ（`vja.app.showPrompt`）、ホットキーの実行ウィンドウでの動作
 - **実行時エラーAI修正の未確認3点**: Windows/Mac実機が必要（ユーザーが後回しにしている）
+
+## ファイルのドラッグ&ドロップ入力（2026-12-05、実装して取り下げ）
+- フォームイベント`FileDrop`と`vja.drop.*`を一度実装（c689240）し、取り消した（revert）。ファイルを選ぶダイアログで足りるため、機能自体を取り下げた。
+- **Linux（WebKitGTK）では、JSからファイルを取れない**: ファイラーからのドロップは`types=text/uri-list,text/html`・`files=0`・`getData`も空になる（`file://`のときだけ。`http://`のURLは取れる）。ページの読み込み元・ドラッグ元の形式を変えても同じ。`dragover`を`preventDefault`すれば`drop`自体は発火する。Xephyr上で本物のX11ドラッグを再現して確認した。
+- Electrobun 1.18.1・2.0.1のSDKにドロップのAPIは無い。回避は`bun:ffi`でGTKを直接扱うしかなく、非公式で壊れやすいので見送り。
+- WindowsとMacは未確認（WebView2・WKWebViewは標準で`files`を渡すはず）。再開するなら、まずここを実機で確かめる。
