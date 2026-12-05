@@ -1121,6 +1121,7 @@ const SNAP = 8;
 function refreshAll() {
     syncCurForm();
     buildFormSelect();
+    buildReportList();
     applyForm();
     fullRedraw();
     renderProps();

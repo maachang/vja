@@ -2866,3 +2866,7 @@ select.pv-input option {
     text-overflow: ellipsis;
     white-space: nowrap
 }
+
+/* 画面一覧パネルのタブ（画面｜帳票） */
+#form-panel .fp-title .fp-tab { cursor: pointer; padding: 0 6px 1px 0; margin-right: 6px; }
+#form-panel .fp-title .fp-tab-active { color: var(--text); border-bottom: 2px solid var(--accent, #4a9eff); }

@@ -324,7 +324,7 @@ function buildFormSelect() {
                 + evtAttr("ondragend", "formDragEnd()"),
         });
     }).join("");
-    list.innerHTML = html || render("fl-tpl-empty", {});
+    list.innerHTML = html || render("fl-tpl-empty", { msg: "該当する画面がありません" });
     list.querySelector(".fl-active")?.scrollIntoView({ block: "nearest" });
     // 上へ/下へ: 先頭・末尾では無効にする
     const up = $("btn-form-up"), down = $("btn-form-down");
