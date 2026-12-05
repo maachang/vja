@@ -442,6 +442,7 @@ try {
 | `await vja.file.exists/delete/copy(...)` | ファイル存在確認・削除・コピー |
 | `await vja.dir.create/delete/list/exists(...)` | ディレクトリ操作 |
 | `await vja.os.open(対象)` / `await vja.os.run(コマンド, 引数配列)` | 外部プログラム（関連付けで開く／起動して結果を得る） |
+| `await vja.report.pdf(帳票名, {head, rows}, 保存先?)` | 帳票定義とデータからPDFを作り、`{ok, path, error}`を返す（保存先を省略すると一時ファイル。開く・印刷は`vja.os.open`）。合計・税額は帳票側では計算しない（`head`に入れて渡す） |
 
 ### UI・通知
 

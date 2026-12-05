@@ -480,6 +480,17 @@
   - 戻り値: { ok: boolean, exitCode: number, stdout: string, stderr: string } - 起動できなければok=false。exitCodeが0なら正常終了
   - 使用例: "const r = await vja.os.run('git', ['--version']); vja.notify.toast(r.stdout);"
 
+## 帳票のPDF生成 (vja.report.*)
+
+- 関数名: await vja.report.pdf(name, data, savePath):
+  - 説明: プロジェクトに登録した帳票（name=帳票名）と、データから、PDFを作る。レイアウト・1ページの明細の行数・改ページは帳票の定義が決めるので、行をページに分ける処理は書かない。合計や税額は帳票側では計算しない（レイアウトに表示欄があれば、自分で計算してdata.headに入れる）
+  - 引数:
+    - name: string - 帳票名
+    - data: { head: object, rows: object[] } - head=ヘッダ項目の値（項目キー→値）、rows=明細の行の配列（1行=列キー→値のオブジェクト）
+    - savePath: string - 保存先のファイルパス（省略可。省略すると一時ファイル）
+  - 戻り値: { ok: boolean, path: string, error: string } - 帳票名が無い等はok=false。PDFを開く・印刷するにはvja.os.open(path)を使う
+  - 使用例: "const r = await vja.report.pdf('請求書', { head: { to: '株式会社サンプル 御中', total: 3600 }, rows: [{ name: '商品A', qty: 3, price: 1200 }] }); if (r.ok) await vja.os.open(r.path);"
+
 ## イベントトリガー実行 (vja.trigger.*)
 
 指定したウィジェットのイベントを発火させる。

@@ -83,6 +83,22 @@
 3. **AI連携**: 帳票定義をAIへ渡す、イベントコード生成の7B測定、その後レイアウト自体のAI生成。
 - 層2（規定マスタ・税）・層3（法定様式）は、層1が動いた後で、改めて相談する。
 
+## 実装の状況（2026-12-06）
+- **段階0（完了）**: `reports`（空配列）を上の7か所へ通した。`testReportsRoundtrip`（開く/snapshot/実行用/Undo）と`project-runner.test.ts`で確認。コミット97b2488。
+- **段階1（実装済み・未コミット）**: 
+  - `src/shared/report-model.ts`（型・用紙サイズ・`resolveLayout`・`planPages`・`formatValue`、テストあり）。
+  - `src/bun/report-pdf.ts`（OSフォント候補`fontCandidates`/`resolveFontFile`、`.ttc`ラッパー、描画`renderReportPdf`、テストあり）。
+  - `src/bun/report-handlers.ts`（`makeReportPdfHandler`。`index.ts`と`project-runner.ts`の両方へ`reportPdfRequest`を登録）。ラッパー`makeReportWrappers`（`bridge-common.ts`、`bridge.ts`/`project-bridge.ts`で`vja.report`へ）。
+  - 任意API`report`（既定OFF）: `prompt-def.js`、`prompts/vja-front-api-optional.report.eng.md`、日本語全量版、検出パターン、モック2か所、ガイド2冊。
+  - 実機確認済み: デザイナー側（`testVjaCall report.pdf`）と、実行ウィンドウの`Load`イベントからの呼び出しの両方でPDFが作れた（保存先指定・省略・未登録名のエラー）。Bun側の`reports`が実行で更新され、ハンドラから読めることも確認。
+  - 描画の仕様（段階1）: 太字は0.2mmずらした重ね描き、はみ出しは切り詰め（`overflow:"shrink"`は最小60%まで縮めて、なお入らなければ切り詰め）、複数行`lines`は1文字ずつ数えて折り返し、書式は`comma`のみ、集計は帳票側で計算しない（`head`に入れて渡す）。最終ページの明細が0行になる場合は、集計欄だけのページになる。
+- **未確認**: Windows/Macでのフォント解決とPDF（候補は`fontCandidates`。Macは未確認）、**コンパイル後のアプリ**での実際のPDF生成。
+
+## コンパイル後のアプリに含めるファイル（重要な落とし穴）
+- コンパイル時にコピーされるソースは、`copy-compile-assets.ts`の`COPY_BUILD_FILES`**の一覧だけ**。`project-runner.ts`などが読み込む`./xxx`が一覧に無いと、**コンパイル後のアプリがビルドできない**（`Could not resolve`）。新しいファイルを`project-runner.ts`/`standalone-index.ts`から読み込む時は、必ず一覧に足す。
+- 確認方法: `.claudeWork/dist-sim.ts`が、一覧どおりに一時ディレクトリへコピーして`bun build`する（`node_modules`は本体へのシンボリックリンク）。
+- 帳票の依存（`pdf-lib`・`@pdf-lib/fontkit`）は、`REPORT_PDF_DEPENDENCIES`（`copy-compile-assets.ts`）として、コンパイル時に生成する`package.json`へ足す。バージョンは本体の`package.json`とあわせる。
+
 ## 進め方の注意
 - 実験・検証用のコード、スクリプト、出力は`.claudeWork/`に置く（Gitに入れない）。相談中の詳細メモは`.claudeWork/2026-12-06-report-design-memo.md`。
 - 7Bで成立させる（AIの精度の基準）。7Bで出ない時は「モデルの限界」で終わらせず、別モデルで切り分け、7Bに易しい聞き方へ変える。

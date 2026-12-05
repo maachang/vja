@@ -228,6 +228,14 @@ export const makeOsWrappers = (r: any) => ({
         })),
 });
 
+// vja.report（帳票）。pdf=帳票定義(名前)＋データからPDFを作り、{ok,path,error}を返す。保存先を省略すると一時ファイル
+export const makeReportWrappers = (r: any) => ({
+    pdf: (name: string, data?: { head?: Record<string, any>; rows?: Record<string, any>[] }, savePath?: string) =>
+        r.reportPdfRequest({ name, head: data?.head, rows: data?.rows, savePath }).then((res: any) => ({
+            ok: res.ok, path: res.path, error: res.error,
+        })),
+});
+
 // ── ダイアログ（showDialog/showConfirm）生成ヘルパー ──
 // bridge.ts / project-bridge.ts の両方で、フロント側 #dialog-root を使った
 // ダイアログ表示ロジックが重複していたため共通化する。

@@ -4,7 +4,7 @@
 import { Electroview } from "electrobun/view";
 import {
     makeFetchMaps, makeVjaFetch, makeFetchResultHandlers,
-    makeDbWrappers, makeFileWrappers, makeDirWrappers, makeOsWrappers, makeDialogHelpers,
+    makeDbWrappers, makeFileWrappers, makeDirWrappers, makeOsWrappers, makeReportWrappers, makeDialogHelpers,
     normalizeRuntimeError, addRuntimeError,
 } from "./bridge-common";
 
@@ -1041,6 +1041,7 @@ w.vja = {
     file: makeFileWrappers(r),
     dir: makeDirWrappers(r),
     os: makeOsWrappers(r),
+    report: makeReportWrappers(r),
     log: {
         trace: (message: string) => { try { s.logRequest({ level: "trace", message }); } catch(e: any) { console.debug(e.message); } },
         debug: (message: string) => { try { s.logRequest({ level: "debug", message }); } catch(e: any) { console.debug(e.message); } },

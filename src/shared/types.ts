@@ -174,6 +174,12 @@ export type VjaRPCType = {
                 response: { ok: boolean; exitCode: number; stdout: string; stderr: string; error?: string };
             };
 
+            // ── 帳票: 定義＋データからPDFを作る（ファイルへ書いてパスを返す） ──
+            reportPdfRequest: {
+                params: { name: string; head?: Record<string, any>; rows?: Record<string, any>[]; savePath?: string };
+                response: { ok: boolean; path?: string; error?: string };
+            };
+
             // ── アプリ情報取得 ────────────────────────────
             appInfoRequest: { params: { _?: never }; response: { ok: boolean; info: AppInfo } };
 

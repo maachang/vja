@@ -28,6 +28,14 @@ export const ELECTROBUN_PIN_VERSION = "1.18.1";
 export const ELECTROBUN_BUN_VERSION = "1.4.5";
 export const ELECTROBUN_PATCH_FILE = `electrobun@${ELECTROBUN_PIN_VERSION}.patch`;
 
+// 帳票のPDF生成（src/bun/report-pdf.ts）が使う依存。vjaで作ったプロジェクトのコンパイル時、生成するpackage.jsonへ
+// 足す（project-runner.tsがreport-handlers.ts経由で読み込むため、帳票を使わないプロジェクトにも必要）。
+// vja本体のpackage.jsonと同じバージョンに固定する。上げる時は両方をあわせること。
+export const REPORT_PDF_DEPENDENCIES: Record<string, string> = {
+    "pdf-lib": "1.17.1",
+    "@pdf-lib/fontkit": "1.1.1",
+};
+
 // コピー対象ファイル定義
 // [vjaRoot/src/ からの相対パス, compile-assets/src/ からの相対パス]
 // compileProject() でも同じリストを使って一元管理する
@@ -38,6 +46,13 @@ export const COPY_BUILD_FILES: [string, string][] = [
     ["bun/standalone-index.ts", "bun/standalone-index.ts"],
     ["bun/project-runner.ts", "bun/project-runner.ts"],
     ["bun/fs-rpc-handlers.ts", "bun/fs-rpc-handlers.ts"],
+    // project-runner.tsが読み込む（ここに無いとコンパイル後のアプリがビルドできない）
+    ["bun/os-handlers.ts", "bun/os-handlers.ts"],
+    ["bun/runtime-error-snippet.ts", "bun/runtime-error-snippet.ts"],
+    // 帳票のPDF生成（project-runner.tsが読み込む。ここに無いとコンパイル後のアプリがビルドできない）
+    ["bun/report-handlers.ts", "bun/report-handlers.ts"],
+    ["bun/report-pdf.ts", "bun/report-pdf.ts"],
+    ["shared/report-model.ts", "shared/report-model.ts"],
     ["shared/types.ts", "shared/types.ts"],
     ["shared/csv-utils.ts", "shared/csv-utils.ts"],
     ["mainview/project-bridge.ts", "mainview/project-bridge.ts"],

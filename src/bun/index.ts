@@ -22,7 +22,7 @@ import { initLogger, writeLog } from "./logger";
 import { buildEventsJs } from "./events-js";
 // 実際にインストール(ビルド)されているElectrobunのバージョンを取得する（ビルド時にバンドルされる）.
 import electrobunPkg from "electrobun/package.json";
-import { copyCompileAssets, getVersion, resolveWebviewLibPath, listWebviewLibFiles, COPY_BUILD_FILES, BUILD_VJA_SRC_PATH, WEBVIEW_RUNTIME_LIBS, ELECTROBUN_PIN_VERSION, ELECTROBUN_BUN_VERSION, ELECTROBUN_PATCH_FILE } from "./copy-compile-assets";
+import { copyCompileAssets, getVersion, resolveWebviewLibPath, listWebviewLibFiles, COPY_BUILD_FILES, BUILD_VJA_SRC_PATH, WEBVIEW_RUNTIME_LIBS, ELECTROBUN_PIN_VERSION, ELECTROBUN_BUN_VERSION, ELECTROBUN_PATCH_FILE, REPORT_PDF_DEPENDENCIES } from "./copy-compile-assets";
 import { clearProjectDb, closeProjectDb } from "./db-manager";
 import { execFetch, buildConstInitScript, buildImageInitScript, resolvePictureSrc, pickStartForm, encryptAiKeys, decryptAiKeys, stripAiKeys, stripCloudCredentials, omitAppInputCredentials } from "./bun-utils";
 import {
@@ -31,11 +31,12 @@ import {
     dirCreateHandler, dirDeleteHandler, dirListHandler, dirExistsHandler,
 } from "./fs-rpc-handlers";
 import { osOpenHandler, osRunHandler } from "./os-handlers";
+import { makeReportPdfHandler } from "./report-handlers";
 import {
     _VJA_PASSPHRASE, _decrypt, _deriveKey, decryptCredential,
     setProjectData, setFormHtmlPathResolver, setCloudInfras, setVjaPass,
     openProjectWindow, closeProjectWindow, navigateProjectWindow, getProjectFormPath,
-    _currentProjectForms, _currentProjectName,
+    _currentProjectForms, _currentProjectName, _currentProjectReports,
     _cloudInfras, _session, _projectWindow,
 } from "./project-runner";
 
@@ -459,6 +460,10 @@ const vjaRPC = BrowserView.defineRPC<VjaRPCType>({
 
             osOpenRequest: osOpenHandler,
             osRunRequest: osRunHandler,
+
+            // ══ 帳票（PDF生成） ═══════════════
+            // _currentProjectReportsはESMのライブバインディング。実行・読み込みで更新された値を、呼び出し時に読む
+            reportPdfRequest: makeReportPdfHandler(() => _currentProjectReports),
 
             // ══ アプリ情報 ════════════════════════════
 
@@ -997,7 +1002,7 @@ const compileProject = async (): Promise<{ ok: boolean; error?: string; distPath
             version: projVersion,
             scripts: { dev: "electrobun dev", build: "electrobun build --env=stable" },
             // vja本体と同じElectrobunに固定し、bun 1.4系対応パッチを適用する（latestだと未検証版が入るため）。
-            dependencies: { electrobun: ELECTROBUN_PIN_VERSION },
+            dependencies: { electrobun: ELECTROBUN_PIN_VERSION, ...REPORT_PDF_DEPENDENCIES },
             patchedDependencies: {
                 [`electrobun@${ELECTROBUN_PIN_VERSION}`]: `patches/${ELECTROBUN_PATCH_FILE}`,
             },

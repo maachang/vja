@@ -246,6 +246,9 @@
                 open: async () => true,
                 run: async () => ({ ok: true, exitCode: 0, stdout: "", stderr: "" }),
             },
+            report: {
+                pdf: async () => ({ ok: true, path: "/tmp/report.pdf" }),
+            },
             notify: {
                 toast: () => {},
             },
