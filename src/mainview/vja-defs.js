@@ -837,7 +837,7 @@ const WIDGET_DEFS = {
     },
     // フォーム自体（ツールボックスには表示されないため label/icon/def は持たない）
     form: {
-        events: ["Load", "Resize", "Click", "KeyDown", "KeyUp", "Closing", "FileDrop"],
+        events: ["Load", "Resize", "Click", "KeyDown", "KeyUp", "Closing"],
         pdefs: [
             { k: "name", lb: "name", t: "text", sp: "formName" },
             { k: "title", lb: "title", t: "text", sp: "formTitle" },

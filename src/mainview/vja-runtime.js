@@ -538,28 +538,6 @@ import { parseCsvLine, parseTsv } from "../shared/csv-utils";
         scroll(name) { vja.trigger._fire(name, "scroll"); },
     };
 
-    // ═══════════════════════════════════════════════
-    // vja.drop.* — ファイルドロップ（フォームのFileDropイベントで落とされたファイル）
-    // 画面にファイルが落とされた時に実行側（events-js.ts）が window._vjaDropFiles へ保存する。
-    // WebViewではドロップされたファイルのパスは取れない（名前・サイズ・種類・中身のみ）。
-    // ═══════════════════════════════════════════════
-    vja.drop = {
-        // [{name, size, type}] （落とされていなければ空配列）
-        files() {
-            return (window._vjaDropFiles || []).map(function (f) { return { name: f.name, size: f.size, type: f.type }; });
-        },
-        async readText(i) {
-            const f = (window._vjaDropFiles || [])[i];
-            if (!f) throw new Error("vja.drop.readText: " + i + "番目のファイルがありません");
-            return await f.text();
-        },
-        async readBytes(i) {
-            const f = (window._vjaDropFiles || [])[i];
-            if (!f) throw new Error("vja.drop.readBytes: " + i + "番目のファイルがありません");
-            return new Uint8Array(await f.arrayBuffer());
-        },
-    };
-
     // ════════════════════════════════════════════════
     // vja.event.* — イベント情報取得
     // get(): 全イベントで必ずオブジェクトを返す（nullにはならない）。

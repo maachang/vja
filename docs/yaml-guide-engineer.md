@@ -441,7 +441,6 @@ try {
 | `await vja.file.readBytes/writeBytes(path, ...)` | バイナリファイルの読み書き |
 | `await vja.file.exists/delete/copy(...)` | ファイル存在確認・削除・コピー |
 | `await vja.dir.create/delete/list/exists(...)` | ディレクトリ操作 |
-| `vja.drop.files()` / `await vja.drop.readText(i)` / `await vja.drop.readBytes(i)` | FileDropイベントで、落とされたファイルを読む（パスは取れない） |
 | `await vja.os.open(対象)` / `await vja.os.run(コマンド, 引数配列)` | 外部プログラム（関連付けで開く／起動して結果を得る） |
 
 ### UI・通知

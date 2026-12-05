@@ -371,7 +371,6 @@ const _API_OPT_DETECT_PATTERNS = {
     io: /\bvja\.io\./,
     dir: /\bvja\.dir\./,
     os: /\bvja\.os\./,
-    drop: /\bvja\.drop\./,
     http: /\bvja\.http\.|\bvja\.fetch\s*\(/,
     aws_s3: /\bvja\.aws\.s3\./,
     aws_dynamodb: /\bvja\.aws\.dynamodb\./,
