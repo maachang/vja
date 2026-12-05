@@ -30,6 +30,7 @@ import {
     fileExistsHandler, fileDeleteHandler, fileCopyHandler,
     dirCreateHandler, dirDeleteHandler, dirListHandler, dirExistsHandler,
 } from "./fs-rpc-handlers";
+import { osOpenHandler, osRunHandler } from "./os-handlers";
 import {
     _VJA_PASSPHRASE, _decrypt, _deriveKey, decryptCredential,
     setProjectData, setFormHtmlPathResolver, setCloudInfras, setVjaPass,
@@ -453,6 +454,11 @@ const vjaRPC = BrowserView.defineRPC<VjaRPCType>({
             dirDeleteRequest: dirDeleteHandler,
             dirListRequest: dirListHandler,
             dirExistsRequest: dirExistsHandler,
+
+            // ══ 外部プログラム ══════════════════════
+
+            osOpenRequest: osOpenHandler,
+            osRunRequest: osRunHandler,
 
             // ══ アプリ情報 ════════════════════════════
 
@@ -1392,7 +1398,7 @@ if (process.env.VJA_TEST_MODE === "1") {
         "testAddWidget", "testDeleteWidget", "testGetWidgets",
         "testSelectWidget", "testSwitchTab", "testGetWidgetHtml", "testGetPropsHtml", "testRenderCloudModal", "testOpenModal",
         "testFormatJs",
-        "testOpenYamlEditor", "testOpenAppEvents", "testGetAppEvent", "testOpenFormYaml", "testGetFormEvent", "testOpenTableEdit", "testOpenValidationEdit",
+        "testOpenYamlEditor", "testOpenAppEvents", "testGetAppEvent", "testVjaCall", "testOpenFormYaml", "testGetFormEvent", "testOpenTableEdit", "testOpenValidationEdit",
         "testSaveYaml", "testDeleteYaml", "testGetOverrides",
         "testGetValidations", "testSaveValidation", "testDeleteValidation",
         "testGetTables", "testSaveTable", "testDeleteTable", "testGenerateDdl",

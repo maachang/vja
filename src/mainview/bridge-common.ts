@@ -218,6 +218,16 @@ export const makeDirWrappers = (r: any) => ({
         r.dirExistsRequest({ path }).then((res: any) => res.value),
 });
 
+// vja.os（外部プログラムの起動）。open=開けたらtrue、run=終了まで待って{ok,exitCode,stdout,stderr}（起動できなければok=false）
+export const makeOsWrappers = (r: any) => ({
+    open: (target: string) =>
+        r.osOpenRequest({ target }).then((res: any) => res.ok),
+    run: (command: string, args?: string[]) =>
+        r.osRunRequest({ command, args }).then((res: any) => ({
+            ok: res.ok, exitCode: res.exitCode, stdout: res.stdout, stderr: res.stderr,
+        })),
+});
+
 // ── ダイアログ（showDialog/showConfirm）生成ヘルパー ──
 // bridge.ts / project-bridge.ts の両方で、フロント側 #dialog-root を使った
 // ダイアログ表示ロジックが重複していたため共通化する。

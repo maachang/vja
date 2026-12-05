@@ -242,6 +242,10 @@
                 list: async () => [],
                 exists: async () => true,
             },
+            os: {
+                open: async () => true,
+                run: async () => ({ ok: true, exitCode: 0, stdout: "", stderr: "" }),
+            },
             notify: {
                 toast: () => {},
             },

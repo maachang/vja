@@ -8,7 +8,7 @@ import type { VjaRPCType } from "../shared/types";
 import { parseCsvLine } from "../shared/csv-utils";
 import {
     makeFetchMaps, makeVjaFetch, makeFetchResultHandlers,
-    makeDbWrappers, makeFileWrappers, makeDirWrappers, makeDialogHelpers,
+    makeDbWrappers, makeFileWrappers, makeDirWrappers, makeOsWrappers, makeDialogHelpers,
     makeFetchProxy, AWS_HOST_REGEX,
 } from "./bridge-common";
 import { makeAwsRuntimes } from "./aws-runtime";
@@ -203,6 +203,7 @@ w.vja.file = makeFileWrappers(r);
 
 // ディレクトリ操作
 w.vja.dir = makeDirWrappers(r);
+w.vja.os = makeOsWrappers(r);
 
 // vja.fetch / vja.fetchAbort（Bun経由の汎用fetch、WebKitタイムアウト回避）
 const _vjaFetch = makeVjaFetch(_fetchPendingMap, _fetchAbortPendingMap, s.fetchRequest, s.fetchAbortRequest);

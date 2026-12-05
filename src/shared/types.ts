@@ -167,6 +167,13 @@ export type VjaRPCType = {
             // ── ディレクトリ: 存在確認 ────────────────────
             dirExistsRequest: { params: { path: string }; response: BoolResult };
 
+            // ── 外部プログラム: 関連付けで開く / 起動して結果を得る ──
+            osOpenRequest: { params: { target: string }; response: { ok: boolean; error?: string } };
+            osRunRequest: {
+                params: { command: string; args?: string[] };
+                response: { ok: boolean; exitCode: number; stdout: string; stderr: string; error?: string };
+            };
+
             // ── アプリ情報取得 ────────────────────────────
             appInfoRequest: { params: { _?: never }; response: { ok: boolean; info: AppInfo } };
 

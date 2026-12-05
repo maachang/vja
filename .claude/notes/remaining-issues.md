@@ -6,10 +6,10 @@
 - 【2026-11-30 対応済み】生成コードの日本語解説機能: JSタブの「📖 解説」ボタンとして実装した（`generateCodeExplain`/`codeExplainGenerate`、`vja-ai-gen-core.js`）。経緯と現行仕様は`ai-generation.md`の「📖 解説」節。先に実装した「📖 JSからYAML化」（2026-10-08）は、`on_success`/`on_error`にコードに無い内容を書く問題があり、解説の代わりには不十分だった。名前保持率は測定済み（単一名92%、複数名79%、やり直しの効果は低い。詳細は`ai-generation.md`）。対応は利用者の反応待ち。未対応: Windows/Macでの画面確認。
 - 【将来対応検討】vjaランタイムAPIの拡充候補（優先度低・未着手）:
   - 印刷・帳票機能（vja.io.print/printElementはwindow.print()呼び出しのみで、ページ設定・ヘッダーフッター・複数レコード帳票レイアウトが無い）
-  - グローバルホットキー登録（F5=保存等、画面全体のショートカット登録手段が無い。VB6のKeyPreview相当）
+  - グローバルホットキー登録: **アプリ共通ホットキーは対応済み（2026-12-05）**（詳細は`hotkey.md`の「アプリ共通ホットキー」。OSレベル＝他アプリ操作中でも効くものは未対応）
   - クリップボードからdatagridへの貼り付け: **ボタン経由は対応済み（2026-12-01）**（`vja.io.parseTsv`＋`vja.util.readClipboard`、詳細は`ai-generation.md`の「Excelの表の貼り付け」節）。未対応: datagridを選択してCtrl+Vで直接貼る操作（セル選択・編集機能が要る）
   - 汎用モーダルダイアログ: **入力付きプロンプトは対応済み（2026-12-01）**（`vja.app.showPrompt`、詳細は`ai-generation.md`の「入力付きダイアログ」節）。未対応: 子ウィンドウ、複数項目の入力フォーム
-  - 外部プログラム起動（生成したPDFを既定アプリで開く等）
+  - 外部プログラム起動: **対応済み（2026-12-05）**。`vja.os.open(対象)`（ファイル/フォルダ/URLを関連付けのアプリで開く。待たない）と`vja.os.run(コマンド, 引数配列)`（シェルを使わず起動し、終了まで待って`{ok,exitCode,stdout,stderr}`）。任意API（カテゴリ`os`、既定OFF）。制限（許可コマンド一覧等）は設けていない（ローカルアプリで`vja.file`/`vja.dir`も無制限のため、ユーザー承認済み）。実装: `src/bun/os-handlers.ts`（`osOpenRequest`/`osRunRequest`。index.tsとproject-runner.tsで登録）、`bridge-common.ts`の`makeOsWrappers`、プロンプト`vja-front-api-optional.os.eng.md`＋**日本語全量版`vja-front-api-full.ja.md`への追記が必須**（API名のホワイトリスト・await必須の判定はこちらから作られる。ここに無いと生成コードが「未知のAPI」扱いになる）。7B測定（5回ずつ）: 「PDFを開く」5/5、「URLを開く」5/5、「gitを--versionで実行し標準出力を表示」5/5、「notepad.exeを引数memo.txtで**実行する**」8/8、同じ依頼を「**起動する**」と書くと1/5（`vja.os.open("notepad.exe memo.txt")`を書く。説明文に「起動/実行はrun」と足しても0/5→1/5で、依頼文の言い回しに左右される）。実機確認は、デザイナー本体のwebview→Bun（`testVjaCall`）まで。実行ウィンドウ（`project-bridge.ts`）からの呼び出しは未確認
   - バーコード対応（QRはウィジェット`qrcode`で実装済み）、画像サムネイル生成、ドラッグ&ドロップファイル入力
     （QR生成用に `src/mainview/qrcode.js` を配置済み。実装時はこれを利用する。
     文字数が多いとQRコードが生成されなくなるため、生成時は

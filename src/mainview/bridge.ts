@@ -4,7 +4,7 @@
 import { Electroview } from "electrobun/view";
 import {
     makeFetchMaps, makeVjaFetch, makeFetchResultHandlers,
-    makeDbWrappers, makeFileWrappers, makeDirWrappers, makeDialogHelpers,
+    makeDbWrappers, makeFileWrappers, makeDirWrappers, makeOsWrappers, makeDialogHelpers,
     normalizeRuntimeError, addRuntimeError,
 } from "./bridge-common";
 
@@ -204,6 +204,18 @@ const _testGetFormEvent = (p: { evName: string }) => {
     return { ok: true, js: g.getEventField("form", p.evName, "js"), yaml: g.getEventField("form", p.evName, "yaml") };
 };
 // アプリイベントのデータモデル上のYAML/JSを返す（生成後のJSの取り出し用）
+// デザイナー本体の window.vja.<path> を実際に呼ぶ（テスト専用。vja.os 等、Bun側へ届くAPIの実機確認用）
+const _testVjaCall = async (p: { path: string; args?: any[] }) => {
+    try {
+        const parts = p.path.split(".");
+        const fn = parts.reduce((o: any, k) => o?.[k], (window as any).vja);
+        if (typeof fn !== "function") return { ok: false, error: `vja.${p.path} が関数ではありません` };
+        const owner = parts.slice(0, -1).reduce((o: any, k) => o?.[k], (window as any).vja);
+        return { ok: true, result: await fn.apply(owner, p.args || []) };
+    } catch (e: any) {
+        return { ok: false, error: e.message };
+    }
+};
 const _testGetAppEvent = (p: { evName: string }) => {
     const g = window as any;
     return { ok: true, js: g.getEventField("appev", p.evName, "js"), yaml: g.getEventField("appev", p.evName, "yaml"), doc: g.getEventField("appev", p.evName, "doc"), explain: g.getEventField("appev", p.evName, "explain"), explainHash: g.getEventField("appev", p.evName, "explainHash") };
@@ -905,6 +917,7 @@ const rpc = Electroview.defineRPC({
             testOpenFormYaml: _testOpenFormYaml,
             testGetFormEvent: _testGetFormEvent,
             testGetAppEvent: _testGetAppEvent,
+            testVjaCall: _testVjaCall,
             testJsToYamlGenerateFull: _testJsToYamlGenerateFull,
             testExplainFull: _testExplainFull,
             testHotkeyKey: _testHotkeyKey,
@@ -1004,6 +1017,7 @@ w.vja = {
     },
     file: makeFileWrappers(r),
     dir: makeDirWrappers(r),
+    os: makeOsWrappers(r),
     log: {
         trace: (message: string) => { try { s.logRequest({ level: "trace", message }); } catch(e: any) { console.debug(e.message); } },
         debug: (message: string) => { try { s.logRequest({ level: "debug", message }); } catch(e: any) { console.debug(e.message); } },

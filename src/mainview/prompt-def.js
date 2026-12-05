@@ -96,6 +96,7 @@
         file: _loadPromptTpl("vja-front-api-optional.file.eng.md").trim(),
         io: _loadPromptTpl("vja-front-api-optional.io.eng.md").trim(),
         dir: _loadPromptTpl("vja-front-api-optional.dir.eng.md").trim(),
+        os: _loadPromptTpl("vja-front-api-optional.os.eng.md").trim(),
         http: _loadPromptTpl("vja-front-api-optional.http.eng.md").trim(),
         // クラウド設定に登録済みのAWSサービス用（キー名は aws_ + サービス名）
         aws_s3: _loadPromptTpl("vja-front-api-optional.aws_s3.eng.md").trim(),
@@ -122,6 +123,7 @@
         file: "ファイル操作 (vja.file.*)",
         io: "ファイルI/O ダイアログ (vja.io.*)",
         dir: "ディレクトリ操作 (vja.dir.*)",
+        os: "外部プログラムの起動 (vja.os.*)",
         http: "外部API (vja.http.*)",
         aws_s3: "AWS S3 (vja.aws.s3.*)",
         aws_dynamodb: "AWS DynamoDB (vja.aws.dynamodb.*)",

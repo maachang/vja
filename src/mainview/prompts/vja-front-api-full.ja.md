@@ -463,6 +463,23 @@
     - path: string - 対象ディレクトリパス
   - 戻り値: boolean
 
+## 外部プログラムの起動 (vja.os.*)
+
+- 関数名: await vja.os.open(target):
+  - 説明: ファイル・フォルダ・URLを、OSの関連付けのアプリで開く（PDFならPDFビューア、フォルダならファイルマネージャ、URLならブラウザ）。開いたアプリの終了は待たない。引数は1つだけで、プログラムへ引数を渡すことはできない（プログラムの起動はvja.os.runを使う）
+  - 引数:
+    - target: string - 開く対象（ファイルパス・フォルダパス・URL）
+  - 戻り値: boolean - 起動できたらtrue
+  - 使用例: "await vja.os.open('C:/work/report.pdf');"
+
+- 関数名: await vja.os.run(command, args):
+  - 説明: 外部プログラムを起動（引数あり・なし）し、終了まで待って結果を得る。シェルは使わない（コマンドと引数配列をそのまま渡す）
+  - 引数:
+    - command: string - プログラム名またはパス
+    - args: string[] - 引数の配列（1つの文字列ではなく配列。省略可）
+  - 戻り値: { ok: boolean, exitCode: number, stdout: string, stderr: string } - 起動できなければok=false。exitCodeが0なら正常終了
+  - 使用例: "const r = await vja.os.run('git', ['--version']); vja.notify.toast(r.stdout);"
+
 ## イベントトリガー実行 (vja.trigger.*)
 
 指定したウィジェットのイベントを発火させる。
