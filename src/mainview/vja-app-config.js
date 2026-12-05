@@ -32,13 +32,20 @@ function openAppEvents(evKey) {
     evKey = evKey || "onStart";
     APPEVENT_MODAL.curKey = evKey;
     const cur = getEventField("appev", evKey, "yaml") || "# アプリイベント: " + evKey + "\n# YAML形式でAIへの指示を記述します\n";
-    // OnStart/OnExitはBun側でTypeScriptとして実行される
-    const _tsHint = evKey === "onStart"
+    // OnStart/OnExitはBun側でTypeScriptとして実行される。共通ホットキー（HotKey:...）は各フォームの画面側で動く
+    const isBack = isBackAppEvent("appev", evKey);
+    const _tsHint = !isBack
+        ? "// アプリ共通ホットキー: どの画面でも動きます（画面側のJavaScript）\n// 画面によってウィジェットが違うため、ウィジェット名の直接操作は避けてください\n\n"
+        : evKey === "onStart"
         ? "// ⚠️ このコードはBun側でTypeScriptとして実行されます\n// vja.db.query() / vja.session.get() 等が使用できます\n\n"
         : "// ⚠️ このコードはBun側でTypeScriptとして実行されます（アプリ終了時）\n// vja.db / vja.session 等が使用できます\n\n";
     const curJs = getEventField("appev", evKey, "js") || _tsHint;
     const aux = getEventFieldsView("appev", evKey);
-    const evTabs = APP_EV_TYPES.map(t => render("ac-tpl-appev-tab", {
+    // 登録済みの共通ホットキーも、onStart/onExitと同じタブに並べる
+    const hkKeys = window.vjaEventFields.appEventNames(getProjectData().projectInfo.appEvents)
+        .filter(k => window.vjaHotkey.hotkeyOfEventName(k)).sort();
+    const evTypes = [...APP_EV_TYPES, ...hkKeys.map(k => ({ key: k, label: "⌨ " + k.slice(window.vjaHotkey.HOTKEY_PREFIX.length) }))];
+    const evTabs = evTypes.map(t => render("ac-tpl-appev-tab", {
         active: t.key === evKey ? "active" : "",
         key: t.key,
         label: t.label,
@@ -49,21 +56,32 @@ function openAppEvents(evKey) {
     pvRegister("yamlExplain", () => codeExplainGenerate("appev", evKey));
     pvRegister("yamlAiGen", () => yamlAiGenerate("appev", evKey));
     pvRegister("yamlAiGenRandom", () => yamlAiGenerate("appev", evKey, _getBoostedTemperature()));
-    pvRegister("yamlMockCheck", () => manualMockCheck(true, evKey, undefined, "appev"));
+    pvRegister("yamlMockCheck", () => manualMockCheck(isBack, evKey, undefined, "appev"));
     pvRegister("yamlMockEdit", () => openMockOverrideEditor("appev", evKey));
     pvRegister("yamlRecordSnapshot", () => yamlRecordSnapshot("appev", evKey));
     pvRegister("yamlSnapshotHistory", () => openSnapshotHistoryModal("appev", evKey));
     const appEvHeader = render("ac-tpl-appev-hdr", {
         evTabs,
+        hotkeyAddBtn: render("ac-tpl-appev-hk-add", { attrAdd: evtAttr("onmousedown", "openHotkeyAddModal('appev')") }),
+        hotkeyDelBtn: isBack ? "" : render("ac-tpl-appev-hk-del", { attrDel: evtAttr("onmousedown", "deleteAppHotkey('" + evKey + "')") }),
         attrClose: evtAttr("onmousedown", "closeModal()"),
     });
-    showModal(buildYamlEditorHTML(cur, curJs, false, appEvHeader, "", null, true, "appev", evKey, aux));
+    showModal(buildYamlEditorHTML(cur, curJs, false, appEvHeader, "", null, isBack, "appev", evKey, aux));
     initYamlEditorModal(cur, curJs, () => {
-        APP_EV_TYPES.forEach(t => {
+        evTypes.forEach(t => {
             const tabEl = $("appev-tab-" + t.key);
             if (tabEl) tabEl.addEventListener("click", () => openAppEvents(t.key));
         });
-    }, true, aux);
+    }, isBack, aux);
+}
+
+// アプリ共通ホットキーの削除（YAML・JS・依頼文・解説をすべて消す）
+async function deleteAppHotkey(evName) {
+    if (!(await vja.app.showConfirm("アプリ共通ホットキー「" + evName + "」を削除してよろしいですか？"))) return;
+    deleteEventFields("appev", evName);
+    purgeOverridesForKey("appev", evName);
+    pushUndo();
+    openAppEvents("onStart");
 }
 
 async function saveAppEvent() {
@@ -888,7 +906,7 @@ function closeAllMenus() {
 Object.assign(window, {
     // フォーム定数・アプリイベント・プロジェクト情報・拡張ランタイム
     openFormConstEditor,
-    openAppEvents, saveAppEvent,
+    openAppEvents, saveAppEvent, deleteAppHotkey,
     openProjectInfo, piVerStep, saveProjectInfo, piCancel,
     openExtRuntime, saveExtRuntime, extRtGenDoc, generateExtRuntimeDoc,
     openDebugTools,

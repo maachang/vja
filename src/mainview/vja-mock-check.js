@@ -1447,7 +1447,7 @@ async function manualMockCheck(isAppEvent, evName, wtag, wid) {
     // AI生成を1度も行っていない状態（手書きコードのみ）でも
     // 「もう一度AIに修正を依頼」ボタンを常に表示できる。
     trackLearnedFixRecurrence(wid, evName, formatValidationIssuesForLog(validation));
-    showAiValidationWarningBanner(validation, wid, evName, isAppEvent, wid === "form");
+    showAiValidationWarningBanner(validation, wid, evName, isAppEvent, isFormLikeEvent(wid, evName));
 }
 
 // 警告バナーの「もう一度AIに修正を依頼」ボタン用。

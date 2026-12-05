@@ -12,10 +12,18 @@
 <div class="mhdr" style="flex-shrink:0">
 <div style="display:flex;align-items:center;gap:0;flex:1">
 <h4 style="margin:0 12px 0 0">⚡ アプリイベント</h4>
-<div class="yaml-tab-bar" style="border-bottom:none;flex:1"><%- evTabs %></div>
+<div class="yaml-tab-bar" style="border-bottom:none;flex:1"><%- evTabs %><%- hotkeyAddBtn %></div>
 </div>
-<button class="mclose" <%- attrClose %>>✕</button>
+<%- hotkeyDelBtn %><button class="mclose" <%- attrClose %>>✕</button>
 </div>
+</script>
+
+<script type="text/vja-tpl" id="ac-tpl-appev-hk-add">
+<button class="ebtn" style="width:auto;padding:0 8px;font-size:11px;margin-left:8px" <%- attrAdd %> title="アプリ共通ホットキーを追加（どの画面でも動く）">⌨ ＋追加</button>
+</script>
+
+<script type="text/vja-tpl" id="ac-tpl-appev-hk-del">
+<button class="ebtn" style="width:auto;padding:0 8px;font-size:11px;margin-right:8px" <%- attrDel %> title="このホットキーを削除">🗑 削除</button>
 </script>
 
 <script type="text/vja-tpl" id="ac-tpl-ai-bar">

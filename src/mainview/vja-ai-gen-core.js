@@ -385,7 +385,9 @@ function buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, narrowConte
     // 一覧を絞る（絞り込んだ結果0件＝手がかりが無い場合は絞り込まず全件のままにする）。
     // 現在編集中のウィジェット自身は、本文中で自分の名前を書かないケースが多いため、
     // マッチ結果に関わらず無条件で含める。
-    const allWidgetsFull = getProjectData().widgets;
+    // アプリ共通ホットキーは全フォームで動くため、現在のフォームのウィジェット・フォーム定数は渡さない
+    const isGlobalHk = isGlobalHotkeyEvent(wid, evName);
+    const allWidgetsFull = isGlobalHk ? [] : getProjectData().widgets;
     let widgetsForCtx = allWidgetsFull;
     if (narrowContext) {
         const mentioned = _extractMentionedByName(scanText, allWidgetsFull);
@@ -433,7 +435,7 @@ function buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, narrowConte
     const globalConstCtx = globalConstsForCtx.length > 0
         ? globalConstsForCtx.map(c => "  - " + c.name + " = " + c.value).join("\n")
         : "  (none)";
-    const formConstsFull = curForm?.constants || [];
+    const formConstsFull = isGlobalHk ? [] : (curForm?.constants || []);
     const formConstsForCtx = (narrowContext && formConstsFull.length > 0)
         ? (() => { const m = _extractMentionedByName(scanText, formConstsFull); return m.length > 0 ? m : formConstsFull; })()
         : formConstsFull;
@@ -531,6 +533,7 @@ function buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, narrowConte
             formsCtx: formsCtxGated, globalConstCtx: globalConstCtxGated,
             formConstCtx: formConstCtxGated, tablesCtx: tablesCtx,
             extRuntimeDoc: getProjectData().extRuntime.doc,
+            isGlobalHotkey: isGlobalHk,
             optionalApiDocCtx: optionalApiDocCtx,
             learnedFixesCtx: learnedFixesCtx,
             imagesCtx: imagesCtx,
@@ -656,8 +659,8 @@ async function generateEventJs(wid, evName, isAppEvent, isFormEvent, temperature
 }
 
 async function yamlAiGenerate(wid, evName, temperatureOverride) {
-    const isAppEvent = (wid === "appev");
-    const isFormEvent = (wid === "form");
+    const isAppEvent = isBackAppEvent(wid, evName);
+    const isFormEvent = isFormLikeEvent(wid, evName);
     const w = (isAppEvent || isFormEvent) ? null : getWidget(wid);
     if (!isAppEvent && !isFormEvent && !w) return;
     if (!(await ensureAiEnabled())) return;
@@ -814,8 +817,8 @@ function _stripBracketsAroundKnownNames(yamlText, names) {
 }
 
 async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
-    const isAppEvent = (wid === "appev");
-    const isFormEvent = (wid === "form");
+    const isAppEvent = isBackAppEvent(wid, evName);
+    const isFormEvent = isFormLikeEvent(wid, evName);
     // YAMLドラフト生成時は依頼文にウィジェット名が出てこないケースが多いため、
     // 絞り込みを行わず常にフォーム全体のウィジェット一覧をAIへ渡す
     const { allWidgetsCtx, tablesCtx, imagesCtx, optionalApiLabels } = buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, false, domOverride);
@@ -975,8 +978,8 @@ function findWidgetNamesInCode(code) {
 // 依頼文（docCode）は空の場合のみ、生成YAMLの「説明」で補う（既にあれば変更しない）。
 // 戻り値: 生成されたYAML文字列（失敗時はnull）。
 async function generateJsToYaml(wid, evName, jsCode, domOverride = null) {
-    const isAppEvent = (wid === "appev");
-    const isFormEvent = (wid === "form");
+    const isAppEvent = isBackAppEvent(wid, evName);
+    const isFormEvent = isFormLikeEvent(wid, evName);
     // 全ウィジェット・全テーブルを渡す（コードに出てくる名前の絞り込みはAI任せ）
     const { allWidgetsCtx, tablesCtx } = buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, false, domOverride);
 
@@ -1081,8 +1084,8 @@ async function jsToYamlGenerate(wid, evName) {
 // runAiGenerate（ローディング表示・経過秒数あり）を使う。ローディングでエディタのDOMが消えるため、
 // 呼び出し元は事前にDOM値をdomOverrideで渡し、結果はデータへ書いてエディタを開き直すこと（generateJsToYamlと同じ方式）。
 async function generateCodeExplain(wid, evName, jsCode, domOverride = null) {
-    const isAppEvent = (wid === "appev");
-    const isFormEvent = (wid === "form");
+    const isAppEvent = isBackAppEvent(wid, evName);
+    const isFormEvent = isFormLikeEvent(wid, evName);
     const { allWidgetsCtx, tablesCtx } = buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, false, domOverride);
     const sysPrompt = _PROMPT_DEF.CODE_EXPLAIN_SYS_PROMPT({ widgetsCtx: allWidgetsCtx, tablesCtx: tablesCtx });
     const userPrompt = _PROMPT_DEF.CODE_EXPLAIN_USER_PROMPT(jsCode, findWidgetNamesInCode(jsCode));

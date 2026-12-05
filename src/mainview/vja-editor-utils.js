@@ -346,6 +346,19 @@ function setEventField(wid, evName, kind, text) {
     const o = eventOwnerOf(wid, true);
     if (o) window.vjaEventFields.setEventField(o, evName, kind, text);
 }
+// アプリ共通ホットキー（アプリイベント wid="appev" の "HotKey:F1" 等）は、Bun側ではなく各フォームの画面側で動く。
+// それ以外のアプリイベント（onStart/onExit）はBun側。AI生成・検証の「Bun側か／フォームイベントと同じ画面側か」はここで判定する
+// （各所に wid==="appev" を直接書かない。共通ホットキーを画面側として扱い損ねるため）。
+function isGlobalHotkeyEvent(wid, evName) {
+    return wid === "appev" && !!window.vjaHotkey.hotkeyOfEventName(evName);
+}
+function isBackAppEvent(wid, evName) {
+    return wid === "appev" && !isGlobalHotkeyEvent(wid, evName);
+}
+// フォームイベントと同じ扱い（特定のウィジェットを持たない画面側イベント）か
+function isFormLikeEvent(wid, evName) {
+    return wid === "form" || isGlobalHotkeyEvent(wid, evName);
+}
 // イベント1件の値をすべて消す（YAML・JS・依頼文・解説・ハッシュ）
 function deleteEventFields(wid, evName) {
     const o = eventOwnerOf(wid, false);
@@ -443,11 +456,17 @@ async function deleteFormYaml(evName) {
    イベント名は "HotKey:Ctrl+S" 形式。登録だけ先に行い（YAMLは空）、YAML/JSは他のフォームイベントと同じ editor で書く。
    キーの照合は実行側（bun/index.ts の buildEventsJs）が行うので、AIにはキー判定を書かせない。
    【AIメモ】キー表記の共通処理は src/shared/hotkey.ts（bridge.tsでwindow.vjaHotkeyとして公開）。 */
+// 登録先: "form"（フォームのホットキー）か "appev"（アプリ共通ホットキー。どの画面でも動く）
+let _hotkeyAddTarget = "form";
 function _hotkeyRegistered() {
+    if (_hotkeyAddTarget === "appev") {
+        return window.vjaEventFields.appEventNames(getProjectData().projectInfo.appEvents).map(k => window.vjaHotkey.hotkeyOfEventName(k)).filter(Boolean);
+    }
     const f = getProjectData().forms[getProjectData().curFormIdx];
     return Object.keys(f.events || {}).map(k => window.vjaHotkey.hotkeyOfEventName(k)).filter(Boolean);
 }
-function openHotkeyAddModal() {
+function openHotkeyAddModal(target) {
+    _hotkeyAddTarget = target === "appev" ? "appev" : "form";
     const body = render("eu-tpl-hotkey-add", {
         attrKey: evtAttr("onkeydown", "hotkeyCaptureKey(event)"),
     });
@@ -477,6 +496,17 @@ function addHotkeyEvent() {
     const hk = window.vjaHotkey.normalizeHotkey(input?.value || "");
     const err = hk ? window.vjaHotkey.validateHotkey(hk, _hotkeyRegistered()) : "キーを押してください";
     if (err) { showToast(err); return; }
+    if (_hotkeyAddTarget === "appev") {
+        const evName = window.vjaHotkey.HOTKEY_PREFIX + hk;
+        setEventField("appev", evName, "yaml", "");
+        // 登録だけ残るよう、JS本体のキー（空文字）も作る（appEventNamesはJS本体のキーでイベント名を列挙する）
+        setEventField("appev", evName, "js", "");
+        closeModal();
+        pushUndo();
+        openAppEvents(evName);
+        showToast(hk + " をアプリ共通ホットキーに追加しました");
+        return;
+    }
     setEventField("form", window.vjaHotkey.HOTKEY_PREFIX + hk, "yaml", "");
     closeModal();
     renderEventsAndPush();
@@ -492,6 +522,7 @@ Object.assign(window, {
     hlSync, hlUpdate, yamlHlUpdate, yamlHlSync, yamlTokenize,
     jsHlUpdate, jsHlSync, jsTokenize,
     colorVal, ensureCursorVisible,
+    isGlobalHotkeyEvent, isBackAppEvent, isFormLikeEvent,
     getEventField, setEventField, deleteEventFields, eventOwnerOf, hashText, getEventFieldsView, saveEventFieldsFromEditor, explainStaleRefresh, reopenEventEditor, saveYamlData, saveYaml, openFormYaml, saveFormYaml, deleteFormYaml,
     openHotkeyAddModal, hotkeyCaptureKey, addHotkeyEvent,
 });

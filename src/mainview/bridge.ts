@@ -13,9 +13,9 @@ import { HOTKEY_PREFIX, hotkeyOfEventName, normalizeHotkey, validateHotkey, hotk
 // フォームのホットキー登録ダイアログ・イベント一覧（素の<script>）から使うため、キー表記の共通処理をwindowへ公開する
 (window as any).vjaHotkey = { HOTKEY_PREFIX, hotkeyOfEventName, normalizeHotkey, validateHotkey, hotkeyFromEvent };
 
-import { getEventField, setEventField, deleteEventFields, isFormFieldKey } from "../shared/event-fields";
+import { getEventField, setEventField, deleteEventFields, isFormFieldKey, appEventNames } from "../shared/event-fields";
 // イベントのエディタ・保存処理（素の<script>のvja-editor-utils.js）から使うため、イベントの値の保存キーの共通処理をwindowへ公開する
-(window as any).vjaEventFields = { getEventField, setEventField, deleteEventFields, isFormFieldKey };
+(window as any).vjaEventFields = { getEventField, setEventField, deleteEventFields, isFormFieldKey, appEventNames };
 
 // 一覧UI（素の<script>のvja-runtime-errors.js）から使うため、一覧への追加ロジックをwindowへ公開する
 (window as any).vjaAddRuntimeError = addRuntimeError;
@@ -249,12 +249,12 @@ const _TEST_OPEN_MODAL_FNS = [
     "openAiConfig", "openConstEditor", "openTableManager", "openValidationEditor",
     "openLearnedFixesModal", "openFormDesignTemplateModal", "openHotkeyAddModal",
 ];
-const _testOpenModal = (p: { fn: string }) => {
+const _testOpenModal = (p: { fn: string; arg?: string }) => {
     const g = window as any;
     try {
         if (!_TEST_OPEN_MODAL_FNS.includes(p.fn)) return { ok: false, error: `許可されていない関数: ${p.fn}` };
         if (typeof g[p.fn] !== "function") return { ok: false, error: `関数が見つかりません: ${p.fn}` };
-        g[p.fn]();
+        g[p.fn](p.arg);
         return {
             ok: true,
             modalRoot: document.getElementById("modal-root")?.innerHTML ?? "",
@@ -704,7 +704,7 @@ const _testHotkeyAdd = () => {
     try {
         g.addHotkeyEvent();
         const f = g.getProjectData().forms[g.getProjectData().curFormIdx];
-        return { ok: true, hotkeys: Object.keys(f.events || {}).filter((k) => k.startsWith("HotKey:")), dialogOpen: !!document.getElementById("hk-input") };
+        return { ok: true, hotkeys: Object.keys(f.events || {}).filter((k) => k.startsWith("HotKey:")), appHotkeys: appEventNames(g.getProjectData().projectInfo.appEvents).filter((k) => k.startsWith("HotKey:")), dialogOpen: !!document.getElementById("hk-input") };
     } catch (e: any) {
         return { ok: false, error: e.message };
     }
