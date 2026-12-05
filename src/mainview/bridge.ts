@@ -247,7 +247,7 @@ const _TEST_OPEN_MODAL_FNS = [
     "openFormConstEditor", "openCloudInfraConfig", "openFontConfig",
     "openDebugTools", "openApiRef", "openAiValidationDetailModal", "openFormDesignAi",
     "openAiConfig", "openConstEditor", "openTableManager", "openValidationEditor",
-    "openLearnedFixesModal", "openFormDesignTemplateModal", "openHotkeyAddModal",
+    "openLearnedFixesModal", "openFormDesignTemplateModal", "openHotkeyAddModal", "openRuntimeErrorEvent",
 ];
 const _testOpenModal = (p: { fn: string; arg?: string }) => {
     const g = window as any;

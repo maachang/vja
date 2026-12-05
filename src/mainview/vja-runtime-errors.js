@@ -78,6 +78,23 @@ function openRuntimeErrorEvent(i, thenAiFix) {
     if (isAppEvent) {
         closeModal();
         openAppEvents(e.eventName);
+    } else if (e.widgetName === "form") {
+        // widgetName="form" は、フォーム自体のイベント（Load/KeyDown/フォームのHotKey等）と、アプリ共通ホットキー
+        // （アプリイベントの "HotKey:F1"。画面側で動くため同じ "form" で届く）の両方。フォームにJSがあればフォーム、無ければ共通ホットキーとして開く
+        const forms = getProjectData().forms;
+        const fi = forms.findIndex((f) => f.cfg?.name === e.formName && window.vjaEventFields.getEventField({ type: "form", form: f }, e.eventName, "js").trim());
+        if (fi >= 0) {
+            wid = "form";
+            closeModal();
+            switchForm(fi);
+            openFormYaml(e.eventName);
+        } else if (getEventField("appev", e.eventName, "js").trim() && isGlobalHotkeyEvent("appev", e.eventName)) {
+            closeModal();
+            openAppEvents(e.eventName);
+        } else {
+            showToast("該当するイベント「" + e.eventName + "」が見つかりません", 4000);
+            return;
+        }
     } else {
         const forms = getProjectData().forms;
         let fi = forms.findIndex((f) => f.cfg?.name === e.formName && (f.widgets || []).some((w) => w.name === e.widgetName));
@@ -100,7 +117,8 @@ function openRuntimeErrorEvent(i, thenAiFix) {
         ta.scrollTop = Math.max(0, (ln - 3)) * parseFloat(getComputedStyle(ta).lineHeight || 18);
     }
     // 「AIで修正」: イベントを開いた状態で、実行時エラーを添えて既存のAI修正を実行する（結果はエディタ欄へ入るだけで、保存は利用者が行う）
-    if (thenAiFix) manualRetryAiFix(wid, e.eventName, isAppEvent, false, e);
+    // アプリイベントのうち画面側で動く共通ホットキーは、Bun側ではなくフォームイベントと同じ扱いで修正を依頼する
+    if (thenAiFix) manualRetryAiFix(wid, e.eventName, isBackAppEvent(wid, e.eventName), isFormLikeEvent(wid, e.eventName), e);
 }
 
 function aiFixRuntimeError(i) {
