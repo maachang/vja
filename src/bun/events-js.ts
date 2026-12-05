@@ -6,10 +6,11 @@
 
 import { RUNTIME_ERROR_SNIPPET } from "./runtime-error-snippet";
 import { HOTKEY_PREFIX, HOTKEY_EVENT_JS, hotkeyOfEventName } from "../shared/hotkey";
-import { getEventField, isFormFieldKey } from "../shared/event-fields";
+import { getEventField, isFormFieldKey, appEventNames } from "../shared/event-fields";
 
 // ウィジェットのイベントJSを生成
-export const buildEventsJs = (form: any, allForms: any[]): string => {
+// appEvents: アプリ共通ホットキー（"HotKey:F1"等）用。全フォームへ同じ登録を埋め込む（フォーム側の同じキーが優先）
+export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): string => {
     const lines: string[] = ["// ── ウィジェットイベント ──"];
     // タイトルバーのクローズボタン用: vja.app.closeWindow のラッパー
     lines.push('window._vjaClose = function() { window.vja?.app?.closeWindow?.(); };');
@@ -283,6 +284,18 @@ export const buildEventsJs = (form: any, allForms: any[]): string => {
     // フォームイベント
     const formEvs = form.events || {};
     let hasHotkeyHelper = false;
+    const emitHotkey = (evName: string, hotkey: string, js: string): void => {
+        if (!hasHotkeyHelper) {
+            hasHotkeyHelper = true;
+            lines.push(`  ${HOTKEY_EVENT_JS.replace(/\n/g, "\n  ")}`);
+            lines.push(`  var _vjaIsMac = /Mac/i.test(navigator.platform || "");`);
+        }
+        const b64Hk = Buffer.from(js, "utf-8").toString("base64");
+        const keyHk = `form_${evName}`;
+        lines.push(`  // form.${evName}`);
+        lines.push(`  _vjaB64[${JSON.stringify(keyHk)}] = ${JSON.stringify(b64Hk)};`);
+        lines.push(`  document.addEventListener("keydown", function(event) { if (event.repeat) return; if (_vjaEvToHotkey(event, _vjaIsMac) !== ${JSON.stringify(hotkey)}) return; event.preventDefault(); _vjaRun("form", ${JSON.stringify(evName)}, event, { type: "hotKey", hotkey: ${JSON.stringify(hotkey)} }); });`);
+    };
     for (const evName of Object.keys(formEvs)) {
         if (isFormFieldKey(evName)) continue;
         const js = getEventField({ type: "form", form }, evName, "js").trim();
@@ -291,16 +304,7 @@ export const buildEventsJs = (form: any, allForms: any[]): string => {
         // 一致したらブラウザ標準の動作（Ctrl+Sの保存・F5の再読み込み等）を止め、フォームイベントとして実行する。
         const hotkey = hotkeyOfEventName(evName);
         if (hotkey) {
-            if (!hasHotkeyHelper) {
-                hasHotkeyHelper = true;
-                lines.push(`  ${HOTKEY_EVENT_JS.replace(/\n/g, "\n  ")}`);
-                lines.push(`  var _vjaIsMac = /Mac/i.test(navigator.platform || "");`);
-            }
-            const b64Hk = Buffer.from(js, "utf-8").toString("base64");
-            const keyHk = `form_${evName}`;
-            lines.push(`  // form.${evName}`);
-            lines.push(`  _vjaB64[${JSON.stringify(keyHk)}] = ${JSON.stringify(b64Hk)};`);
-            lines.push(`  document.addEventListener("keydown", function(event) { if (event.repeat) return; if (_vjaEvToHotkey(event, _vjaIsMac) !== ${JSON.stringify(hotkey)}) return; event.preventDefault(); _vjaRun("form", ${JSON.stringify(evName)}, event, { type: "hotKey", hotkey: ${JSON.stringify(hotkey)} }); });`);
+            emitHotkey(evName, hotkey, js);
             continue;
         }
         // 書式が不正なホットキー名（手で書き換えた等）は、通常のイベント登録に落とさず無視する
@@ -319,6 +323,18 @@ export const buildEventsJs = (form: any, allForms: any[]): string => {
         } else {
             lines.push(`  document.addEventListener(${JSON.stringify(domEv)}, function(event) { _vjaRun("form", ${JSON.stringify(evName)}, event); });`);
         }
+    }
+    // アプリ共通ホットキー: フォームが同じキーを登録（JSあり）していれば、フォーム側を優先して登録しない
+    const formHotkeys = new Set<string>();
+    for (const evName of Object.keys(formEvs)) {
+        const hk = isFormFieldKey(evName) ? "" : hotkeyOfEventName(evName);
+        if (hk && getEventField({ type: "form", form }, evName, "js").trim()) formHotkeys.add(hk);
+    }
+    for (const evName of appEventNames(appEvents)) {
+        const hotkey = hotkeyOfEventName(evName);
+        if (!hotkey || formHotkeys.has(hotkey)) continue;
+        const js = getEventField({ type: "app", appEvents }, evName, "js").trim();
+        if (js) emitHotkey(evName, hotkey, js);
     }
     lines.push("});");
     return lines.join("\n");

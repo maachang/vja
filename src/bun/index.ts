@@ -139,6 +139,7 @@ const encryptCredential = async (plain: string): Promise<string> => {
 let _currentProjectExtRuntime: string = "";
 // 現在のプロジェクトの全体（グローバル）定数。フォームの定数は各フォームのデータ(form.constants)にある
 let _currentProjectConstants: any[] = [];
+let _currentProjectAppEvents: any = {}; // アプリ共通ホットキーを各フォームへ埋め込む用
 // 現在のプロジェクトの画像管理（{name, data}）。imageウィジェットの表示とvja.image.getに使う
 let _currentProjectImages: any[] = [];
 // 起動フォームのid（デザイナーの★）。実行・コンパイル時に先頭ではなくこのフォームを起動する
@@ -779,6 +780,7 @@ const _updateProjectData = async (jsonStr: string, filePath?: string, keepPass: 
         _currentProjectExtRuntime = proj.extRuntime?.js || "";
         _currentProjectConstants = Array.isArray(proj.constants) ? proj.constants : [];
         _currentProjectImages = Array.isArray(proj.images) ? proj.images : [];
+        _currentProjectAppEvents = proj.projectInfo?.appEvents || {};
         _currentProjectStartFormId = proj.startFormId || "";
         // vjaPass を読み込む（setProjectDataに渡す前に確定させる）
         if (!keepPass) {
@@ -852,7 +854,7 @@ const buildProjectFiles = async (): Promise<{
         // 各フォームのHTMLを生成
         const extRuntimeJs = (_currentProjectExtRuntime || "").trim();
         for (const form of _currentProjectForms) {
-            const html = buildFormHtml(form, _currentProjectForms, extRuntimeJs, _currentProjectConstants, _currentProjectImages);
+            const html = buildFormHtml(form, _currentProjectForms, extRuntimeJs, _currentProjectConstants, _currentProjectImages, _currentProjectAppEvents);
             const fileName = (form.cfg.name || form.cfg.title) + ".html";
             await Bun.write(join(outDir, fileName), html);
         }
@@ -956,7 +958,7 @@ const compileProject = async (): Promise<{ ok: boolean; error?: string; distPath
         }
         for (const form of _currentProjectForms) {
             const htmlFileName = `${form.cfg.name || form.cfg.title}.html`;
-            const html = buildFormHtml(form, _currentProjectForms, extRuntimeJs, _currentProjectConstants, _currentProjectImages);
+            const html = buildFormHtml(form, _currentProjectForms, extRuntimeJs, _currentProjectConstants, _currentProjectImages, _currentProjectAppEvents);
             await Bun.write(join(srcMainviewDir, htmlFileName), html);
             copyEntries[`src/mainview/${htmlFileName}`] = `views/mainview/${htmlFileName}`;
         }
@@ -1090,7 +1092,7 @@ export default {
 };
 
 // フォームのHTMLを生成
-const buildFormHtml = (form: any, allForms: any[], extRuntimeJs: string = "", globalConsts: any[] = [], images: any[] = []): string => {
+const buildFormHtml = (form: any, allForms: any[], extRuntimeJs: string = "", globalConsts: any[] = [], images: any[] = [], appEvents: any = {}): string => {
     const cfg = form.cfg;
     const widgets = form.widgets || [];
     const events = form.events || {};
@@ -1099,7 +1101,7 @@ const buildFormHtml = (form: any, allForms: any[], extRuntimeJs: string = "", gl
     const widgetsHtml = widgets.map((w: any) => buildWidgetHtml(w, images)).join("\n");
 
     // イベントJS生成
-    const eventsJs = buildEventsJs(form, allForms);
+    const eventsJs = buildEventsJs(form, allForms, appEvents);
 
     return `<!DOCTYPE html>
 <html lang="ja">

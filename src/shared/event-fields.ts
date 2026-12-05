@@ -70,3 +70,10 @@ export const deleteEventFields = (owner: EventOwner, evName: string): void => {
 // （yaml は接頭辞なしでイベント名そのものなので対象外）
 export const isFormFieldKey = (key: string): boolean =>
     ALL_KINDS.some((kind) => EVENT_FIELD_KEYS[kind].form !== "" && key.startsWith(EVENT_FIELD_KEYS[kind].form));
+
+// アプリイベント（appEvents）のイベント名を列挙する。appEvents はイベント名（JS）と付随キー（_yaml等の接尾辞付き）が
+// 同じ連想配列に入るため、付随キーを除く（接尾辞なしのJS本体のキー = イベント名）。
+export const appEventNames = (appEvents: any): string[] => {
+    const suffixes = ALL_KINDS.map((kind) => EVENT_FIELD_KEYS[kind].app).filter((x) => x !== "");
+    return Object.keys(appEvents || {}).filter((key) => !suffixes.some((sfx) => key.endsWith(sfx)));
+};

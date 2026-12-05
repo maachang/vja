@@ -9,8 +9,8 @@ const mkForm = (events: Record<string, string>, widgets: any[] = []): any => ({ 
 
 type Run = { listeners: Record<string, Function[]>; runs: any[][]; };
 // 生成JSの「DOMContentLoaded内の処理」を、偽のdocumentで実行する
-const runGenerated = (form: any, isMac = false): Run => {
-    const js = buildEventsJs(form, [form]);
+const runGenerated = (form: any, isMac = false, appEvents: any = {}): Run => {
+    const js = buildEventsJs(form, [form], appEvents);
     const start = js.indexOf("document.addEventListener('DOMContentLoaded', function() {");
     expect(start).toBeGreaterThan(-1);
     const inner = js.slice(start).replace("document.addEventListener('DOMContentLoaded', function() {", "").replace(/\}\);\s*$/, "");
@@ -110,5 +110,19 @@ describe("buildEventsJs: 既存のイベント", () => {
         const form = mkForm({ "Click": "x", "_js_Click": "" });
         const r = runGenerated(form);
         expect(Object.keys(r.listeners)).not.toContain("click");
+    });
+});
+
+describe("buildEventsJs: アプリ共通ホットキー", () => {
+    const app = { onStart: "x;", onStart_yaml: "y", "HotKey:F1": "vja.form.navigate('H');", "HotKey:F1_yaml": "y", "HotKey:Ctrl+Q": "", "HotKey:F2": "z;" };
+    test("全フォームで登録され、押すと実行・標準動作を止める。onStart等と付随キーは対象外・JS空は登録しない", () => {
+        const r = runGenerated(mkForm({}), false, app);
+        expect(press(r, { key: "F1", code: "F1" })).toEqual({ runs: [JSON.stringify(["form", "HotKey:F1", { type: "hotKey", hotkey: "F1" }])], prevented: true });
+        expect(press(r, { key: "F2", code: "F2" }).runs.length).toBe(1);
+        expect(press(r, { key: "q", code: "KeyQ", ctrlKey: true }).runs.length).toBe(0);
+    });
+    test("フォームが同じキーを登録（JSあり）していれば、フォーム側だけが動く", () => {
+        const r = runGenerated(mkForm({ "HotKey:F1": "y", "_js_HotKey:F1": "f;" }), false, app);
+        expect(press(r, { key: "F1", code: "F1" }).runs.length).toBe(1);
     });
 });
