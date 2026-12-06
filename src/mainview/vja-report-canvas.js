@@ -4,7 +4,7 @@
    設計は .claude/notes/report.md を参照。段階2-2の範囲は「用紙設定・ページ種類のタブ・
    ラベルと差し込み項目の配置と編集」。表・線・枠・ページ番号・PDF作成ボタンは2-3。
    【依存】vja-defs.js（getProjectData）, vja-modal.js（pushUndo）, vja-report-designer.js
-   【提供するもの】rptApplyMode / rptRender
+   【提供するもの】rptApplyMode / rptRender / rptPick
 
    【AIメモ】
    - 座標・サイズは全てmm（左上原点）。画面のpxへの変換は pxmm() だけで行う。
@@ -67,6 +67,7 @@ function rptApplyMode(on) {
 
 // キャンバス・ツール・プロパティを描き直す（帳票モードの時だけ）
 function rptRender() {
+    _rptPickFns = {}; // セレクトの選択時の関数は、描き直すたびに作り直す
     if (typeof isReportMode !== "function" || !isReportMode()) return;
     const rep = _rptRep();
     if (rep && _rptSel >= 0 && !_rptItem(rep)) _rptSel = -1;
@@ -94,15 +95,22 @@ function _rptEl(tag, cls, text) {
     return e;
 }
 
+// セレクト。フォームのプロパティと同じ makePvSel（独自ドロップダウン）で作る。
+// ネイティブの<select>は、白地に灰色文字になるため使わない。
+// 選択時は rptPick(id, 値) が呼ばれ、_rptPickFns に登録した関数へ渡す（値は文字列で渡る）
+let _rptPickFns = {};
+let _rptSelCnt = 0;
 function _rptSelect(options, value, onChange) {
-    const s = document.createElement("select");
-    options.forEach(([v, t]) => {
-        const o = document.createElement("option");
-        o.value = v; o.textContent = t; if (String(v) === String(value)) o.selected = true;
-        s.appendChild(o);
-    });
-    s.addEventListener("change", () => onChange(s.value));
-    return s;
+    const id = "rptsel_" + ++_rptSelCnt;
+    _rptPickFns[id] = onChange;
+    const opts = options.map(([v, t]) => ({ value: String(v), label: String(t) }));
+    const holder = document.createElement("div");
+    holder.innerHTML = makePvSel(id, opts, String(value), "rptPick('" + id + "',{value})");
+    return holder.firstElementChild;
+}
+function rptPick(id, v) {
+    const fn = _rptPickFns[id];
+    if (fn) fn(v);
 }
 
 function _rptRenderCanvas(rep) {
@@ -267,6 +275,7 @@ function _rptRow(name, input) {
 
 function _numInput(value, onSet, min) {
     const i = document.createElement("input");
+    i.className = "pv-input";
     i.type = "number"; i.step = "0.5"; i.value = value ?? "";
     if (min !== undefined) i.min = min;
     i.addEventListener("change", () => {
@@ -279,6 +288,7 @@ function _numInput(value, onSet, min) {
 
 function _txtInput(value, onSet) {
     const i = document.createElement("input");
+    i.className = "pv-input";
     i.type = "text"; i.value = value ?? "";
     i.addEventListener("change", () => onSet(i.value));
     return i;
@@ -357,4 +367,4 @@ document.addEventListener("keydown", (e) => {
     }
 });
 
-Object.assign(window, { rptApplyMode, rptRender });
+Object.assign(window, { rptApplyMode, rptRender, rptPick });

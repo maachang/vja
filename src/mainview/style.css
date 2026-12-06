@@ -2877,7 +2877,7 @@ select.pv-input option {
 .rpt-bar { display: flex; align-items: center; gap: 4px; padding: 5px 8px; border-bottom: 1px solid var(--border); background: var(--bg2); flex-shrink: 0; flex-wrap: wrap; }
 .rpt-bar .rpt-sp { flex: 1; }
 .rpt-bar .rpt-lbl { color: var(--text3); font-size: var(--ui-font-size); margin-left: 6px; }
-.rpt-bar select { background: var(--bg3); color: var(--text); border: 1px solid var(--border); border-radius: 2px; font-size: var(--ui-font-size); height: 24px; }
+.rpt-bar .pv-sel { width: auto; min-width: 70px; }
 .rpt-kind, .rpt-act { background: var(--bg3); color: var(--text2); border: 1px solid var(--border); border-radius: 3px; padding: 3px 10px; cursor: pointer; font-size: var(--ui-font-size); }
 .rpt-kind.on { color: var(--accent); border-color: var(--accent); background: var(--bg4); }
 .rpt-kind.none { opacity: 0.5; }
