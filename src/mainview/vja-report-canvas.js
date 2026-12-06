@@ -208,7 +208,7 @@ function _rptRenderCanvas(rep) {
     bar.appendChild(_rptSelect([[1, "1mm"], [2.5, "2.5mm"], [5, "5mm"], [10, "10mm"]], _rptGrid, (v) => { _rptGrid = Number(v); rptRender(); }));
     bar.appendChild(_rptSelect([["1", "表示"], ["0", "非表示"]], _rptGridShow ? "1" : "0", (v) => { _rptGridShow = v === "1"; rptRender(); }));
     bar.appendChild(_rptEl("span", "rpt-lbl", "スナップ"));
-    bar.appendChild(_rptSelect([["1", "グリッドに合わせる"], ["0", "なし"]], _rptSnapOn ? "1" : "0", (v) => { _rptSnapOn = v === "1"; }));
+    bar.appendChild(_rptSelect([["1", "グリッド・部品に合わせる"], ["0", "なし"]], _rptSnapOn ? "1" : "0", (v) => { _rptSnapOn = v === "1"; }));
     bar.appendChild(_rptEl("span", "rpt-lbl", "サンプル行数"));
     const rowsIn = document.createElement("input");
     rowsIn.type = "number"; rowsIn.min = "0"; rowsIn.className = "pv-input"; rowsIn.style.width = "56px";
@@ -549,6 +549,54 @@ function _rptAddItem(rep, type, x, y) {
 }
 
 // ドラッグでの移動・リサイズ。最初に動いた時に1回だけ pushUndo する
+// ── スナップガイド（ほかの部品・表・用紙の端と中央への吸着）──
+// 吸着の対象の線を集める。xs=縦の線の位置(mm)と、その元の枠の縦の範囲(a〜b)、ys=横の線と横の範囲。
+// excl={items:[動かしている部品の添字], table:動かしている表の添字}は対象から外す。用紙の端と中央は常に入れる
+function _rptSnapLines(rep, excl) {
+    const l = _rptLayout(rep), pg = _rptPageMm(rep), xs = [], ys = [];
+    const add = (x, y, w, h) => {
+        [x, x + w / 2, x + w].forEach((v) => xs.push({ v, a: y, b: y + h }));
+        [y, y + h / 2, y + h].forEach((v) => ys.push({ v, a: x, b: x + w }));
+    };
+    add(0, 0, pg.w, pg.h);
+    ((l && l.items) || []).forEach((it, i) => { if (!excl.items.includes(i)) { const sz = _rptSizeOf(it); add(it.x || 0, it.y || 0, sz.w, sz.h); } });
+    ((l && l.tables) || []).forEach((t, ti) => { if (ti !== excl.table) { const sz = _rptSizeOf(t); add(t.x || 0, t.y || 0, sz.w, sz.h); } });
+    return { xs, ys };
+}
+
+// 動かしている枠 box={x,y,w,h}(mm。吸着前の位置)の、左・中央・右と上・中央・下を、対象の線へ吸着させる。
+// mode="resize"の時は右辺と下辺だけが候補。しきい値は画面上の6px（倍率kで換算）。
+// 返す: sx/sy=動かす量(mm。吸着しなければnull)と、ガイド線の一覧[{dir:"v"|"h", v, from, to}]
+function _rptSnapBox(box, lines, mode, k) {
+    const thr = 6 / k, mv = mode === "move";
+    const cx = mv ? [box.x, box.x + box.w / 2, box.x + box.w] : [box.x + box.w];
+    const cy = mv ? [box.y, box.y + box.h / 2, box.y + box.h] : [box.y + box.h];
+    const best = (cands, vs) => {
+        let b = null;
+        for (const c of cands) for (const L of vs) { const d = L.v - c; if (Math.abs(d) <= thr && (b === null || Math.abs(d) < Math.abs(b))) b = d; }
+        return b;
+    };
+    const sx = best(cx, lines.xs), sy = best(cy, lines.ys);
+    const guides = [];
+    const fy1 = box.y + (sy || 0), fy2 = box.y + box.h + (sy || 0), fx1 = box.x + (sx || 0), fx2 = box.x + box.w + (sx || 0);
+    if (sx !== null) lines.xs.forEach((L) => { if (cx.some((c) => Math.abs(L.v - (c + sx)) < 0.01)) guides.push({ dir: "v", v: L.v, from: Math.min(L.a, fy1), to: Math.max(L.b, fy2) }); });
+    if (sy !== null) lines.ys.forEach((L) => { if (cy.some((c) => Math.abs(L.v - (c + sy)) < 0.01)) guides.push({ dir: "h", v: L.v, from: Math.min(L.a, fx1), to: Math.max(L.b, fx2) }); });
+    return { sx, sy, guides };
+}
+
+// ガイド線を表示する（ドラッグ中は用紙を作り直さないので、線の要素だけ入れ替える。離すと描き直しで消える）
+function _rptShowGuides(guides, k) {
+    const page = document.querySelector(".rpt-page");
+    if (!page) return;
+    page.querySelectorAll(".rpt-guide").forEach((e) => e.remove());
+    guides.forEach((g) => {
+        const d = _rptEl("div", "rpt-guide");
+        if (g.dir === "v") { d.style.left = g.v * k + "px"; d.style.top = g.from * k + "px"; d.style.width = "1px"; d.style.height = (g.to - g.from) * k + "px"; }
+        else { d.style.top = g.v * k + "px"; d.style.left = g.from * k + "px"; d.style.height = "1px"; d.style.width = (g.to - g.from) * k + "px"; }
+        page.appendChild(d);
+    });
+}
+
 function _rptStartDrag(e, i, mode) {
     e.preventDefault();
     const rep = _rptRep(), it0 = _rptTarget(rep);
@@ -562,6 +610,8 @@ function _rptStartDrag(e, i, mode) {
     // 離した時（onUp）に1回だけ全体を描き直す
     const itemEl = document.querySelector(".rpt-item.rpt-sel");
     let pushed = false;
+    // 吸着の対象（動かしている部品・表は除く）。メニューのスナップが「なし」の時と、Altを押している間は吸着しない
+    const lines = _rptSnapLines(rep, { items: _rptSelT >= 0 ? [] : [i], table: _rptSelT });
     const onMove = (me) => {
         const dx = (me.clientX - sx) / k, dy = (me.clientY - sy) / k;
         if (!pushed) {
@@ -570,13 +620,18 @@ function _rptStartDrag(e, i, mode) {
         }
         const it = _rptTarget(_rptRep());
         if (!it) return;
+        const sn = _rptSnapOn && !me.altKey
+            ? _rptSnapBox(mode === "move" ? { x: ox + dx, y: oy + dy, w: ow, h: oh } : { x: ox, y: oy, w: ow + dx, h: oh + dy }, lines, mode, k)
+            : null;
+        const ax = sn && sn.sx !== null, ay = sn && sn.sy !== null; // その軸で部品の端に吸着したか（しなければグリッド）
         if (mode === "move") {
-            it.x = Math.max(0, Math.min(pg.w - ow, _snapv(ox + dx)));
-            it.y = Math.max(0, Math.min(pg.h - oh, _snapv(oy + dy)));
+            it.x = Math.max(0, Math.min(pg.w - ow, ax ? ox + dx + sn.sx : _snapv(ox + dx)));
+            it.y = Math.max(0, Math.min(pg.h - oh, ay ? oy + dy + sn.sy : _snapv(oy + dy)));
         } else {
-            it.w = Math.max(minWH, Math.min(pg.w - ox, _snapv(ow + dx)));
-            it.h = Math.max(minWH, Math.min(pg.h - oy, _snapv(oh + dy)));
+            it.w = Math.max(minWH, Math.min(pg.w - ox, ax ? ow + dx + sn.sx : _snapv(ow + dx)));
+            it.h = Math.max(minWH, Math.min(pg.h - oy, ay ? oh + dy + sn.sy : _snapv(oh + dy)));
         }
+        _rptShowGuides(sn ? sn.guides : [], k);
         if (itemEl) {
             itemEl.style.left = it.x * k + "px";
             itemEl.style.top = it.y * k + "px";
@@ -611,6 +666,9 @@ function _rptStartGroupDrag(e, idxs, lead) {
     const k = _pxmm(), sx = e.clientX, sy = e.clientY, pg = _rptPageMm(rep);
     const orig = idxs.map((i) => { const it = l.items[i], sz = _rptSizeOf(it); return { i, x: it.x || 0, y: it.y || 0, w: sz.w, h: sz.h }; });
     const lo = orig.find((o) => o.i === lead) || orig[0];
+    const lines = _rptSnapLines(rep, { items: idxs, table: -1 });
+    const gx0 = Math.min(...orig.map((o) => o.x)), gy0 = Math.min(...orig.map((o) => o.y));
+    const gw = Math.max(...orig.map((o) => o.x + o.w)) - gx0, gh = Math.max(...orig.map((o) => o.y + o.h)) - gy0;
     const els = {};
     document.querySelectorAll(".rpt-item[data-i]").forEach((el) => { els[el.dataset.i] = el; });
     let pushed = false;
@@ -621,7 +679,11 @@ function _rptStartGroupDrag(e, idxs, lead) {
         }
         const L = _rptLayout(_rptRep());
         if (!L) return;
-        const [ddx, ddy] = _rptClampGroup(orig, _snapv(lo.x + (me.clientX - sx) / k) - lo.x, _snapv(lo.y + (me.clientY - sy) / k) - lo.y, pg);
+        // 外接枠をほかの部品・用紙の端や中央へ吸着させる（吸着しない軸は、押した部品をグリッドに合わせる）
+        const dx = (me.clientX - sx) / k, dy = (me.clientY - sy) / k;
+        const sn = _rptSnapOn && !me.altKey ? _rptSnapBox({ x: gx0 + dx, y: gy0 + dy, w: gw, h: gh }, lines, "move", k) : null;
+        const [ddx, ddy] = _rptClampGroup(orig, sn && sn.sx !== null ? dx + sn.sx : _snapv(lo.x + dx) - lo.x, sn && sn.sy !== null ? dy + sn.sy : _snapv(lo.y + dy) - lo.y, pg);
+        _rptShowGuides(sn ? sn.guides : [], k);
         orig.forEach((o) => {
             const it = L.items[o.i];
             if (!it) return;
