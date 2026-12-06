@@ -53,6 +53,7 @@ export const COPY_BUILD_FILES: [string, string][] = [
     ["bun/report-handlers.ts", "bun/report-handlers.ts"],
     ["bun/report-pdf.ts", "bun/report-pdf.ts"],
     ["shared/report-model.ts", "shared/report-model.ts"],
+    ["shared/report-markup.ts", "shared/report-markup.ts"],
     ["shared/types.ts", "shared/types.ts"],
     ["shared/csv-utils.ts", "shared/csv-utils.ts"],
     ["mainview/project-bridge.ts", "mainview/project-bridge.ts"],

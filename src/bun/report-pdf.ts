@@ -18,6 +18,7 @@ import { PDFDocument, rgb, degrees, type PDFFont, type PDFPage } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
+import { parseMarkup, HEADING_SCALE, TEXTAREA_LINE_HEIGHT, BULLET_INDENT_MM } from "../shared/report-markup";
 import {
     planPages, formatValue, normalizeReportDef, checkReportDef, checkReportData, buildReportSchema, parseHexColor, pageDimsMm, pageTextDefault,
     type ReportDef, type ReportItem, type ReportTable, type ReportTextStyle,
@@ -144,15 +145,114 @@ const drawTextBox = (page: PDFPage, pageHmm: number, font: PDFFont, text: string
         // i行目のセル（上から数える）の縦中央に合わせる
         const cellBottom = bottom + boxH - cellH * (i + 1);
         const ty = cellBottom + (cellH - (asc + desc)) / 2 + desc;
-        const color = colorOf(o.color);
-        const skew = o.italic ? { xSkew: degrees(ITALIC_DEG) } : {};
-        page.drawText(ln, { x: tx, y: ty, size, font, color, ...skew });
-        if (o.bold) page.drawText(ln, { x: tx + 0.2 * MM, y: ty, size, font, color, ...skew });
-        // 下線は文字の少し下、取り消し線は文字の中ほど。太さは文字の大きさに比例（細すぎると見えない）
-        const th = Math.max(0.3, size * 0.06);
-        const deco = (yy: number) => page.drawLine({ start: { x: tx, y: yy }, end: { x: tx + tw + (o.bold ? 0.2 * MM : 0), y: yy }, thickness: th, color });
-        if (o.underline) deco(ty - size * 0.12);
-        if (o.strike) deco(ty + asc * 0.35);
+        drawOneLine(page, font, ln, tx, ty, size, asc, tw, o);
+    });
+};
+
+// 1行を描く（色・疑似太字・疑似斜体・下線・取り消し線）。tx,ty=左端とベースライン(pt)、tw=その行の文字幅(pt)
+const drawOneLine = (page: PDFPage, font: PDFFont, ln: string, tx: number, ty: number, size: number, asc: number, tw: number, o: TextOpts): void => {
+    const color = colorOf(o.color);
+    const skew = o.italic ? { xSkew: degrees(ITALIC_DEG) } : {};
+    page.drawText(ln, { x: tx, y: ty, size, font, color, ...skew });
+    if (o.bold) page.drawText(ln, { x: tx + 0.2 * MM, y: ty, size, font, color, ...skew });
+    // 下線は文字の少し下、取り消し線は文字の中ほど。太さは文字の大きさに比例（細すぎると見えない）
+    const th = Math.max(0.3, size * 0.06);
+    const deco = (yy: number) => page.drawLine({ start: { x: tx, y: yy }, end: { x: tx + tw + (o.bold ? 0.2 * MM : 0), y: yy }, thickness: th, color });
+    if (o.underline) deco(ty - size * 0.12);
+    if (o.strike) deco(ty + asc * 0.35);
+};
+
+interface RichSeg { text: string; font: PDFFont; size: number; st: TextOpts; w: number }
+interface RichLine { segs: RichSeg[]; w: number; size: number; indent: number; marker?: RichSeg }
+
+// テキスト部品: 本文の記法（shared/report-markup.ts）を解析して、枠(x,y,w,h mm)の中へ描く。
+// 枠の幅で1文字ずつ折り返し、上詰め。行の高さは、その行で一番大きい文字サイズ×TEXTAREA_LINE_HEIGHT。
+// 見出しは大きい太字、箇条書きは字下げ＋印。装飾（色・太字・斜体・下線・取り消し線・フォント・サイズ）は断片ごと。
+// 枠の高さに入りきらない行は切り詰める。overflow="shrink"の時は、全部入るまで全体を縮める（最小60%。なお入らなければ切り詰め）。
+// head=差し込みのデータ（{{名前}}を値に置き換える。無い名前は空）
+const drawTextArea = async (
+    page: PDFPage, pageHmm: number, getFont: (k: FontKind) => Promise<PDFFont>, text: string, head: Record<string, any>,
+    x: number, y: number, w: number, h: number, o: TextOpts & { font: FontKind },
+): Promise<void> => {
+    const { blocks } = parseMarkup(text || "");
+    if (!blocks.some((b) => b.runs.length)) return;
+    // 使うフォントを先に読み込む（レイアウトの計算は同期にするため）
+    const kinds = new Set<FontKind>([o.font]);
+    for (const b of blocks) for (const r of b.runs) if (r.style.font) kinds.add(r.style.font);
+    const fonts = new Map<FontKind, PDFFont>();
+    for (const k of kinds) fonts.set(k, await getFont(k));
+    const pad = 1 * MM;
+    const left = x * MM, boxW = w * MM, boxH = h * MM;
+    const top = (pageHmm - y) * MM; // 枠の上端（PDFは左下原点）
+    const availW = Math.max(0, boxW - pad * 2);
+
+    // 折り返した行を作る（scale=全体の縮小率）
+    const layout = (scale: number): RichLine[] => {
+        const lines: RichLine[] = [];
+        for (const b of blocks) {
+            const heading = b.kind === "h";
+            const baseSize = o.size * scale * (heading ? HEADING_SCALE[b.level || 1] : 1);
+            const indent = b.kind === "li" ? BULLET_INDENT_MM * MM : 0;
+            const avail = Math.max(0, availW - indent);
+            let cur: RichLine = { segs: [], w: 0, size: baseSize, indent };
+            let first = true;
+            const push = () => {
+                // 行の高さの基準は、その行で一番大きい文字（文字が無い空行は、ブロックの基準サイズ）
+                cur.size = cur.segs.length ? Math.max(...cur.segs.map((sg) => sg.size)) : baseSize;
+                if (first && b.kind === "li") {
+                    const f = fonts.get(o.font)!;
+                    cur.marker = { text: b.marker || "・", font: f, size: baseSize, st: { size: baseSize, color: o.color }, w: f.widthOfTextAtSize(b.marker || "・", baseSize) };
+                }
+                lines.push(cur); first = false;
+                cur = { segs: [], w: 0, size: baseSize, indent };
+            };
+            for (const r of b.runs) {
+                const rs = r.style;
+                const font = fonts.get(rs.font || o.font)!;
+                const size = rs.size ? rs.size * scale : baseSize;
+                const st: TextOpts = {
+                    size, bold: rs.bold || heading || o.bold, italic: rs.italic || o.italic, underline: rs.underline || o.underline,
+                    strike: rs.strike || o.strike, color: rs.color || o.color,
+                };
+                const str = r.field !== undefined ? formatValue(head?.[r.field]) : r.text || "";
+                for (const ch of Array.from(str)) {
+                    const cw = font.widthOfTextAtSize(ch, size);
+                    if (cur.segs.length && cur.w + cw > avail + EPS) push();
+                    const last = cur.segs[cur.segs.length - 1];
+                    if (last && last.st.size === size && last.font === font && JSON.stringify(last.st) === JSON.stringify(st)) { last.text += ch; last.w += cw; }
+                    else cur.segs.push({ text: ch, font, size, st, w: cw });
+                    cur.w += cw;
+                }
+            }
+            push(); // 空のブロックも1行（空行）になる
+        }
+        return lines;
+    };
+    const heightOf = (ls: RichLine[]) => ls.reduce((a, l) => a + l.size * TEXTAREA_LINE_HEIGHT, 0);
+    let scale = 1;
+    let lines = layout(scale);
+    if (o.overflow === "shrink") {
+        while (heightOf(lines) > boxH + EPS && scale > 0.6) { scale *= 0.95; lines = layout(scale); }
+    }
+    let used = 0;
+    lines.forEach((ln) => {
+        const lineH = ln.size * TEXTAREA_LINE_HEIGHT;
+        if (used + lineH > boxH + EPS && used > 0) return; // 入りきらない行は切り詰める（1行目は必ず描く）
+        const lineBottom = top - used - lineH;
+        used += lineH;
+        if (!ln.segs.length) return; // 空行
+        // 行の中で一番大きい文字に合わせて、縦中央に置く
+        const big = ln.segs.reduce((a, b) => (b.size > a.size ? b : a));
+        const asc0 = big.font.heightAtSize(big.size, { descender: false });
+        const desc0 = big.font.heightAtSize(big.size) - asc0;
+        const ty = lineBottom + (lineH - (asc0 + desc0)) / 2 + desc0;
+        const avail = Math.max(0, availW - ln.indent);
+        let tx = o.align === "right" ? left + pad + ln.indent + avail - ln.w : o.align === "center" ? left + pad + ln.indent + (avail - ln.w) / 2 : left + pad + ln.indent;
+        if (ln.marker) drawOneLine(page, ln.marker.font, ln.marker.text, Math.max(left + pad, left + pad + ln.indent - ln.marker.w - 1 * MM), ty, ln.marker.size, ln.marker.font.heightAtSize(ln.marker.size, { descender: false }), ln.marker.w, ln.marker.st);
+        for (const sg of ln.segs) {
+            drawOneLine(page, sg.font, sg.text, tx, ty, sg.size, sg.font.heightAtSize(sg.size, { descender: false }), sg.w, sg.st);
+            tx += sg.w;
+        }
     });
 };
 
@@ -194,7 +294,7 @@ export const renderReportPdf = async (defIn: ReportDef, head: Record<string, any
         return f;
     };
     const itemText = (it: ReportItem, pageNo: number, pages: number): string => {
-        if (it.type === "label") return it.text ?? "";
+        if (it.type === "label" || it.type === "textarea") return it.text ?? "";
         if (it.type === "field") return formatValue(head?.[it.key || ""], it.format);
         if (it.type === "pageno") return (it.format || "{page} / {pages}").replace("{page}", String(pageNo)).replace("{pages}", String(pages));
         return "";
@@ -222,10 +322,13 @@ export const renderReportPdf = async (defIn: ReportDef, head: Record<string, any
                 // 幅・高さが無い部品（ラベル等）は、文字の大きさから決める
                 const w = it.w ?? (font.widthOfTextAtSize(text, size) / MM + 2);
                 const h = it.h ?? (size / MM) * 1.6;
-                drawTextBox(page, ph, font, text, it.x, it.y, w, h, {
+                // テキスト部品は文章ブロック（折り返し・上詰め・行間）、それ以外は枠の中の1行（lines指定で複数行）
+                const opts = {
                     size, bold: it.bold, italic: it.italic, underline: it.underline, strike: it.strike, color: it.color,
                     align: it.align, overflow: it.overflow, lines: it.lines,
-                });
+                };
+                if (it.type === "textarea") await drawTextArea(page, ph, getFont, text, head, it.x, it.y, w, h, { ...opts, font: it.font || pdef.font || "gothic" });
+                else drawTextBox(page, ph, font, text, it.x, it.y, w, h, opts);
             }
         }
         for (const t of layout.tables || []) {

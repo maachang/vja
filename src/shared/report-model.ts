@@ -19,6 +19,8 @@
 //   文字の優先順位は「部品・表 > ページ(page.style) > 帳票全体(def.style) > 組み込み」。余白(margin)は帳票全体で1つで、デザイナーの目安の点線だけ（PDFには効かない）。
 // - 集計・税は段階1では持たない（層2）。集計欄は、headに入れた値を差し込み項目で表示するだけ。
 
+import { parseMarkup, markupFields } from "./report-markup";
+
 export type ReportFontKind = "gothic" | "mincho" | "mono";
 
 // 文字の見た目（部品・表の見出し・表の本文・帳票全体の既定で共通）
@@ -58,7 +60,7 @@ export interface ReportTable {
 }
 
 export interface ReportItem {
-    type: "label" | "field" | "line" | "rect" | "pageno";
+    type: "label" | "textarea" | "field" | "line" | "rect" | "pageno"; // textarea=複数行の文章ブロック（固定の文章。折り返し・上詰め）。label=1行用
     x: number;
     y: number;
     w?: number;
@@ -182,7 +184,10 @@ export const checkReportDef = (def: ReportDef): string[] => {
     chkStyle("帳票全体の既定", def.style as any);
     def.pages.forEach((p, pi) => {
         const ts = tablesOf(p);
-        (p.items || []).forEach((it, ii) => { chkColor(`ページ${pi + 1}の部品${ii + 1}`, it.color); chkColor(`ページ${pi + 1}の部品${ii + 1}の塗りつぶし`, it.fill); });
+        (p.items || []).forEach((it, ii) => {
+            // テキスト部品の本文の記法（不正な色・フォント・サイズのタグ）
+            if (it.type === "textarea") parseMarkup(it.text ?? "").errors.forEach((e) => errs.push(`ページ${pi + 1}の部品${ii + 1}（テキスト）: ${e}`));
+            chkColor(`ページ${pi + 1}の部品${ii + 1}`, it.color); chkColor(`ページ${pi + 1}の部品${ii + 1}の塗りつぶし`, it.fill); });
         if (p.kind !== "doc" && p.kind !== "list") errs.push(`ページ${pi + 1}の種類(kind)が不正です（doc/list）`);
         if (p.kind === "list" && ts.length !== 1) errs.push(`ページ${pi + 1}は一覧ページなので、表は1つだけ置けます（いまは${ts.length}個）`);
         ts.forEach((t) => {
@@ -212,7 +217,11 @@ export const buildReportSchema = (def: ReportDef): ReportSchema => {
     const fields: string[] = [];
     const tables: ReportSchema["tables"] = [];
     for (const p of def.pages || []) {
-        for (const it of p.items || []) if (it.type === "field" && it.key && !fields.includes(it.key)) fields.push(it.key);
+        for (const it of p.items || []) {
+            if (it.type === "field" && it.key && !fields.includes(it.key)) fields.push(it.key);
+            // テキスト部品の本文の {{差し込み名}} も、差し込みの名称として数える（同じ名前は1つのデータ）
+            if (it.type === "textarea") for (const f of markupFields(it.text ?? "")) if (!fields.includes(f)) fields.push(f);
+        }
         for (const t of tablesOf(p)) {
             if (!t.name) continue;
             tables.push({ name: t.name, columns: (t.columns || []).map((c) => c.key), limit: p.kind === "list" ? -1 : Math.max(0, Math.floor(Number(t.rows) || 0)), kind: p.kind });

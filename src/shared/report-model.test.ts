@@ -137,3 +137,21 @@ describe("formatValue", () => {
         expect(formatValue(12)).toBe("12");
     });
 });
+
+describe("テキスト部品の本文の差し込み", () => {
+    const d = (text: string): ReportDef => ({ name: "x", pages: [{ kind: "doc", items: [{ type: "field", key: "客先", x: 0, y: 0 }, { type: "textarea", x: 0, y: 10, w: 50, h: 20, text }] }] });
+    test("本文の{{名前}}も差し込みの名称に数える（同じ名前は1つ）", () => {
+        expect(buildReportSchema(d("{{客先}}様\n{{合計}}円 {{合計}}")).fields).toEqual(["客先", "合計"]);
+    });
+    test("本文の不正なタグは、定義の検査でエラーになる", () => {
+        const errs = checkReportDef(d("[color=red]赤[/color] [size=0]"));
+        expect(errs.some((e) => e.includes("テキスト") && e.includes("color=red"))).toBe(true);
+        expect(errs.some((e) => e.includes("size=0"))).toBe(true);
+        expect(checkReportDef(d("# 題\n**ok** {{客先}}"))).toEqual([]);
+    });
+    test("本文にある名前以外のデータは、照合でエラーになる", () => {
+        const sch = buildReportSchema(d("{{合計}}"));
+        expect(checkReportData(sch, { 合計: 1 }, {})).toEqual([]);
+        expect(checkReportData(sch, { 税: 1 }, {})[0]).toContain("「税」はありません");
+    });
+});

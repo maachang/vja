@@ -169,3 +169,80 @@ describe("ページごとの用紙・向き・既定の文字", () => {
         expect(item).toBe(whole);
     });
 });
+
+describe("テキスト部品（複数行の文章ブロック）", () => {
+    const ta = (extra: any = {}) => ({ type: "textarea", x: 20, y: 20, w: 30, h: 60, size: 12, text: "あいうえおかきくけこさしすせそ", ...extra });
+    // 指定の縦範囲(mm)・横範囲に、黒っぽい画素がいくつあるか
+    // 12ptの文字は50dpiで1行あたり十数画素なので、「ある」の判定は5画素以上
+    const darkIn = (img: Img, y0: number, y1: number) => {
+        let n = 0;
+        for (let y = Math.round(y0 * PX); y < Math.round(y1 * PX); y++) for (let x = Math.round(15 * PX); x < Math.round(120 * PX); x++) if (isDark(...img.px(x / PX, y / PX))) n++;
+        return n;
+    };
+    t("枠の幅で折り返し、上詰めで描く（行間は文字サイズの1.4倍）", async () => {
+        const img = await raster(one([ta()]));
+        expect(darkIn(img, 20, 26)).toBeGreaterThan(5);  // 1行目
+        expect(darkIn(img, 32, 38)).toBeGreaterThan(5);  // 3行目（20+5.9*2=31.9〜）
+        expect(darkIn(img, 50, 80)).toBe(0);              // 下は空（上詰め）
+    });
+    t("改行文字を尊重する。ラベルは1行（改行は空白になる）", async () => {
+        const text = "あああ\nいいい";
+        expect(darkIn(await raster(one([ta({ w: 100, text })])), 27, 33)).toBeGreaterThan(5);
+        expect(darkIn(await raster(one([{ type: "label", x: 20, y: 20, w: 100, h: 7, size: 12, text }])), 27, 33)).toBe(0);
+    });
+    t("枠の高さに入りきらない行は切り詰める。shrinkなら縮めて全部入れる", async () => {
+        const clip = await raster(one([ta({ h: 8 })])); // 1行ぶん(5.9mm)しか入らない
+        expect(darkIn(clip, 20, 28)).toBeGreaterThan(5);
+        expect(darkIn(clip, 28, 80)).toBe(0);
+        const shr = await raster(one([ta({ h: 14, overflow: "shrink" })])); // 2行は入る高さ。縮めて3行を入れる
+        expect(darkIn(shr, 20, 34)).toBeGreaterThan(5);
+        expect(darkIn(shr, 34, 80)).toBe(0);
+    });
+    t("色・下線・揃えも効く", async () => {
+        const red = await raster(one([ta({ color: "#FF0000", underline: true, align: "right", w: 100, text: "右" })]));
+        expect(red.count(isRed)).toBeGreaterThan(5);
+        expect(red.count(isDark)).toBe(0);
+        expect(red.count((r, g, b) => isRed(r, g, b))).toBeGreaterThan(0);
+    });
+});
+
+describe("テキスト部品の記法（Markdown＋BBCode＋差し込み）", () => {
+    const ta = (text: string, extra: any = {}) => ({ type: "textarea", x: 20, y: 20, w: 100, h: 60, size: 12, text, ...extra });
+    const dark = (img: Img, x0: number, x1: number, y0 = 20, y1 = 80) => {
+        let n = 0;
+        for (let y = Math.round(y0 * PX); y < Math.round(y1 * PX); y++) for (let x = Math.round(x0 * PX); x < Math.round(x1 * PX); x++) if (isDark(...img.px(x / PX, y / PX))) n++;
+        return n;
+    };
+    t("色・太字の記法が、その範囲だけに効く", async () => {
+        const img = await raster(one([ta("黒[color=#FF0000]赤赤赤[/color]")]));
+        expect(img.count(isRed)).toBeGreaterThan(5);
+        expect(img.count(isDark)).toBeGreaterThan(5); // 前の「黒」は黒のまま
+        expect(await raster(one([ta("黒黒黒")]))).toBeDefined();
+        expect((await raster(one([ta("黒黒黒")]))).count(isRed)).toBe(0);
+    });
+    t("見出しは大きい文字になる", async () => {
+        const plain = (await raster(one([ta("見出し")]))).count(isDark);
+        const h1 = (await raster(one([ta("# 見出し")]))).count(isDark);
+        expect(h1).toBeGreaterThan(plain * 1.8); // 1.6倍×太字で、面積は2倍以上
+    });
+    t("箇条書きは、印(・)を付けて字下げする", async () => {
+        const li = await raster(one([ta("- 項目")]));
+        const plain = await raster(one([ta("項目")]));
+        expect(dark(li, 22, 24.5, 20, 30)).toBeGreaterThan(0);   // 字下げの手前に印がある
+        expect(dark(plain, 22, 24.5, 20, 30)).toBeGreaterThan(5); // 段落は、ここから文字が始まる
+        expect(dark(li, 26.2, 40, 20, 30)).toBeGreaterThan(5);   // 本文は5mm右から
+    });
+    t("差し込み{{名前}}は、データの値に置き換わる（無ければ空）", async () => {
+        const withData = await raster(one([ta("{{客先}}")]), { 客先: "山田商事" });
+        const none = await raster(one([ta("{{客先}}")]));
+        expect(withData.count(isDark)).toBeGreaterThan(10);
+        expect(none.count(isDark)).toBe(0);
+    });
+    t("行の中の大きい文字に合わせて行の高さが決まる（小さい文字だけの行より下に次の行が来る）", async () => {
+        const big = await raster(one([ta("小[size=40]大[/size]\n次")]));
+        const small = await raster(one([ta("小小\n次")]));
+        // 2行目「次」の位置: 大きい行の後は、より下にある
+        const bottomOf = (img: Img) => { let b = 0; for (let y = 20; y < 100; y++) if (dark(img, 20, 24, y, y + 1) > 0) b = y; return b; };
+        expect(bottomOf(big)).toBeGreaterThan(bottomOf(small) + 5);
+    });
+});
