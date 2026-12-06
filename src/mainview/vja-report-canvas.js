@@ -27,6 +27,7 @@
 
 let _rptSel = -1;        // 選択中の部品（items の添字）
 let _rptSelT = -1;       // 選択中の表（tables の添字）
+let _rptScrollPage = ""; // スクロール位置を控えた時のページid（別のページへ切り替えたら位置を引き継がず先頭へ）
 let _rptLastPage = "";   // 前回描いたページのid（ページが変わったら選択を外す）
 let _rptTool = "pointer"; // "pointer" | "label" | "field"
 let _rptZoom = 1;        // 表示倍率
@@ -168,6 +169,12 @@ function rptPick(id, v) {
 
 function _rptRenderCanvas(rep) {
     const wrap = $("rpt-wrap");
+    // 描き直すとスクロール領域ごと作り直すので、同じページを描き直す時は、いまのスクロール位置を控えて戻す
+    // （選択・ドラッグ・プロパティ変更のたびに先頭へ戻っていた）
+    const oldScroll = wrap.querySelector(".rpt-scroll");
+    const curPageId = (_rptLayout(rep) || {}).id || "";
+    const keep = oldScroll && curPageId === _rptScrollPage ? { top: oldScroll.scrollTop, left: oldScroll.scrollLeft } : null;
+    _rptScrollPage = curPageId;
     wrap.innerHTML = "";
     if (!rep) {
         wrap.appendChild(_rptEl("div", "rpt-empty", "帳票を追加または選択してください（画面一覧の「帳票」タブの＋）"));
@@ -238,6 +245,7 @@ function _rptRenderCanvas(rep) {
     });
     scroll.appendChild(page);
     wrap.appendChild(scroll);
+    if (keep) { scroll.scrollTop = keep.top; scroll.scrollLeft = keep.left; }
 }
 
 // 表の表示（見出し・行・列の罫線。サンプル行は出さず、列名だけ見出しに出す）
