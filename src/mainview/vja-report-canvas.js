@@ -24,7 +24,9 @@ let _rptSel = -1;        // 選択中の部品（items の添字）
 let _rptTool = "pointer"; // "pointer" | "label" | "field"
 let _rptZoom = 1;        // 表示倍率
 let _rptSampleRows = 20; // 「PDFを作って開く」のサンプル明細の行数
-let _rptSnap = 1;        // スナップ（mm。0=なし）
+let _rptGrid = 5;        // グリッドの刻み（mm）。スナップの刻みも同じ
+let _rptGridShow = true; // グリッドの線を表示するか
+let _rptSnapOn = true;   // スナップ（グリッドの刻みに合わせる）するか
 
 const _RPT_KINDS = [["only", "1ページ完結"], ["first", "1ページ目"], ["rest", "途中"], ["last", "最終"]];
 const _RPT_SIZES = { A3: [297, 420], A4: [210, 297], A5: [148, 210], B4: [257, 364], B5: [182, 257], LETTER: [215.9, 279.4] };
@@ -32,7 +34,15 @@ const _RPT_FONTS = [["gothic", "ゴシック"], ["mincho", "明朝"], ["mono", "
 const _RPT_CSS_FONTS = { gothic: "sans-serif", mincho: "serif", mono: "monospace" };
 
 const _pxmm = () => (96 / 25.4) * _rptZoom;
-const _snapv = (v) => (_rptSnap > 0 ? Math.round(v / _rptSnap) * _rptSnap : Math.round(v * 100) / 100);
+// 実際のスナップの刻み(mm)。0=スナップなし
+const _snapStep = () => (_rptSnapOn ? _rptGrid : 0);
+const _snapv = (v) => { const st = _snapStep(); return st > 0 ? Math.round(v / st) * st : Math.round(v * 100) / 100; };
+// 矢印キー用: 現在の値から、次（dir=1）または前（dir=-1）の刻みの位置へ動かす（刻みからずれた位置でも、まず刻みに合う）
+const _nudge = (v, dir, step) => {
+    const q = v / step, r = Math.round(q);
+    const t = Math.abs(q - r) < 1e-6 ? r + dir : dir > 0 ? Math.ceil(q) : Math.floor(q);
+    return Math.round(t * step * 100) / 100;
+};
 
 function _rptPageMm(rep) {
     const p = rep.page || {};
@@ -155,8 +165,11 @@ function _rptRenderCanvas(rep) {
     bar.appendChild(_rptEl("span", "rpt-sp"));
     bar.appendChild(_rptEl("span", "rpt-lbl", "倍率"));
     bar.appendChild(_rptSelect([[0.5, "50%"], [0.75, "75%"], [1, "100%"], [1.5, "150%"], [2, "200%"]], _rptZoom, (v) => { _rptZoom = Number(v); rptRender(); }));
+    bar.appendChild(_rptEl("span", "rpt-lbl", "グリッド"));
+    bar.appendChild(_rptSelect([[1, "1mm"], [2.5, "2.5mm"], [5, "5mm"], [10, "10mm"]], _rptGrid, (v) => { _rptGrid = Number(v); rptRender(); }));
+    bar.appendChild(_rptSelect([["1", "表示"], ["0", "非表示"]], _rptGridShow ? "1" : "0", (v) => { _rptGridShow = v === "1"; rptRender(); }));
     bar.appendChild(_rptEl("span", "rpt-lbl", "スナップ"));
-    bar.appendChild(_rptSelect([[1, "1mm"], [0.5, "0.5mm"], [0, "なし"]], _rptSnap, (v) => { _rptSnap = Number(v); }));
+    bar.appendChild(_rptSelect([["1", "グリッドに合わせる"], ["0", "なし"]], _rptSnapOn ? "1" : "0", (v) => { _rptSnapOn = v === "1"; }));
     bar.appendChild(_rptEl("span", "rpt-lbl", "サンプル行数"));
     const rowsIn = document.createElement("input");
     rowsIn.type = "number"; rowsIn.min = "0"; rowsIn.className = "pv-input"; rowsIn.style.width = "56px";
@@ -173,6 +186,12 @@ function _rptRenderCanvas(rep) {
     const page = _rptEl("div", "rpt-page" + (exists ? "" : " rpt-page-none"));
     page.style.width = pg.w * k + "px";
     page.style.height = pg.h * k + "px";
+    // グリッドの線（刻みが細かすぎて4px未満になる時は出さない）
+    if (_rptGridShow && _rptGrid * k >= 4) {
+        const gp = _rptGrid * k + "px " + _rptGrid * k + "px";
+        page.style.backgroundImage = "linear-gradient(to right, #dde3ea 1px, transparent 1px), linear-gradient(to bottom, #dde3ea 1px, transparent 1px)";
+        page.style.backgroundSize = gp;
+    }
     // 余白の点線
     const m = (rep.page && rep.page.margin) || {};
     const mg = _rptEl("div", "rpt-margin");
@@ -285,7 +304,7 @@ function _rptStartTableDrag(e, mode, el) {
             tt.columns[mode.col].w = Math.max(1, Math.min(maxW - others, _snapv(origW[mode.col] + dx)));
         } else {
             _rptScaleCols(tt.columns, origW, Math.max(tt.columns.length, Math.min(maxW, _snapv(total0 + dx))));
-            if (rows > 0) tt.rowH = Math.max(1, _snapv(oRowH + dy / rows));
+            if (rows > 0) tt.rowH = Math.max(1, _rptSnapOn ? Math.round(oRowH + dy / rows) : Math.round((oRowH + dy / rows) * 100) / 100); // 行の高さは、グリッドが粗いと決めにくいため1mm刻み
         }
         _rptFillTable(el, tt, k);
     };
@@ -588,7 +607,7 @@ async function rptPreviewPdf() {
     if (!(await vja.os.open(res.path))) showVjaAlert("PDFを開けませんでした: " + res.path);
 }
 
-// 帳票モード中のキー操作: Delete=削除、矢印=微調整（Shiftで5倍）、Esc=選択解除
+// 帳票モード中のキー操作: Delete=削除、矢印=グリッドの刻みで移動（Altで1mm刻み、Shiftで5倍）、Esc=選択解除
 document.addEventListener("keydown", (e) => {
     if (typeof isReportMode !== "function" || !isReportMode()) return;
     const tag = e.target.tagName;
@@ -600,11 +619,13 @@ document.addEventListener("keydown", (e) => {
     const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     if (arrows[e.key]) {
         e.preventDefault();
-        const d = (_rptSnap > 0 ? _rptSnap : 1) * (e.shiftKey ? 5 : 1);
+        // グリッドの刻みで動く。Altを押すと1mm刻み、Shiftで5倍
+        const d = (e.altKey ? 1 : _rptGrid) * (e.shiftKey ? 5 : 1);
         const pg = _rptPageMm(rep), sz = _rptSizeOf(it);
+        const [ax, ay] = arrows[e.key];
         pushUndo();
-        it.x = Math.max(0, Math.min(pg.w - sz.w, (it.x || 0) + arrows[e.key][0] * d));
-        it.y = Math.max(0, Math.min(pg.h - sz.h, (it.y || 0) + arrows[e.key][1] * d));
+        if (ax) it.x = Math.max(0, Math.min(pg.w - sz.w, _nudge(it.x || 0, ax, d)));
+        if (ay) it.y = Math.max(0, Math.min(pg.h - sz.h, _nudge(it.y || 0, ay, d)));
         rptRender();
     }
 });
