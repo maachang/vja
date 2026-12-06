@@ -1,0 +1,360 @@
+/* ═══════════════════════════════════════════════════════════════
+   vja-report-canvas.js — 帳票デザイナーのキャンバス・ツール・プロパティ（段階2-2）
+   ─────────────────────────────────────────────────────────────
+   設計は .claude/notes/report.md を参照。段階2-2の範囲は「用紙設定・ページ種類のタブ・
+   ラベルと差し込み項目の配置と編集」。表・線・枠・ページ番号・PDF作成ボタンは2-3。
+   【依存】vja-defs.js（getProjectData）, vja-modal.js（pushUndo）, vja-report-designer.js
+   【提供するもの】rptApplyMode / rptRender
+
+   【AIメモ】
+   - 座標・サイズは全てmm（左上原点）。画面のpxへの変換は pxmm() だけで行う。
+   - 部品は layouts[kind].items の配列の添字で選ぶ（部品にidは無い）。Undoで配列が差し替わる
+     ため、描画のたびに getProjectData().reports から読み直し、範囲外なら選択を外す。
+   - pushUndo() は「変更の前」の状態を積む。ドラッグ・リサイズは最初の動きの直前に1回だけ呼ぶ。
+   - ドラッグ中はDOMを作り直さず、動かす部品の要素のstyleだけ更新する（毎回作り直すと用紙が点滅した）。
+   - フォームデザイナーのキー操作（Delete/矢印）は selIds が空なら動かない。帳票モードに入る時に
+     rptApplyMode が deselect() で selIds を空にするので、フォーム側のコードには手を入れていない。
+   - 用紙サイズの表は src/shared/report-model.ts の PAGE_SIZES と同じ値（素の<script>は
+     src/shared/*.ts をimportできないため複製。変える時は両方）。
+   - プロパティ・ツールはcreateElementで作る（テンプレートやevtAttrに乗せない）。
+═══════════════════════════════════════════════════════════════ */
+
+let _rptKind = "only";   // 編集中のページ種類
+let _rptSel = -1;        // 選択中の部品（items の添字）
+let _rptTool = "pointer"; // "pointer" | "label" | "field"
+let _rptZoom = 1;        // 表示倍率
+let _rptSnap = 1;        // スナップ（mm。0=なし）
+
+const _RPT_KINDS = [["only", "1ページ完結"], ["first", "1ページ目"], ["rest", "途中"], ["last", "最終"]];
+const _RPT_SIZES = { A3: [297, 420], A4: [210, 297], A5: [148, 210], B4: [257, 364], B5: [182, 257], LETTER: [215.9, 279.4] };
+const _RPT_FONTS = [["gothic", "ゴシック"], ["mincho", "明朝"], ["mono", "等幅"]];
+const _RPT_CSS_FONTS = { gothic: "sans-serif", mincho: "serif", mono: "monospace" };
+
+const _pxmm = () => (96 / 25.4) * _rptZoom;
+const _snapv = (v) => (_rptSnap > 0 ? Math.round(v / _rptSnap) * _rptSnap : Math.round(v * 100) / 100);
+
+function _rptPageMm(rep) {
+    const p = rep.page || {};
+    let w, h;
+    if (p.size && typeof p.size === "object") { w = Number(p.size.w); h = Number(p.size.h); }
+    else { [w, h] = _RPT_SIZES[String(p.size || "A4").toUpperCase()] || _RPT_SIZES.A4; }
+    const lo = Math.min(w, h), hi = Math.max(w, h);
+    return p.orient === "landscape" ? { w: hi, h: lo } : { w: lo, h: hi };
+}
+
+const _rptRep = () => (typeof curReport === "function" ? curReport() : null);
+const _rptLayout = (rep) => (rep && rep.layouts ? rep.layouts[_rptKind] : null);
+const _rptItem = (rep) => {
+    const l = _rptLayout(rep);
+    return l && l.items && l.items[_rptSel] ? l.items[_rptSel] : null;
+};
+
+// 帳票モードの入り切り（画面一覧パネルのタブ切替から呼ばれる）
+function rptApplyMode(on) {
+    const show = (id, v) => { const e = $(id); if (e) e.style.display = v; };
+    if (on) deselect(); // フォーム側の選択を外す（Delete/矢印キーがフォームのウィジェットに効かないように）
+    show("canvas-wrap", on ? "none" : "");
+    show("rpt-wrap", on ? "flex" : "none");
+    show("tool-grid", on ? "none" : "");
+    show("rpt-tool-grid", on ? "grid" : "none");
+    show("rpt-props", on ? "block" : "none");
+    show("prop-obj", on ? "none" : "");
+    show("ptabs", on ? "none" : "");
+    if (on) { show("plist", "none"); show("elist", "none"); }
+    else switchTab(getDesignerState().curTab); // plist/elistの表示をフォーム側の状態へ戻す
+    if (on) rptRender();
+}
+
+// キャンバス・ツール・プロパティを描き直す（帳票モードの時だけ）
+function rptRender() {
+    if (typeof isReportMode !== "function" || !isReportMode()) return;
+    const rep = _rptRep();
+    if (rep && _rptSel >= 0 && !_rptItem(rep)) _rptSel = -1;
+    _rptRenderTools();
+    _rptRenderCanvas(rep);
+    _rptRenderProps(rep);
+}
+
+function _rptRenderTools() {
+    const g = $("rpt-tool-grid");
+    g.innerHTML = "";
+    [["pointer", "ポインタ", "↖"], ["label", "ラベル", "A"], ["field", "差し込み", "{ }"]].forEach(([id, label, icon]) => {
+        const d = document.createElement("div");
+        d.className = "rpt-tool" + (id === _rptTool ? " active-tool" : "");
+        d.innerHTML = `<span class="ti">${esc(icon)}</span><span>${esc(label)}</span>`;
+        d.addEventListener("click", () => { _rptTool = id; _rptRenderTools(); });
+        g.appendChild(d);
+    });
+}
+
+function _rptEl(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+}
+
+function _rptSelect(options, value, onChange) {
+    const s = document.createElement("select");
+    options.forEach(([v, t]) => {
+        const o = document.createElement("option");
+        o.value = v; o.textContent = t; if (String(v) === String(value)) o.selected = true;
+        s.appendChild(o);
+    });
+    s.addEventListener("change", () => onChange(s.value));
+    return s;
+}
+
+function _rptRenderCanvas(rep) {
+    const wrap = $("rpt-wrap");
+    wrap.innerHTML = "";
+    if (!rep) {
+        wrap.appendChild(_rptEl("div", "rpt-empty", "帳票を追加または選択してください（画面一覧の「帳票」タブの＋）"));
+        return;
+    }
+    // 上の帯: ページ種類のタブ・種類の作成/削除・倍率・スナップ
+    const bar = _rptEl("div", "rpt-bar");
+    _RPT_KINDS.forEach(([k, label]) => {
+        const b = _rptEl("button", "rpt-kind" + (k === _rptKind ? " on" : "") + (rep.layouts && rep.layouts[k] ? "" : " none"), label);
+        b.addEventListener("click", () => { _rptKind = k; _rptSel = -1; rptRender(); });
+        bar.appendChild(b);
+    });
+    const exists = !!(rep.layouts && rep.layouts[_rptKind]);
+    const count = Object.keys(rep.layouts || {}).length;
+    if (!exists) {
+        const b = _rptEl("button", "rpt-act", "この種類を作る");
+        b.addEventListener("click", () => { pushUndo(); (rep.layouts || (rep.layouts = {}))[_rptKind] = { items: [] }; rptRender(); });
+        bar.appendChild(b);
+    } else if (count > 1) {
+        const b = _rptEl("button", "rpt-act", "この種類を削除");
+        b.addEventListener("click", async () => {
+            if (!(await vja.app.showConfirm("このページ種類のレイアウトを削除しますか？"))) return;
+            pushUndo(); delete rep.layouts[_rptKind]; _rptSel = -1; rptRender();
+        });
+        bar.appendChild(b);
+    }
+    bar.appendChild(_rptEl("span", "rpt-sp"));
+    bar.appendChild(_rptEl("span", "rpt-lbl", "倍率"));
+    bar.appendChild(_rptSelect([[0.5, "50%"], [0.75, "75%"], [1, "100%"], [1.5, "150%"], [2, "200%"]], _rptZoom, (v) => { _rptZoom = Number(v); rptRender(); }));
+    bar.appendChild(_rptEl("span", "rpt-lbl", "スナップ"));
+    bar.appendChild(_rptSelect([[1, "1mm"], [0.5, "0.5mm"], [0, "なし"]], _rptSnap, (v) => { _rptSnap = Number(v); }));
+    wrap.appendChild(bar);
+
+    const scroll = _rptEl("div", "rpt-scroll");
+    const pg = _rptPageMm(rep), k = _pxmm();
+    const page = _rptEl("div", "rpt-page" + (exists ? "" : " rpt-page-none"));
+    page.style.width = pg.w * k + "px";
+    page.style.height = pg.h * k + "px";
+    // 余白の点線
+    const m = (rep.page && rep.page.margin) || {};
+    const mg = _rptEl("div", "rpt-margin");
+    mg.style.left = (m.l || 0) * k + "px"; mg.style.top = (m.t || 0) * k + "px";
+    mg.style.right = (m.r || 0) * k + "px"; mg.style.bottom = (m.b || 0) * k + "px";
+    page.appendChild(mg);
+    if (!exists) page.appendChild(_rptEl("div", "rpt-none-msg", "未作成（PDFでは他の種類の定義を代わりに使います）"));
+    const items = exists ? rep.layouts[_rptKind].items || [] : [];
+    items.forEach((it, i) => page.appendChild(_rptItemEl(it, i, k)));
+    page.addEventListener("mousedown", (e) => {
+        if (e.target !== page && e.target !== mg) return;
+        if (!exists || _rptTool === "pointer") { _rptSel = -1; rptRender(); return; }
+        const r = page.getBoundingClientRect();
+        _rptAddItem(rep, _rptTool, _snapv((e.clientX - r.left) / k), _snapv((e.clientY - r.top) / k));
+    });
+    scroll.appendChild(page);
+    wrap.appendChild(scroll);
+}
+
+function _rptItemEl(it, i, k) {
+    const d = _rptEl("div", "rpt-item" + (i === _rptSel ? " rpt-sel" : "") + (it.type === "field" ? " rpt-field" : ""));
+    d.style.left = (it.x || 0) * k + "px";
+    d.style.top = (it.y || 0) * k + "px";
+    d.style.width = (it.w || 40) * k + "px";
+    d.style.height = (it.h || 6) * k + "px";
+    d.style.fontSize = (it.size || 10) * (25.4 / 72) * k + "px";
+    d.style.fontFamily = _RPT_CSS_FONTS[it.font] || "sans-serif";
+    d.style.fontWeight = it.bold ? "bold" : "normal";
+    d.style.textAlign = it.align || "left";
+    d.style.whiteSpace = (it.lines || 1) > 1 ? "normal" : "nowrap";
+    d.textContent = it.type === "field" ? "{{" + (it.key || "") + "}}" : it.text || "";
+    d.addEventListener("mousedown", (e) => {
+        e.stopPropagation();
+        if (_rptSel !== i) { _rptSel = i; rptRender(); _rptStartDrag(e, i, "move"); } else _rptStartDrag(e, i, "move");
+    });
+    if (i === _rptSel) {
+        const h = _rptEl("div", "rpt-handle");
+        h.addEventListener("mousedown", (e) => { e.stopPropagation(); _rptStartDrag(e, i, "resize"); });
+        d.appendChild(h);
+    }
+    return d;
+}
+
+function _rptAddItem(rep, type, x, y) {
+    const l = _rptLayout(rep);
+    if (!l) return;
+    pushUndo();
+    const it = { type, x, y, w: 40, h: 6, font: "gothic", size: 10, bold: false, align: "left" };
+    if (type === "label") it.text = "ラベル";
+    else {
+        const used = new Set((l.items || []).filter((a) => a.type === "field").map((a) => a.key));
+        let n = 1;
+        while (used.has("item" + n)) n++;
+        it.key = "item" + n;
+    }
+    (l.items || (l.items = [])).push(it);
+    _rptSel = l.items.length - 1;
+    _rptTool = "pointer";
+    rptRender();
+}
+
+// ドラッグでの移動・リサイズ。最初に動いた時に1回だけ pushUndo する
+function _rptStartDrag(e, i, mode) {
+    e.preventDefault();
+    const rep = _rptRep(), it0 = _rptItem(rep);
+    if (!it0) return;
+    const k = _pxmm(), sx = e.clientX, sy = e.clientY;
+    const ox = it0.x || 0, oy = it0.y || 0, ow = it0.w || 40, oh = it0.h || 6;
+    const pg = _rptPageMm(rep);
+    // ドラッグ中は動かしている部品の要素の位置・大きさだけを書き換える（全体を作り直すと用紙が点滅する）。
+    // 離した時（onUp）に1回だけ全体を描き直す
+    const itemEl = document.querySelector(".rpt-item.rpt-sel");
+    let pushed = false;
+    const onMove = (me) => {
+        const dx = (me.clientX - sx) / k, dy = (me.clientY - sy) / k;
+        if (!pushed) {
+            if (Math.abs(me.clientX - sx) < 2 && Math.abs(me.clientY - sy) < 2) return;
+            pushUndo(); pushed = true;
+        }
+        const it = _rptItem(_rptRep());
+        if (!it) return;
+        if (mode === "move") {
+            it.x = Math.max(0, Math.min(pg.w - ow, _snapv(ox + dx)));
+            it.y = Math.max(0, Math.min(pg.h - oh, _snapv(oy + dy)));
+        } else {
+            it.w = Math.max(1, Math.min(pg.w - ox, _snapv(ow + dx)));
+            it.h = Math.max(1, Math.min(pg.h - oy, _snapv(oh + dy)));
+        }
+        if (itemEl) {
+            itemEl.style.left = it.x * k + "px";
+            itemEl.style.top = it.y * k + "px";
+            itemEl.style.width = it.w * k + "px";
+            itemEl.style.height = it.h * k + "px";
+        }
+    };
+    const onUp = () => {
+        document.removeEventListener("mousemove", onMove);
+        document.removeEventListener("mouseup", onUp);
+        rptRender();
+    };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+}
+
+// 変更を1つ行う（Undoを積んでから反映し、描き直す）
+function _rptChange(fn) {
+    pushUndo();
+    fn();
+    rptRender();
+}
+
+function _rptRow(name, input) {
+    const r = _rptEl("div", "prow");
+    r.appendChild(_rptEl("div", "pk", name));
+    const v = _rptEl("div", "pv");
+    v.appendChild(input);
+    r.appendChild(v);
+    return r;
+}
+
+function _numInput(value, onSet, min) {
+    const i = document.createElement("input");
+    i.type = "number"; i.step = "0.5"; i.value = value ?? "";
+    if (min !== undefined) i.min = min;
+    i.addEventListener("change", () => {
+        const n = Number(i.value);
+        if (!Number.isFinite(n) || i.value === "") { rptRender(); return; }
+        onSet(n);
+    });
+    return i;
+}
+
+function _txtInput(value, onSet) {
+    const i = document.createElement("input");
+    i.type = "text"; i.value = value ?? "";
+    i.addEventListener("change", () => onSet(i.value));
+    return i;
+}
+
+function _rptRenderProps(rep) {
+    const box = $("rpt-props");
+    box.innerHTML = "";
+    if (!rep) return;
+    const it = _rptItem(rep);
+    const title = _rptEl("div", "psec", it ? (it.type === "field" ? "差し込み項目" : "ラベル") : "用紙 — " + rep.name);
+    box.appendChild(title);
+    if (!it) {
+        const p = rep.page || (rep.page = {});
+        const sizeIsObj = p.size && typeof p.size === "object";
+        const opts = Object.keys(_RPT_SIZES).map((s) => [s, s]);
+        if (sizeIsObj) opts.push(["__custom", `カスタム(${p.size.w}×${p.size.h}mm)`]);
+        box.appendChild(_rptRow("用紙サイズ", _rptSelect(opts, sizeIsObj ? "__custom" : String(p.size || "A4").toUpperCase(), (v) => {
+            if (v === "__custom") return;
+            _rptChange(() => { rep.page.size = v; });
+        })));
+        box.appendChild(_rptRow("向き", _rptSelect([["portrait", "縦"], ["landscape", "横"]], p.orient || "portrait", (v) => _rptChange(() => { rep.page.orient = v; }))));
+        const mg = p.margin || {};
+        [["t", "余白 上(mm)"], ["r", "余白 右(mm)"], ["b", "余白 下(mm)"], ["l", "余白 左(mm)"]].forEach(([key, label]) => {
+            box.appendChild(_rptRow(label, _numInput(mg[key] ?? 0, (n) => _rptChange(() => { (rep.page.margin || (rep.page.margin = {}))[key] = Math.max(0, n); }), 0)));
+        });
+        return;
+    }
+    const set = (prop, val) => _rptChange(() => { const t = _rptItem(rep); if (t) { if (val === "" || val === undefined) delete t[prop]; else t[prop] = val; } });
+    if (it.type === "label") box.appendChild(_rptRow("文字", _txtInput(it.text, (v) => set("text", v))));
+    else box.appendChild(_rptRow("項目名(key)", _txtInput(it.key, (v) => set("key", v.trim()))));
+    box.appendChild(_rptRow("X(mm)", _numInput(it.x, (n) => set("x", Math.max(0, n)), 0)));
+    box.appendChild(_rptRow("Y(mm)", _numInput(it.y, (n) => set("y", Math.max(0, n)), 0)));
+    box.appendChild(_rptRow("幅(mm)", _numInput(it.w, (n) => set("w", Math.max(1, n)), 1)));
+    box.appendChild(_rptRow("高さ(mm)", _numInput(it.h, (n) => set("h", Math.max(1, n)), 1)));
+    box.appendChild(_rptRow("フォント", _rptSelect(_RPT_FONTS, it.font || "gothic", (v) => set("font", v))));
+    box.appendChild(_rptRow("サイズ(pt)", _numInput(it.size || 10, (n) => set("size", Math.max(1, n)), 1)));
+    box.appendChild(_rptRow("太字", _rptSelect([["0", "なし"], ["1", "あり"]], it.bold ? "1" : "0", (v) => set("bold", v === "1"))));
+    box.appendChild(_rptRow("揃え", _rptSelect([["left", "左"], ["center", "中央"], ["right", "右"]], it.align || "left", (v) => set("align", v))));
+    box.appendChild(_rptRow("はみ出し", _rptSelect([["", "指定なし"], ["clip", "切り詰め"], ["shrink", "縮小"]], it.overflow || "", (v) => set("overflow", v))));
+    box.appendChild(_rptRow("行数", _numInput(it.lines || 1, (n) => set("lines", Math.max(1, Math.floor(n))), 1)));
+    if (it.type === "field") box.appendChild(_rptRow("書式", _rptSelect([["", "なし"], ["comma", "桁区切り"]], it.format || "", (v) => set("format", v))));
+    const del = _rptEl("button", "rpt-act", "この部品を削除");
+    del.style.margin = "8px";
+    del.addEventListener("click", () => _rptDeleteSel());
+    box.appendChild(del);
+}
+
+function _rptDeleteSel() {
+    const rep = _rptRep(), l = _rptLayout(rep);
+    if (!l || !_rptItem(rep)) return;
+    pushUndo();
+    l.items.splice(_rptSel, 1);
+    _rptSel = -1;
+    rptRender();
+}
+
+// 帳票モード中のキー操作: Delete=削除、矢印=微調整（Shiftで5倍）、Esc=選択解除
+document.addEventListener("keydown", (e) => {
+    if (typeof isReportMode !== "function" || !isReportMode()) return;
+    const tag = e.target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    const rep = _rptRep(), it = _rptItem(rep);
+    if (e.key === "Escape") { _rptSel = -1; _rptTool = "pointer"; rptRender(); return; }
+    if (!it) return;
+    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); _rptDeleteSel(); return; }
+    const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (arrows[e.key]) {
+        e.preventDefault();
+        const d = (_rptSnap > 0 ? _rptSnap : 1) * (e.shiftKey ? 5 : 1);
+        const pg = _rptPageMm(rep);
+        pushUndo();
+        it.x = Math.max(0, Math.min(pg.w - (it.w || 40), (it.x || 0) + arrows[e.key][0] * d));
+        it.y = Math.max(0, Math.min(pg.h - (it.h || 6), (it.y || 0) + arrows[e.key][1] * d));
+        rptRender();
+    }
+});
+
+Object.assign(window, { rptApplyMode, rptRender });

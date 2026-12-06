@@ -4,7 +4,7 @@
    設計は .claude/notes/report.md を参照。フォームデザイナーとは別物として新規に作る
    （フォーム側のコードには触らない）。
    【依存】vja-defs.js（getProjectData）, vja-modal.js（pushUndo）, vja-save.js
-   【提供するもの】setListTab / buildReportList / reportNew / reportRename / reportDelete / reportSelect
+   【提供するもの】isReportMode / curReport / setListTab / buildReportList / reportNew / reportRename / reportDelete / reportSelect
 
    【AIメモ】
    - 帳票は getProjectData().reports（配列）に入る。Undo/開く(applyProjectData)で配列ごと
@@ -48,6 +48,7 @@ function setListTab(tab) {
     $("fp-tab-form")?.classList.toggle("fp-tab-active", !isReport);
     $("fp-tab-report")?.classList.toggle("fp-tab-active", isReport);
     buildReportList();
+    rptApplyMode(isReport); // キャンバス・ツール・プロパティを帳票用/フォーム用に切り替える（vja-report-canvas.js）
 }
 
 // 帳票一覧を再構築する（追加・削除・名前変更・Undo・開くのたびに呼ばれる）
@@ -66,7 +67,18 @@ function buildReportList() {
             + evtAttr("ondblclick", "reportSelect(" + JSON.stringify(r.id) + "); reportRename()"),
     })).join("");
     list.innerHTML = (html || render("fl-tpl-empty", { msg: "帳票がありません（＋で追加）" }))
-        + render("fl-tpl-note", { msg: "帳票の編集画面は次の段階で作ります" });
+        + render("fl-tpl-note", { msg: "表・線・枠・ページ番号は次の段階で作ります" });
+    rptRender(); // 帳票モード中なら、キャンバスとプロパティも描き直す（Undo・開くでも呼ばれる）
+}
+
+// 帳票モードか（vja-report-canvas.jsが使う）
+function isReportMode() {
+    return _listTab === "report";
+}
+
+// 選択中の帳票の定義（無ければnull）
+function curReport() {
+    return _reports().find((r) => r.id === _curReportId) || null;
 }
 
 function reportSelect(id) {
@@ -126,4 +138,4 @@ async function reportDelete() {
     buildReportList();
 }
 
-Object.assign(window, { setListTab, buildReportList, reportSelect, reportNew, reportRename, reportDelete });
+Object.assign(window, { isReportMode, curReport, setListTab, buildReportList, reportSelect, reportNew, reportRename, reportDelete });

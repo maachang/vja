@@ -231,6 +231,7 @@
         <div id="toolbox">
             <h3>ツールボックス</h3>
             <div class="tool-grid" id="tool-grid"></div>
+            <div class="tool-grid" id="rpt-tool-grid" style="display:none"></div>
             <div id="resize-form-panel" onmousedown="startFormPanelResize(event)" title="ドラッグで画面一覧の高さを変更"></div>
             <div id="form-panel">
                 <div class="fp-head">
@@ -296,6 +297,9 @@
             </div>
         </div>
 
+        <!-- 帳票キャンバス（帳票モード時だけ表示。vja-report-canvas.js） -->
+        <div id="rpt-wrap" style="display:none"></div>
+
         <!-- 右パネルリサイズハンドル -->
         <div id="resize-right" onmousedown="startPanelResize(event,'right')"></div>
 
@@ -311,6 +315,7 @@
             </div>
             <div id="plist"></div>
             <div id="elist"></div>
+            <div id="rpt-props" style="display:none"></div>
         </div>
     </div>
 
@@ -483,6 +488,7 @@
     <script src="./vja-editor-utils.js"></script>
     <script src="./vja-save.js"></script>
     <script src="./vja-report-designer.js"></script>
+    <script src="./vja-report-canvas.js"></script>
     <script src="./vja-table-validation.js"></script>
     <script src="./vja-image-manager.js"></script>
     <script src="./vja-app-config.js"></script>
