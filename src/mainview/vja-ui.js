@@ -51,6 +51,11 @@ document.addEventListener("keydown", (e) => {
     if (navigator.platform.startsWith("Mac") && e.metaKey && e.key === "s") { e.preventDefault(); actSave(); } // Mac: Cmd+S
     if (e.ctrlKey && e.key === "w") { e.preventDefault(); showCloseConfirm(); }
     if (e.ctrlKey && e.key === "d") { e.preventDefault(); actDuplicate(); }
+    // Ctrl+C / Ctrl+V: ウィジェットのコピー・貼り付け（帳票モードは帳票側のキー処理が使うので、ここでは何もしない）
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "c" || e.key === "v") && !(typeof isReportMode === "function" && isReportMode())) {
+        if (e.key === "c") { if (actCopy()) e.preventDefault(); }
+        else { e.preventDefault(); actPaste(); }
+    }
     if (e.key === "F4" && e.altKey) { e.preventDefault(); showCloseConfirm(); }
     if ((e.key === "Delete" || e.key === "Backspace") && getDesignerState().selIds.length) { e.preventDefault(); actDelete(); }
     if (e.key === "Escape") {

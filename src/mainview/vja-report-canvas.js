@@ -676,6 +676,38 @@ function _rptStartBand(e, page, k) {
     document.addEventListener("mouseup", onUp);
 }
 
+// コピー貼り付け・複製（部品だけ。表は名前が帳票全体でユニークなので対象外）。
+// クリップボードは、この画面の中だけの変数（OSのクリップボードは使わない）。差し込み名は同じ名前のままコピーする
+// （差し込みの名称は帳票全体で1つのデータなので、同じ名前でも矛盾しない）
+let _rptClip = [];     // コピーした部品（深いコピー）
+let _rptPasteN = 0;    // 同じコピーを何回貼ったか（続けて貼るたびに5mmずつずらす）
+const _RPT_PASTE_OFFSET = 5; // 貼り付け・複製のずらし幅(mm)
+
+// 選択中の部品をクリップボードへ。部品が選ばれていなければfalse
+function _rptCopySel() {
+    const l = _rptLayout(_rptRep());
+    const idx = _rptSelList();
+    if (!l || !idx.length) return false;
+    _rptClip = idx.map((i) => JSON.parse(JSON.stringify(l.items[i])));
+    _rptPasteN = 0;
+    return true;
+}
+
+// 渡した部品を、右下へ n×5mm ずらして、いま編集中のページへ足す（外接枠が用紙内に収まる範囲）。足した部品を選択状態にする。Undoは1回
+function _rptPasteItems(src, n) {
+    const rep = _rptRep(), l = _rptLayout(rep);
+    if (!l || !src.length) return;
+    const pg = _rptPageMm(rep);
+    const orig = src.map((it) => { const sz = _rptSizeOf(it); return { x: it.x || 0, y: it.y || 0, w: sz.w, h: sz.h }; });
+    const [dx, dy] = _rptClampGroup(orig, _RPT_PASTE_OFFSET * n, _RPT_PASTE_OFFSET * n, pg);
+    pushUndo();
+    if (!l.items) l.items = [];
+    const first = l.items.length;
+    src.forEach((it) => { const c = JSON.parse(JSON.stringify(it)); c.x = (it.x || 0) + dx; c.y = (it.y || 0) + dy; l.items.push(c); });
+    _rptSetSel(src.map((_, i) => first + i));
+    rptRender();
+}
+
 // 変更を1つ行う（Undoを積んでから反映し、描き直す）
 function _rptChange(fn) {
     pushUndo();
@@ -1060,7 +1092,8 @@ function rptEditText() {
     });
 }
 
-// 帳票モード中のキー操作: Delete=削除、矢印=グリッドの刻みで移動（Altで1mm刻み、Shiftで5倍）、Esc=選択解除
+// 帳票モード中のキー操作: Delete=削除、矢印=グリッドの刻みで移動（Altで1mm刻み、Shiftで5倍）、Esc=選択解除、
+// Ctrl+A=全部選択、Ctrl+C/V/D=コピー・貼り付け・複製
 document.addEventListener("keydown", (e) => {
     if (typeof isReportMode !== "function" || !isReportMode()) return;
     const tag = e.target.tagName;
@@ -1072,6 +1105,18 @@ document.addEventListener("keydown", (e) => {
         const l = _rptLayout(rep);
         if (l && (l.items || []).length) { e.preventDefault(); _rptSetSel(l.items.map((_, i) => i)); rptRender(); }
         return;
+    }
+    // Ctrl+C=コピー、Ctrl+V=貼り付け（続けて貼るたびに5mmずつずらす）、Ctrl+D=複製（クリップボードは変えない）
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        const ck = e.key.toLowerCase();
+        if (ck === "c") { if (_rptCopySel()) e.preventDefault(); return; }
+        if (ck === "v") { e.preventDefault(); _rptPasteN++; _rptPasteItems(_rptClip, _rptPasteN); return; }
+        if (ck === "d") {
+            e.preventDefault();
+            const l = _rptLayout(rep), idx = _rptSelList();
+            if (l && idx.length) _rptPasteItems(idx.map((i) => l.items[i]), 1);
+            return;
+        }
     }
     if (!it && !multi.length) return;
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); _rptDeleteSel(); return; }

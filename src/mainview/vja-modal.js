@@ -11,6 +11,8 @@
      - actDelete() / actDuplicate()（ウィジェット削除・複製。どちらも
        _state.selIds全件を一括処理しUndoは1回にまとめる。複製後は
        新規に複製された側をまとめて選択状態にする）
+     - actCopy() / actPaste()（Ctrl+C/V。複製と同じ pasteWidgets() で貼る。画面を切り替えて貼れる。
+       名前は貼り付け先で未使用の「元の名前_2」「_3」…）
    このファイルは vja-defs.js / vja-designer.js に依存する。
    vja-yaml-editor.js 以降の「モーダルを開く」全ての機能が、
    このファイルの showModal/closeModal に依存するため、
@@ -457,33 +459,60 @@ function actDelete() {
     renderProps();
     updateCount();
 }
-function actDuplicate() {
-    hideCtx();
-    const cid = getDesignerState().ctxId;
-    getDesignerState().ctxId = null;
-    const srcIds = cid != null ? [cid] : getDesignerState().selIds;
-    const srcs = srcIds.map((id) => getWidget(id)).filter(Boolean);
-    if (srcs.length === 0) return;
+// コピー貼り付け・複製の共通処理。srcs=元のウィジェット、n=ずらし幅の倍数（SNAP*2 ずつ右下へ）。
+// ウィジェットのフィールド（props/events/jsCode/docCode等）を個別に手動列挙してコピーすると、新しいフィールドが追加された際に
+// この処理の更新が漏れて「元と参照を共有してしまう」不具合が繰り返し発生していた。structuredCloneでオブジェクト全体を
+// ディープコピーし、新しく付ける値（id・位置・名前）だけ上書きすることで、今後のフィールド追加にも自動的に追従できる。
+// 名前は、貼り付け先のフォームで使われていない「元の名前_2」「_3」…（2026-12-06。以前は常に_2で、既にあると重なった）。
+// 外接枠がフォームからはみ出さない範囲でずらす。pushUndoは、フォームの他の追加処理（addWidget）と同じく変更の後に呼ぶ
+function pasteWidgets(srcs, n) {
+    if (!srcs.length) return;
+    const pd = getProjectData();
+    const minX = Math.min(...srcs.map((w) => w.x)), minY = Math.min(...srcs.map((w) => w.y));
+    const maxR = Math.max(...srcs.map((w) => w.x + w.w)), maxB = Math.max(...srcs.map((w) => w.y + w.h));
+    const dx = Math.max(-minX, Math.min(pd.formCfg.w - maxR, SNAP * 2 * n));
+    const dy = Math.max(-minY, Math.min(pd.formCfg.h - maxB, SNAP * 2 * n));
+    const names = new Set(pd.widgets.map((w) => w.name));
     const newIds = [];
     srcs.forEach((src) => {
-        // ウィジェットのフィールド（props/events/jsCode/docCode等）を個別に
-        // 手動列挙してコピーすると、新しいフィールドが追加された際に
-        // この複製処理の更新が漏れて「元と参照を共有してしまう」不具合が
-        // 繰り返し発生していた。structuredCloneでオブジェクト全体を
-        // ディープコピーし、複製時に変更すべき値だけ上書きすることで
-        // 今後のフィールド追加にも自動的に追従できるようにする。
         const nw = structuredClone(src);
-        nw.id = getProjectData().idCnt++;
-        nw.x = src.x + SNAP * 2;
-        nw.y = src.y + SNAP * 2;
-        nw.name = src.name + "_2";
-        getProjectData().widgets.push(nw);
+        nw.id = pd.idCnt++;
+        nw.x = src.x + dx;
+        nw.y = src.y + dy;
+        let k = 2;
+        while (names.has(src.name + "_" + k)) k++;
+        nw.name = src.name + "_" + k;
+        names.add(nw.name);
+        pd.widgets.push(nw);
         renderWidget(nw, true);
         newIds.push(nw.id);
     });
     pushUndo();
     selectMultiple(newIds);
     updateCount();
+}
+function actDuplicate() {
+    hideCtx();
+    const cid = getDesignerState().ctxId;
+    getDesignerState().ctxId = null;
+    const srcIds = cid != null ? [cid] : getDesignerState().selIds;
+    pasteWidgets(srcIds.map((id) => getWidget(id)).filter(Boolean), 1);
+}
+// コピー: 選択中のウィジェットを、この画面の中のクリップボード（変数）へ。OSのクリップボードは使わない。
+// 貼り付け: 続けて貼るたびにさらに右下へずらす（コピーし直すと数え直す）。画面（フォーム）を切り替えて貼れる
+let _widgetClip = [];
+let _widgetPasteN = 0;
+function actCopy() {
+    const srcs = getDesignerState().selIds.map((id) => getWidget(id)).filter(Boolean);
+    if (!srcs.length) return false;
+    _widgetClip = srcs.map((w) => structuredClone(w));
+    _widgetPasteN = 0;
+    return true;
+}
+function actPaste() {
+    if (!_widgetClip.length) return;
+    _widgetPasteN++;
+    pasteWidgets(_widgetClip, _widgetPasteN);
 }
 
 /* ═══════════════════════════════════════════
@@ -493,5 +522,5 @@ Object.assign(window, {
     showModal, closeModal, mhdrHTML, mfootHTML, showLoadingModal, cancelAiGenerate, runAiGenerate, aiChatOnce,
     showCtx, hideCtx, ctxYaml, ctxFront, ctxBack,
     deepEqual, snapshot, pushUndo, commitAndPush, renderEventsAndPush,
-    applyProjectData, restoreSnap, actUndo, actRedo, actDelete, actDuplicate,
+    applyProjectData, restoreSnap, actUndo, actRedo, actDelete, actDuplicate, actCopy, actPaste,
 });
