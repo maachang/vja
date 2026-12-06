@@ -60,13 +60,15 @@ export interface ReportTable {
 }
 
 export interface ReportItem {
-    type: "label" | "textarea" | "field" | "line" | "rect" | "pageno"; // textarea=複数行の文章ブロック（固定の文章。折り返し・上詰め）。label=1行用
+    type: "label" | "textarea" | "field" | "line" | "rect" | "pageno" | "image" | "qrcode"; // textarea=複数行の文章ブロック（固定の文章。折り返し・上詰め）。label=1行用。image=画像（srcの固定画像かkeyの差し込み）。qrcode=QRコード（textの{{差し込み名}}を置き換えて作る）
     x: number;
     y: number;
     w?: number;
     h?: number;
     text?: string;
-    key?: string;
+    key?: string;   // field=差し込み名。image=画像の差し込み名（値は画像管理の名前かdata URL。srcより優先）
+    src?: string;   // image: 固定の画像（画像管理に登録した名前）
+    fit?: "contain" | "cover" | "fill"; // image: 枠への収め方（未指定=contain。cover=枠いっぱいに拡大して余りを切る、fill=縦横を枠に合わせて引き伸ばす）
     font?: ReportFontKind;
     size?: number;
     bold?: boolean;
@@ -74,7 +76,7 @@ export interface ReportItem {
     underline?: boolean;
     strike?: boolean;
     color?: string; // 文字の色。line/rectでは線の色
-    fill?: string;  // rectの塗りつぶし色（未指定=塗らない）
+    fill?: string;  // rectの塗りつぶし色（未指定=塗らない）。qrcodeでは背景色（未指定=塗らない）
     align?: "left" | "center" | "right";
     overflow?: "clip" | "shrink";
     lines?: number;
@@ -187,6 +189,12 @@ export const checkReportDef = (def: ReportDef): string[] => {
         (p.items || []).forEach((it, ii) => {
             // テキスト部品の本文の記法（不正な色・フォント・サイズのタグ）
             if (it.type === "textarea") parseMarkup(it.text ?? "").errors.forEach((e) => errs.push(`ページ${pi + 1}の部品${ii + 1}（テキスト）: ${e}`));
+            // 画像・QRコード（画像は固定か差し込みのどちらかが必須。QRは本文が必須で、入りきる長さ）
+            if (it.type === "image") {
+                if (!it.src && !it.key) errs.push(`ページ${pi + 1}の部品${ii + 1}（画像）: 画像（src）か差し込み名（key）の指定が要ります`);
+                if (it.fit !== undefined && !["contain", "cover", "fill"].includes(it.fit)) errs.push(`ページ${pi + 1}の部品${ii + 1}（画像）: 収め方(fit)が不正です（contain/cover/fill）`);
+            }
+            if (it.type === "qrcode" && !(it.text ?? "").trim()) errs.push(`ページ${pi + 1}の部品${ii + 1}（QRコード）: 内容(text)が空です`);
             chkColor(`ページ${pi + 1}の部品${ii + 1}`, it.color); chkColor(`ページ${pi + 1}の部品${ii + 1}の塗りつぶし`, it.fill); });
         if (p.kind !== "doc" && p.kind !== "list") errs.push(`ページ${pi + 1}の種類(kind)が不正です（doc/list）`);
         if (p.kind === "list" && ts.length !== 1) errs.push(`ページ${pi + 1}は一覧ページなので、表は1つだけ置けます（いまは${ts.length}個）`);
@@ -221,6 +229,9 @@ export const buildReportSchema = (def: ReportDef): ReportSchema => {
             if (it.type === "field" && it.key && !fields.includes(it.key)) fields.push(it.key);
             // テキスト部品の本文の {{差し込み名}} も、差し込みの名称として数える（同じ名前は1つのデータ）
             if (it.type === "textarea") for (const f of markupFields(it.text ?? "")) if (!fields.includes(f)) fields.push(f);
+            // 画像の差し込み名、QRコードの本文の {{差し込み名}} も差し込みの名称に数える
+            if (it.type === "image" && it.key && !fields.includes(it.key)) fields.push(it.key);
+            if (it.type === "qrcode") for (const f of plainFields(it.text ?? "")) if (!fields.includes(f)) fields.push(f);
         }
         for (const t of tablesOf(p)) {
             if (!t.name) continue;
@@ -268,6 +279,16 @@ export const planPages = (pages: ReportPage[], rowCountOf: (t: ReportTable) => n
     });
     return out;
 };
+
+// 書式なしの文字列の中の {{差し込み名}}（QRコードの内容用。記法は解析しない。重複なし、出てくる順）
+export const plainFields = (text: string): string[] => {
+    const out: string[] = [];
+    for (const m of text.matchAll(/\{\{([^{}]*?)\}\}/g)) { const n = m[1].trim(); if (n && !out.includes(n)) out.push(n); }
+    return out;
+};
+// {{差し込み名}}をデータの値に置き換える（無い名前は空）
+export const fillPlain = (text: string, head: Record<string, any>): string =>
+    text.replace(/\{\{([^{}]*?)\}\}/g, (all, n) => (n.trim() ? formatValue(head?.[n.trim()]) : all));
 
 // 桁区切り("comma")等の書式を適用する。書式が無い・数値でない値はそのまま文字列にする
 export const formatValue = (v: any, format?: string): string => {

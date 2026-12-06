@@ -225,8 +225,9 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`  window._vjaRenderQr = function(el) {`);
         lines.push(`    el.innerHTML = "";`);
         lines.push(`    const text = el.dataset.qrText || "";`);
-        lines.push(`    if (text && window.QRCode) {`);
-        lines.push(`      new QRCode(el, { text: text, width: Math.max(1, el.clientWidth || 120), height: Math.max(1, el.clientHeight || 120), colorDark: "#000000", colorLight: el.style.background || "#ffffff", correctLevel: QRCode.CorrectLevel.L });`);
+        // SVGで描く（背景はウィジェットのBackColor）。入りきらない長さは文字で知らせる
+        lines.push(`    if (text && window.VJA_QR_SVG) {`);
+        lines.push(`      try { el.innerHTML = window.VJA_QR_SVG(text); } catch (e) { el.textContent = "QR: " + e.message; }`);
         lines.push(`    }`);
         lines.push(`  };`);
         for (const w of (form.widgets || [])) {

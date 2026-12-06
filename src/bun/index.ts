@@ -36,7 +36,7 @@ import {
     _VJA_PASSPHRASE, _decrypt, _deriveKey, decryptCredential,
     setProjectData, setFormHtmlPathResolver, setCloudInfras, setVjaPass,
     openProjectWindow, closeProjectWindow, navigateProjectWindow, getProjectFormPath,
-    _currentProjectForms, _currentProjectName, _currentProjectReports,
+    _currentProjectForms, _currentProjectName, _currentProjectReports, _currentProjectImageList,
     _cloudInfras, _session, _projectWindow,
 } from "./project-runner";
 
@@ -471,7 +471,7 @@ const vjaRPC = BrowserView.defineRPC<VjaRPCType>({
 
             // ══ 帳票（PDF生成） ═══════════════
             // _currentProjectReportsはESMのライブバインディング。実行・読み込みで更新された値を、呼び出し時に読む
-            reportPdfRequest: makeReportPdfHandler(() => _currentProjectReports),
+            reportPdfRequest: makeReportPdfHandler(() => _currentProjectReports, {}, () => _currentProjectImageList),
             reportSchemaRequest: makeReportSchemaHandler(() => _currentProjectReports),
 
             // ══ アプリ情報 ════════════════════════════
@@ -817,6 +817,7 @@ const _updateProjectData = async (jsonStr: string, filePath?: string, keepPass: 
             forms,
             tables: proj.tables || [],
             reports: Array.isArray(proj.reports) ? proj.reports : [],
+            images: Array.isArray(proj.images) ? proj.images : [],
             name,
             dbDir: _currentProjectDbDir,
             extRuntime: proj.extRuntime?.js || "",
@@ -1206,7 +1207,6 @@ ${widgetsHtml}
 <div id="dialog-root"></div>
 <div id="toast-root"></div>
 <script>window._INIT_PARAMS = window._INIT_PARAMS || {}; window._INIT_PARAMS.PROJECT_NAME = ${JSON.stringify(_currentProjectName || "")};</script>
-<script src="./qrcode.js"></script>
 <script src="./marked.umd.js"></script>
 <script src="./project-bridge.js"></script>
 <script>${buildConstInitScript(globalConsts, form.constants)}</script>

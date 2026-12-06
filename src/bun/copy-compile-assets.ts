@@ -16,7 +16,6 @@ const DEST = join(homedir(), ".vja-apps", "VJAFormDesigner", "compile-assets", "
 // 利用箇所: compileProject()のcopyEntries初期化、buildProjectFiles()のコピー処理（共にindex.ts）。
 export const WEBVIEW_RUNTIME_LIBS: string[] = [
     "vja-runtime.js",
-    "qrcode.js",
     "marked.umd.js",
 ];
 
@@ -54,6 +53,7 @@ export const COPY_BUILD_FILES: [string, string][] = [
     ["bun/report-pdf.ts", "bun/report-pdf.ts"],
     ["shared/report-model.ts", "shared/report-model.ts"],
     ["shared/report-markup.ts", "shared/report-markup.ts"],
+    ["shared/qr-matrix.ts", "shared/qr-matrix.ts"],
     ["shared/types.ts", "shared/types.ts"],
     ["shared/csv-utils.ts", "shared/csv-utils.ts"],
     ["mainview/project-bridge.ts", "mainview/project-bridge.ts"],

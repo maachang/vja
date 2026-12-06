@@ -14,13 +14,14 @@
 // - 色は "#RRGGBB"（shared/report-model.ts の parseHexColor）。検査済みの前提で、不正なら黒にする。
 // - 描く順は 塗りつぶし → 文字 → 罫線（塗りが文字や罫線を隠さないように）。
 // - 描画の時だけpdf-libを使う。レイアウトの計算（ページ割り当て）は shared/report-model.ts の純粋関数。
-import { PDFDocument, rgb, degrees, type PDFFont, type PDFPage } from "pdf-lib";
+import { PDFDocument, rgb, degrees, pushGraphicsState, popGraphicsState, rectangle, clip, endPath, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
+import { makeQrMatrix } from "../shared/qr-matrix";
 import { parseMarkup, HEADING_SCALE, TEXTAREA_LINE_HEIGHT, BULLET_INDENT_MM } from "../shared/report-markup";
 import {
-    planPages, formatValue, normalizeReportDef, checkReportDef, checkReportData, buildReportSchema, parseHexColor, pageDimsMm, pageTextDefault,
+    planPages, formatValue, normalizeReportDef, checkReportDef, checkReportData, buildReportSchema, parseHexColor, pageDimsMm, pageTextDefault, fillPlain,
     type ReportDef, type ReportItem, type ReportTable, type ReportTextStyle,
 } from "../shared/report-model";
 
@@ -82,6 +83,8 @@ export interface RenderOptions {
     exists?: (p: string) => boolean;
     readFile?: (p: string) => Uint8Array;
     env?: Record<string, string | undefined>;
+    // 画像管理の画像（{name, data:"data:image/png;base64,..."}）。画像部品が名前で引く
+    images?: { name: string; data: string }[];
 }
 
 // 幅の判定には、浮動小数点の誤差分の許容(EPS)を持たせる。幅を指定しないラベルは「文字幅ちょうど」の枠になり、
@@ -269,6 +272,58 @@ const fillRect = (page: PDFPage, pageHmm: number, x: number, y: number, w: numbe
     page.drawRectangle({ x: x * MM, y: (pageHmm - y - h) * MM, width: w * MM, height: h * MM, color: colorOf(color) });
 };
 
+// 画像の値（画像管理の名前かdata URL）を、PDFへ埋め込める画像にする。PNG/JPEGのみ（pdf-libの対応形式）
+const embedImage = async (doc: PDFDocument, cache: Map<string, PDFImage>, images: { name: string; data: string }[], value: string, where: string): Promise<PDFImage> => {
+    let data = value;
+    if (!value.startsWith("data:")) {
+        const im = images.find((i) => i.name === value);
+        if (!im) throw new Error(`${where}: 画像「${value}」が見つかりません（登録済み: ${images.map((i) => i.name).join(", ") || "なし"}）`);
+        data = im.data;
+    }
+    const hit = cache.get(data);
+    if (hit) return hit;
+    const m = /^data:image\/(png|jpe?g);base64,(.*)$/is.exec(data);
+    if (!m) throw new Error(`${where}: 画像は PNG か JPEG だけ使えます（${data.slice(0, 30)}…）`);
+    const bytes = Uint8Array.from(Buffer.from(m[2], "base64"));
+    const img = m[1].toLowerCase() === "png" ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+    cache.set(data, img);
+    return img;
+};
+
+// 画像を枠(x,y,w,h mm)へ描く。contain=収めて中央、fill=引き伸ばし、cover=枠いっぱいに拡大して余りを切る
+const drawImage = (page: PDFPage, pageHmm: number, img: PDFImage, x: number, y: number, w: number, h: number, fit: "contain" | "cover" | "fill"): void => {
+    let dw = w, dh = h;
+    if (fit !== "fill") {
+        const sc = fit === "cover" ? Math.max(w / img.width, h / img.height) : Math.min(w / img.width, h / img.height);
+        dw = img.width * sc; dh = img.height * sc;
+    }
+    const dx = x + (w - dw) / 2, dy = y + (h - dh) / 2;
+    const draw = () => page.drawImage(img, { x: dx * MM, y: (pageHmm - dy - dh) * MM, width: dw * MM, height: dh * MM });
+    if (fit === "cover") {
+        page.pushOperators(pushGraphicsState(), rectangle(x * MM, (pageHmm - y - h) * MM, w * MM, h * MM), clip(), endPath());
+        draw();
+        page.pushOperators(popGraphicsState());
+    } else draw();
+};
+
+// QRコードを枠へ描く。枠の中の正方形（短い辺）に、読み取りに要る周囲の余白（4マス）つきで置く。
+// 背景色(fill)は枠全体。暗いマスは、横に続く分を1つの四角にまとめて黒で塗る
+const drawQr = (page: PDFPage, pageHmm: number, text: string, x: number, y: number, w: number, h: number, fill?: string): void => {
+    fillRect(page, pageHmm, x, y, w, h, fill);
+    const m = makeQrMatrix(text), n = m.length;
+    const side = Math.min(w, h), cell = side / (n + 8);
+    const ox = x + (w - side) / 2 + cell * 4, oy = y + (h - side) / 2 + cell * 4;
+    for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n;) {
+            if (!m[r][c]) { c++; continue; }
+            let e = c;
+            while (e < n && m[r][e]) e++;
+            page.drawRectangle({ x: (ox + c * cell) * MM, y: (pageHmm - oy - (r + 1) * cell) * MM, width: (e - c) * cell * MM, height: cell * MM, color: rgb(0, 0, 0) });
+            c = e;
+        }
+    }
+};
+
 // 帳票定義とデータからPDFのバイト列を作る。head=差し込み項目、tables=表名→行の配列。
 // 定義の形（表の名前・列名の重複など）とデータの名前は、描く前に検査し、誤りはまとめてエラーにする
 export const renderReportPdf = async (defIn: ReportDef, head: Record<string, any>, tables: Record<string, Record<string, any>[]>, opt: RenderOptions = {}): Promise<Uint8Array> => {
@@ -282,6 +337,7 @@ export const renderReportPdf = async (defIn: ReportDef, head: Record<string, any
     const readFile = opt.readFile || ((p: string) => new Uint8Array(readFileSync(p)));
     const plan = planPages(def.pages, (t) => (tables?.[t.name || ""] || []).length);
     const doc = await PDFDocument.create();
+    const imageCache = new Map<string, PDFImage>();
     const fonts = new Map<FontKind, PDFFont>();
     const getFont = async (kind: FontKind): Promise<PDFFont> => {
         let f = fonts.get(kind);
@@ -315,6 +371,15 @@ export const renderReportPdf = async (defIn: ReportDef, head: Record<string, any
                 fillRect(page, ph, it.x, it.y, it.w || 0, it.h || 0, it.fill);
                 drawLine(page, ph, it.x, it.y, x2, it.y, wgt, c); drawLine(page, ph, x2, it.y, x2, y2, wgt, c);
                 drawLine(page, ph, x2, y2, it.x, y2, wgt, c); drawLine(page, ph, it.x, y2, it.x, it.y, wgt, c);
+            } else if (it.type === "image") {
+                // 差し込み(key)があればその値、無ければ固定(src)。差し込みの値が空なら描かない
+                const where = `ページ${def.pages.indexOf(layout) + 1}の画像`;
+                const v = it.key ? formatValue(head?.[it.key]) : it.src || "";
+                if (v) drawImage(page, ph, await embedImage(doc, imageCache, opt.images || [], v, where), it.x, it.y, it.w ?? 30, it.h ?? 30, it.fit || "contain");
+            } else if (it.type === "qrcode") {
+                const text = fillPlain(it.text ?? "", head);
+                if (!text) throw new Error(`ページ${def.pages.indexOf(layout) + 1}のQRコード: 内容が空です（差し込みの値が入っていません）`);
+                drawQr(page, ph, text, it.x, it.y, it.w ?? 30, it.h ?? 30, it.fill);
             } else {
                 const font = await getFont(it.font || pdef.font || "gothic");
                 const size = it.size || pdef.size || 10;

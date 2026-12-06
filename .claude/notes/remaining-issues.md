@@ -11,9 +11,7 @@
   - 汎用モーダルダイアログ: **入力付きプロンプトは対応済み（2026-12-01）**（`vja.app.showPrompt`、詳細は`ai-generation.md`の「入力付きダイアログ」節）。未対応: 子ウィンドウ、複数項目の入力フォーム
   - 外部プログラム起動: **対応済み（2026-12-05）**。`vja.os.open(対象)`（ファイル/フォルダ/URLを関連付けのアプリで開く。待たない）と`vja.os.run(コマンド, 引数配列)`（シェルを使わず起動し、終了まで待って`{ok,exitCode,stdout,stderr}`）。任意API（カテゴリ`os`、既定OFF）。制限（許可コマンド一覧等）は設けていない（ローカルアプリで`vja.file`/`vja.dir`も無制限のため、ユーザー承認済み）。実装: `src/bun/os-handlers.ts`（`osOpenRequest`/`osRunRequest`。index.tsとproject-runner.tsで登録）、`bridge-common.ts`の`makeOsWrappers`、プロンプト`vja-front-api-optional.os.eng.md`＋**日本語全量版`vja-front-api-full.ja.md`への追記が必須**（API名のホワイトリスト・await必須の判定はこちらから作られる。ここに無いと生成コードが「未知のAPI」扱いになる）。7B測定（5回ずつ）: 「PDFを開く」5/5、「URLを開く」5/5、「gitを--versionで実行し標準出力を表示」5/5、「notepad.exeを引数memo.txtで**実行する**」8/8、同じ依頼を「**起動する**」と書くと1/5（`vja.os.open("notepad.exe memo.txt")`を書く。説明文に「起動/実行はrun」と足しても0/5→1/5で、依頼文の言い回しに左右される）。実機確認は、デザイナー本体のwebview→Bun（`testVjaCall`）まで。実行ウィンドウ（`project-bridge.ts`）からの呼び出しは未確認
   - バーコード対応（QRはウィジェット`qrcode`で実装済み）、画像サムネイル生成、ドラッグ&ドロップファイル入力
-    （QR生成用に `src/mainview/qrcode.js` を配置済み。実装時はこれを利用する。
-    文字数が多いとQRコードが生成されなくなるため、生成時は
-    `correctLevel: QRCode.CorrectLevel.L` を指定する必要がある）
+    （QRは2026-12-06から `src/shared/qr-matrix.ts` で描く。誤り訂正レベルはL固定。詳細は report.md の「画像・QR」）
 - 【将来対応検討】クラウド・連携サービスの追加の優先度（2026-10-06、検討メモ。vjaの想定利用者は**VB6に近い層**＝社内の業務ツールを自分で作る中小企業の担当者。現時点で実際の利用者は皆無で、利用者層は想定）:
   - 実装済み: AWS（9サービス）、Slack、Chatwork、汎用Webhook（詳細は`cloud-aws.md`）。Teams（Workflowsの設定が必要。旧Office 365コネクタのWebhookは2026/4/30に終了）とLINE（Messaging API。LINE Notifyは2025/3/31終了。公式アカウントと送信先IDが必要）は、必要になってから。
   - 日本のクラウド（企業の支出）のシェアは、2025年第1四半期で AWS 29% / Azure 22% / Google Cloud 12%（ITソリューション塾の調査）。AWSが最大だが、Azureが次点。

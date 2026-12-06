@@ -195,6 +195,7 @@ function _imagePickGridHtml(filter) {
 }
 
 function openImagePicker(wid, key, sp) {
+    IMAGE_PICK.onPick = null;
     IMAGE_PICK.wid = wid; IMAGE_PICK.key = key || "src"; IMAGE_PICK.sp = sp || "";
     IMAGE_PICK.layer = "modal-root"; IMAGE_PICK.insert = false;
     _showImagePicker();
@@ -202,7 +203,15 @@ function openImagePicker(wid, key, sp) {
 
 // YAMLエディタの右パネルから開く。エディタを残すため重ね表示し、選んだ画像名をカーソル位置へ挿入する
 function openImagePickerForInsert() {
+    IMAGE_PICK.onPick = null;
     IMAGE_PICK.layer = "modal-layer-1"; IMAGE_PICK.insert = true;
+    _showImagePicker();
+}
+
+// 選んだ画像名を、渡した関数へ返す（帳票の画像部品など、ウィジェットのプロパティ以外から使う）。空文字は「（なし）」
+function openImagePickerCb(onPick) {
+    IMAGE_PICK.onPick = onPick;
+    IMAGE_PICK.layer = "modal-root"; IMAGE_PICK.insert = false;
     _showImagePicker();
 }
 
@@ -230,12 +239,13 @@ function imagePickChoose(i) {
     const images = getProjectData().images || [];
     const value = i < 0 ? "" : (images[i]?.name ?? "");
     closeModal(IMAGE_PICK.layer);
+    if (IMAGE_PICK.onPick) { const f = IMAGE_PICK.onPick; IMAGE_PICK.onPick = null; f(value); return; }
     if (IMAGE_PICK.insert) { yamlInsert(value); return; }
     setProp(IMAGE_PICK.key, IMAGE_PICK.sp, value, IMAGE_PICK.wid);
 }
 
 Object.assign(window, {
-    openImagePicker, openImagePickerForInsert, imagePickFilter, imagePickChoose,
+    openImagePicker, openImagePickerCb, openImagePickerForInsert, imagePickFilter, imagePickChoose,
     openImageManager, renderImageModal, imageSizeLabel, imageMgrRename, imageMgrDel, imageMgrAdd, imageMgrSave,
     migrateLegacyPictureSrc,
 });

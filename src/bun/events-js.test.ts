@@ -126,3 +126,19 @@ describe("buildEventsJs: アプリ共通ホットキー", () => {
         expect(press(r, { key: "F1", code: "F1" }).runs.length).toBe(1);
     });
 });
+
+// QRコードウィジェットの実行時描画（qrcode.jsを使わず、project-bridgeが公開するVJA_QR_SVGでSVGを入れる）
+import { makeQrSvg } from "../shared/qr-matrix";
+describe("buildEventsJs: qrcodeウィジェットの描画関数", () => {
+    const run = (text: string) => {
+        const js = buildEventsJs({ widgets: [{ tag: "qrcode", name: "Qr1", events: {} }], cfg: {} } as any, []);
+        const i = js.indexOf("window._vjaRenderQr = function");
+        expect(i).toBeGreaterThan(-1);
+        const el: any = { dataset: { qrText: text }, style: {}, innerHTML: "x", textContent: "" };
+        const end = js.indexOf("};", i) + 2;
+        new Function("window", "el", js.slice(i, end).replace("window._vjaRenderQr", "window._r") + "; window._r(el);")({ VJA_QR_SVG: makeQrSvg }, el);
+        return el;
+    };
+    test("SVGが入る", () => { expect(run("hello").innerHTML.startsWith("<svg")).toBe(true); });
+    test("入りきらない長さは文字で知らせる", () => { expect(run("a".repeat(3000)).textContent).toContain("QR:"); });
+});

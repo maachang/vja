@@ -25,8 +25,9 @@ const findDef = (reports: any[], name: string): { def?: any; error?: string } =>
     return { error: `帳票「${name}」が見つかりません（登録済み: ${names.join(", ") || "なし"}）` };
 };
 
-export const makeReportPdfHandler = (getReports: Reports, opt: RenderOptions = {}) =>
-    async ({ name, head, tables, savePath, def: givenDef }: { name: string; head?: Record<string, any>; tables?: Record<string, any[]>; savePath?: string; def?: any }) => {
+// getImages: 画像管理の画像（画像部品が名前で引く）。imagesが渡された時（デザイナーのプレビュー。編集中の画像を使う）はそちらを使う
+export const makeReportPdfHandler = (getReports: Reports, opt: RenderOptions = {}, getImages: () => any[] = () => []) =>
+    async ({ name, head, tables, savePath, def: givenDef, images }: { name: string; head?: Record<string, any>; tables?: Record<string, any[]>; savePath?: string; def?: any; images?: any[] }) => {
         try {
             // defが渡された時は、それを使う（デザイナーの「PDFを作って開く」。編集中の定義はBun側の
             // プロジェクトデータにまだ無いため）。vja.report.pdfの呼び出しはdefを渡さない（名前で引く）
@@ -40,7 +41,7 @@ export const makeReportPdfHandler = (getReports: Reports, opt: RenderOptions = {
                 return { ok: false, error: "tablesは {表名: [行…]} のオブジェクトで指定してください" };
             }
             // 名前・行数の誤りは、renderReportPdfが描く前にまとめて検査してエラーにする
-            const bytes = await renderReportPdf(def, head || {}, tables || {}, opt);
+            const bytes = await renderReportPdf(def, head || {}, tables || {}, { ...opt, images: Array.isArray(images) ? images : getImages() });
             const path = savePath && typeof savePath === "string"
                 ? savePath
                 : join(tmpdir(), `vja-report-${safeName(name)}-${Date.now()}.pdf`);

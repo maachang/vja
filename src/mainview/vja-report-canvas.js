@@ -132,7 +132,7 @@ function rptRender() {
 function _rptRenderTools() {
     const g = $("rpt-tool-grid");
     g.innerHTML = "";
-    [["pointer", "ポインタ", "↖"], ["label", "ラベル", "A"], ["textarea", "テキスト", "¶"], ["field", "差し込み", "{ }"], ["table", "表", "▦"], ["line", "線", "─"], ["rect", "枠", "□"], ["pageno", "ページ番号", "#"]].forEach(([id, label, icon]) => {
+    [["pointer", "ポインタ", "↖"], ["label", "ラベル", "A"], ["textarea", "テキスト", "¶"], ["field", "差し込み", "{ }"], ["image", "画像", "🖼"], ["qrcode", "QRコード", "▣"], ["table", "表", "▦"], ["line", "線", "─"], ["rect", "枠", "□"], ["pageno", "ページ番号", "#"]].forEach(([id, label, icon]) => {
         const d = document.createElement("div");
         d.className = "rpt-tool" + (id === _rptTool ? " active-tool" : "");
         d.innerHTML = `<span class="ti">${esc(icon)}</span><span>${esc(label)}</span>`;
@@ -386,6 +386,27 @@ function _rptFillMarkup(el, text, k, basePt) {
     });
 }
 
+// 画像・QRコード部品の中身。画像=固定の画像を枠に収めて表示（差し込みは目印の文字）、QR=PDFと同じ行列（周囲の余白4マスつき）
+function _rptFillMedia(d, it, k) {
+    d.style.padding = "0";
+    if (it.type === "image") {
+        const data = it.key ? "" : typeof resolveImageSrc === "function" ? resolveImageSrc(it.src) : "";
+        if (data) {
+            const im = document.createElement("img");
+            im.src = data; im.draggable = false;
+            im.style.cssText = "width:100%;height:100%;pointer-events:none;object-fit:" + (it.fit === "fill" ? "fill" : it.fit === "cover" ? "cover" : "contain");
+            d.appendChild(im);
+        } else {
+            d.className += " rpt-media-ph";
+            d.textContent = it.key ? "🖼 {{" + it.key + "}}" : it.src ? "🖼 " + it.src + "（未登録）" : "🖼 画像を選んでください";
+        }
+        return;
+    }
+    // フォームのQRコードウィジェットと共通のSVG（qr-matrix.tsのmakeQrSvg）。背景色は枠に塗る
+    try { d.innerHTML = window.REPORT_QR.makeQrSvg(it.text || ""); } catch (e) { d.className += " rpt-media-ph"; d.textContent = "QR: " + e.message; return; }
+    d.style.background = it.fill || "transparent";
+}
+
 function _rptItemEl(it, i, k) {
     const isVec = it.type === "line" || it.type === "rect";
     const d = _rptEl("div", "rpt-item" + (i === _rptSel ? " rpt-sel" : "") + (it.type === "field" ? " rpt-field" : "") + (isVec ? " rpt-vec" : ""));
@@ -417,7 +438,8 @@ function _rptItemEl(it, i, k) {
     _rptApplyText(d, isVec ? {} : it, { font: "gothic", size: 10 }, k);
     d.style.textAlign = it.align || "left";
     d.style.whiteSpace = it.type === "textarea" ? "normal" : (it.lines || 1) > 1 ? "normal" : "nowrap";
-    if (it.type === "textarea") {
+    if (it.type === "image" || it.type === "qrcode") _rptFillMedia(d, it, k);
+    else if (it.type === "textarea") {
         // 文章ブロック: 記法を解析して、折り返し・上詰め・行間・装飾を表示する（PDFと同じ解析・同じ倍率）
         d.style.wordBreak = "break-all";
         _rptFillMarkup(d, it.text || "", k, it.size || _rptTextDefault(_rptRep()).size || 10);
@@ -438,7 +460,8 @@ function _rptItemEl(it, i, k) {
 // 帳票全体で使われている表の名前・差し込みの名称（新しい名前を、重ならないように付けるため）
 const _rptAllTableNames = (rep) => (rep.pages || []).flatMap((p) => (p.tables || []).map((t) => t.name));
 // テキスト部品の本文の{{差し込み名}}も、差し込みの名称に数える（PDF側 buildReportSchema と同じ）
-const _rptAllFieldNames = (rep) => (rep.pages || []).flatMap((p) => (p.items || []).flatMap((a) => (a.type === "field" ? [a.key] : a.type === "textarea" && window.REPORT_MARKUP ? window.REPORT_MARKUP.markupFields(a.text || "") : [])));
+// 画像の差し込み名、QRコードの本文の{{差し込み名}}も同じく数える
+const _rptAllFieldNames = (rep) => (rep.pages || []).flatMap((p) => (p.items || []).flatMap((a) => (a.type === "field" ? [a.key] : a.type === "image" ? (a.key ? [a.key] : []) : a.type === "qrcode" && window.REPORT_QR ? window.REPORT_QR.plainFields(a.text || "") : a.type === "textarea" && window.REPORT_MARKUP ? window.REPORT_MARKUP.markupFields(a.text || "") : [])));
 
 function _rptAddItem(rep, type, x, y) {
     const l = _rptLayout(rep);
@@ -473,6 +496,8 @@ function _rptAddItem(rep, type, x, y) {
     else if (type === "rect") it = { type, x, y, w: 40, h: 20, weight: 0.2 };
     else if (type === "textarea") it = { type, x, y, w: 80, h: 30, align: "left", text: "テキスト" };
     else if (type === "pageno") it = { type, x, y, w: 30, h: 6, align: "center", format: "{page} / {pages}" };
+    else if (type === "image") it = { type, x, y, w: 30, h: 30, fit: "contain" };
+    else if (type === "qrcode") it = { type, x, y, w: 25, h: 25, text: "https://example.com" };
     else it = { type, x, y, w: 40, h: 6, align: "left" };
     if (type === "label") it.text = "ラベル";
     else if (type === "field") {
@@ -639,7 +664,7 @@ function _rptRenderProps(rep) {
     box.innerHTML = "";
     if (!rep) return;
     const it = _rptItem(rep), tbl = _rptSelT >= 0 ? _rptTable(rep) : null;
-    const TYPE_NAME = { label: "ラベル", textarea: "テキスト", field: "差し込み項目", line: "線", rect: "枠", pageno: "ページ番号" };
+    const TYPE_NAME = { label: "ラベル", textarea: "テキスト", field: "差し込み項目", line: "線", rect: "枠", pageno: "ページ番号", image: "画像", qrcode: "QRコード" };
     box.appendChild(_rptEl("div", "psec", tbl ? "表" : it ? TYPE_NAME[it.type] || it.type : "設定"));
     if (tbl) { _rptRenderTableProps(box, rep); return; }
     if (!it) {
@@ -709,6 +734,19 @@ function _rptRenderProps(rep) {
         set("key", v.trim());
     })));
     else if (it.type === "pageno") box.appendChild(_rptRow("書式", _txtInput(it.format || "{page} / {pages}", (v) => set("format", v))));
+    else if (it.type === "image") {
+        // 固定の画像は、画像管理に登録したものをポップアップ（サムネイル一覧）から選ぶ。差し込み名を入れると、データの値（画像管理の名前）の画像になる
+        const pb = _rptEl("button", "rpt-act", it.src ? "画像: " + it.src : "画像を選ぶ…");
+        pb.addEventListener("click", () => openImagePickerCb((v) => set("src", v)));
+        box.appendChild(_rptRow("画像", pb));
+        box.appendChild(_rptRow("差し込み名", _txtInput(it.key || "", (v) => set("key", v.trim()))));
+        box.appendChild(_rptEl("div", "rpt-note", "差し込み名を入れると、データの値（画像管理の名前）の画像を出します。空欄なら、上の固定の画像です。PNG・JPEGだけ使えます。"));
+        box.appendChild(_rptRow("収め方", _rptSelect([["contain", "枠に収める"], ["cover", "枠いっぱい(はみ出しは切る)"], ["fill", "引き伸ばす"]], it.fit || "contain", (v) => set("fit", v))));
+    } else if (it.type === "qrcode") {
+        box.appendChild(_rptRow("内容", _txtInput(it.text || "", (v) => set("text", v))));
+        box.appendChild(_rptEl("div", "rpt-note", "{{名前}}と書くと、データの値に置き換わります。枠の短い辺に、読み取りに要る周囲の余白(4マス)つきで入ります。"));
+        box.appendChild(_rptRow("背景色", _rptColorInput(it.fill, "#FFFFFF", (v) => set("fill", v))));
+    }
     box.appendChild(_rptRow("X(mm)", _numInput(it.x, (n) => set("x", Math.max(0, n)), 0)));
     box.appendChild(_rptRow("Y(mm)", _numInput(it.y, (n) => set("y", Math.max(0, n)), 0)));
     box.appendChild(_rptRow(it.type === "line" ? "横の長さ(mm)" : "幅(mm)", _numInput(it.w, (n) => set("w", Math.max(minWH, n)), minWH)));
@@ -717,7 +755,7 @@ function _rptRenderProps(rep) {
         box.appendChild(_rptRow("線の太さ(mm)", _numInput(it.weight || 0.2, (n) => set("weight", Math.max(0.05, n)), 0.05, 0.1)));
         box.appendChild(_rptRow("線の色", _rptColorInput(it.color, "#000000", (v) => set("color", v))));
         if (it.type === "rect") box.appendChild(_rptRow("塗りつぶし", _rptColorInput(it.fill, "#EEEEEE", (v) => set("fill", v))));
-    } else {
+    } else if (it.type !== "image" && it.type !== "qrcode") {
         _rptTextStyleRows(box, it, set, { font: "gothic", size: 10 });
         box.appendChild(_rptRow("揃え", _rptSelect([["left", "左"], ["center", "中央"], ["right", "右"]], it.align || "left", (v) => set("align", v))));
         box.appendChild(_rptRow("はみ出し", _rptSelect([["", "指定なし"], ["clip", "切り詰め"], ["shrink", "縮小"]], it.overflow || "", (v) => set("overflow", v))));
@@ -830,6 +868,9 @@ async function rptPreviewPdf() {
         (p.items || []).forEach((it) => {
             if (it.type === "field" && it.key && (!(it.key in head) || it.format === "comma")) head[it.key] = it.format === "comma" ? 1234567 : it.key + "の値";
             if (it.type === "textarea" && window.REPORT_MARKUP) window.REPORT_MARKUP.markupFields(it.text || "").forEach((f) => { if (!(f in head)) head[f] = f + "の値"; });
+            if (it.type === "qrcode" && window.REPORT_QR) window.REPORT_QR.plainFields(it.text || "").forEach((f) => { if (!(f in head)) head[f] = f + "の値"; });
+            // 画像の差し込みは、登録済みの最初の画像を仮の値にする（無ければ描かない）
+            if (it.type === "image" && it.key && !(it.key in head)) { const im = (getProjectData().images || [])[0]; if (im) head[it.key] = im.name; }
         });
         (p.tables || []).forEach((t) => {
             if (!t.name) return;

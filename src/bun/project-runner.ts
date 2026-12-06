@@ -56,6 +56,7 @@ export const decryptCredential = async (b64: string): Promise<string> => {
 export let _currentProjectForms: any[] = [];
 export let _currentProjectTables: TableDef[] = [];
 export let _currentProjectReports: any[] = [];
+export let _currentProjectImageList: any[] = []; // 画像管理の画像。帳票の画像部品がPDF生成で使う
 export let _currentProjectName: string = "";
 export let _currentProjectDbDir: string = "";
 export let _currentProjectExtRuntime: string = "";
@@ -69,6 +70,7 @@ export const setProjectData = (data: {
     forms: any[];
     tables: TableDef[];
     reports?: any[];
+    images?: any[];
     name: string;
     dbDir: string;
     extRuntime: string;
@@ -80,6 +82,7 @@ export const setProjectData = (data: {
     _currentProjectForms = data.forms;
     _currentProjectTables = data.tables;
     _currentProjectReports = Array.isArray(data.reports) ? data.reports : [];
+    _currentProjectImageList = Array.isArray(data.images) ? data.images : [];
     _currentProjectName = data.name;
     _currentProjectDbDir = data.dbDir;
     _currentProjectExtRuntime = data.extRuntime;
@@ -424,7 +427,7 @@ export const openProjectWindow = async (htmlPath: string, w: number, h: number, 
                 dirExistsRequest: dirExistsHandler,
                 osOpenRequest: osOpenHandler,
                 osRunRequest: osRunHandler,
-                reportPdfRequest: makeReportPdfHandler(() => _currentProjectReports),
+                reportPdfRequest: makeReportPdfHandler(() => _currentProjectReports, {}, () => _currentProjectImageList),
                 reportSchemaRequest: makeReportSchemaHandler(() => _currentProjectReports),
 
                 getCloudInfrasRequest: async () => {

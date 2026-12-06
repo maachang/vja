@@ -45,7 +45,7 @@
 - **デザイナーでは`window.marked`/`window.QRCode`が未定義になる（Bunバンドラがライブラリをモジュール化するため）**（2026-10-09）: `index.html`の`<script src="marked.umd.js">`・`qrcode.js`は、Electrobunのビルド/devでBunのバンドラがモジュール化し、グローバルに公開されない。その結果markdownウィジェットは生のmdのまま、QRウィジェットは🔲プレースホルダのままだった。
   - **対策**: `vja-defs.js`の`ensureWebviewLib(src, globalName)`が素の`<script>`を動的に追加して読み込む（失敗しても解決する）。`vja-ui.js`のINIT末尾で`marked`/`qrcode`を読み込み、終わったらmarkdown/QRウィジェットを`renderWidget`で再描画。`vja-help.js`の`openHelp`も同関数を使う。`electrobun.config.ts`の`build.copy`に`marked.umd.js`と`qrcode.js`の両方を登録する。
   - 新しい外部ライブラリをwebviewのグローバルとして使う時も同様に`ensureWebviewLib`経由にすること。`ensureWebviewLib`は`Object.assign(window,{...})`への追加が必要（コメント中の同名文字列を置換して公開漏れを起こした実例あり。`openHelp`が無言でハングした）。
-  - 確認: `testGetWidgetHtml`が`libs:{marked,QRCode}`を返す
+  - 確認: `testGetWidgetHtml`が`libs:{marked,QR}`を返す（QRは2026-12-06から`qrcode.js`ではなく`window.REPORT_QR`の有無。QRコードウィジェットは`qrcode.js`を使わなくなったので、上の説明のうち`qrcode`に関する部分は過去の経緯。`qrcode.js`は配布せず、`qr-matrix.test.ts`の照合用に`src/mainview/`へ残している）
 
 ## electrobun.configのcopyは「コピー元」がキー（同じ元を2回登録すると後が前を上書き）（2026-10-11）
 - `conf.build.copy`は`{コピー元: コピー先}`のマップ。`COPY_BUILD_FILES`（`src/mainview/qrcode.js`→`src/mainview/qrcode.js`）と、後半の`views/mainview/`への登録が同じキーで衝突し、`Resources/app/src/mainview/`へ`qrcode.js`/`marked.umd.js`が置かれなかった（実行時「実行用ライブラリコピー失敗」、ビルド後のコンパイルは`copyFileSync`が例外）。

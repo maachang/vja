@@ -61,6 +61,7 @@ const loadProject = async (): Promise<boolean> => {
             forms,
             tables: proj.tables || [],
             reports: Array.isArray(proj.reports) ? proj.reports : [],
+            images: Array.isArray(proj.images) ? proj.images : [],
             name: proj.projectInfo?.name || "project",
             dbDir: _dbDir,
             extRuntime: proj.extRuntime?.js || "",

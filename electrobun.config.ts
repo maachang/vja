@@ -56,7 +56,7 @@ const conf = {
 } satisfies ElectrobunConfig;
 
 // build時・dev時に実行(実行コマンドに "build" または "dev" が含まれているか判定).
-// dev実行時もWEBVIEW_RUNTIME_LIBS（qrcode.js/marked.umd.js等）がResources/app/src/mainview配下に
+// dev実行時もWEBVIEW_RUNTIME_LIBS（marked.umd.js等）がResources/app/src/mainview配下に
 // 存在しないと、プロジェクト実行時のライブラリコピー（index.tsのbuildProjectFiles）が失敗するため対象に含める。
 // ここでプロジェクトコンパイルで必要なファイルをコピー.
 // COPY_BUILD_FILES=copy-compile-assets
@@ -97,9 +97,9 @@ if (process.argv.includes("build") || process.argv.includes("dev")) {
     target[join("src", "mainview", "help")] = join("views", "mainview", "help");
     // index.htmlの<script src="./marked.umd.js">等はバンドラ(Bun)がCommonJSモジュールとして取り込み、
     // window.markedとして公開されない。そのため、ヘルプ画面（vja-help.js）は素の<script>として
-    // 動的に読み込む（vja-defs.jsのensureWebviewLib）。そのための実体（marked.umd.js/qrcode.js）をviews/mainview/へコピーする。
+    // 動的に読み込む（vja-defs.jsのensureWebviewLib）。そのための実体（marked.umd.js）をviews/mainview/へコピーする。
+    // （QRコードは2026-12-06から src/shared/qr-matrix.ts で描くため、qrcode.jsは配布しない。src/mainview/qrcode.jsは、qr-matrix.test.tsの照合用に残している）
     target[join("src", "mainview", "marked.umd.js")] = join("views", "mainview", "marked.umd.js");
-    target[join("src", "mainview", "qrcode.js")] = join("views", "mainview", "qrcode.js");
 }
 
 // バージョンを取得して差し替える.

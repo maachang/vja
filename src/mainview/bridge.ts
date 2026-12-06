@@ -14,6 +14,8 @@ import { HOTKEY_PREFIX, hotkeyOfEventName, normalizeHotkey, validateHotkey, hotk
 (window as any).vjaHotkey = { HOTKEY_PREFIX, hotkeyOfEventName, normalizeHotkey, validateHotkey, hotkeyFromEvent };
 
 import { parseMarkup, markupFields, HEADING_SCALE, TEXTAREA_LINE_HEIGHT, BULLET_INDENT_MM } from "../shared/report-markup";
+import { makeQrMatrix, makeQrSvg } from "../shared/qr-matrix";
+import { plainFields, fillPlain } from "../shared/report-model";
 import { getEventField, setEventField, deleteEventFields, isFormFieldKey, appEventNames } from "../shared/event-fields";
 // イベントのエディタ・保存処理（素の<script>のvja-editor-utils.js）から使うため、イベントの値の保存キーの共通処理をwindowへ公開する
 (window as any).vjaEventFields = { getEventField, setEventField, deleteEventFields, isFormFieldKey, appEventNames };
@@ -143,7 +145,7 @@ const _testGetWidgetHtml = (p: { id: number }) => {
     try {
         const el = document.getElementById("w" + p.id);
         // libs: markdown/QRコードウィジェットが使うライブラリがwindowに定義されているか（デザイナーのバンドル事情の確認用）
-        return { ok: true, html: el?.innerHTML ?? "", libs: { marked: !!(window as any).marked, QRCode: !!(window as any).QRCode } };
+        return { ok: true, html: el?.innerHTML ?? "", libs: { marked: !!(window as any).marked, QR: !!(window as any).REPORT_QR } };
     } catch (e: any) {
         return { ok: false, error: e.message };
     }
@@ -1017,8 +1019,11 @@ const w = window as any;
 w.bunOpenFile = (a: any) => r.openFileRequest(a);
 // 帳票のテキスト部品の記法の解析（PDF描画と同じ shared/report-markup.ts。デザイナーの表示・プレビュー・差し込み名の収集に使う）
 w.REPORT_MARKUP = { parseMarkup, markupFields, HEADING_SCALE, TEXTAREA_LINE_HEIGHT, BULLET_INDENT_MM };
+// 帳票のQRコード部品（PDFと同じ行列。デザイナーのキャンバス表示と差し込み名の収集に使う）
+w.REPORT_QR = { makeQrMatrix, makeQrSvg, plainFields, fillPlain };
+// フォームのQRコードウィジェットのプレビューも同じ関数で描く（vja-defs.js）。ライブラリ(qrcode.js)の読み込みは要らない
 // 帳票デザイナーの「PDFを作って開く」用: 編集中の定義(def)を渡してPDFを作る（vja.report.pdfは名前で引く）
-w.bunReportPreview = (def: any, head: any, tables: any) => r.reportPdfRequest({ name: def?.name ?? "", def, head, tables });
+w.bunReportPreview = (def: any, head: any, tables: any) => r.reportPdfRequest({ name: def?.name ?? "", def, head, tables, images: w.getProjectData?.()?.images });
 w.bunSaveProject = (a: any) => r.saveFileRequest(a);
 w.bunSaveGenericFile = (a: any) => r.saveGenericFileRequest(a);
 w.bunCloseApp = () => s.closeAppRequest({});

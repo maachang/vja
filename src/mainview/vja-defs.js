@@ -673,24 +673,17 @@ const WIDGET_DEFS = {
             { k: "bg", lb: "BackColor", t: "color" },
             ...PP_TAIL,
         ],
-        // QRCode.js（qrcode.js）はコンテナ要素へ直接DOMを書き込む方式のため、
-        // previewは空のプレースホルダー枠のみを返し、実際の描画はafterRender
-        // （renderWidget()から描画直後に呼ばれる）でQRCodeコンストラクタを使って行う。
-        // 文字数超過でQRコードが生成できなくなる問題を避けるため、
-        // correctLevelは常にL固定とする（.claude/notes/remaining-issues.md記載の既知の制約）。
+        // 2026-12-06: 描画をqrcode.jsから、帳票と共通の src/shared/qr-matrix.ts（makeQrSvg。bridge.tsがwindow.REPORT_QRで公開）に変えた。
+        // previewは空のプレースホルダー枠のみを返し、実際の描画はafterRender（renderWidget()から描画直後に呼ばれる）でSVGを入れる。
+        // 誤り訂正レベルはL固定（入る長さが最大）。qrcode.jsの型番・BOMの癖はこれで無くなった（.claude/notes/report.md）。
         preview: (p, base, vis) => render("wp-tpl-qrcode", { base, vis, bg: p.bg || "#ffffff" }),
         afterRender: (el, p) => {
             const box = el.querySelector(".qr-box");
             if (!box) return;
             box.innerHTML = "";
-            if (p.text && window.QRCode) {
-                new QRCode(box, {
-                    text: p.text,
-                    width: Math.max(1, (parseInt(box.clientWidth, 10) || 120)),
-                    height: Math.max(1, (parseInt(box.clientHeight, 10) || 120)),
-                    colorDark: "#000000", colorLight: p.bg || "#ffffff",
-                    correctLevel: QRCode.CorrectLevel.L,
-                });
+            if (p.text && window.REPORT_QR) {
+                // 帳票と同じ行列(qr-matrix.ts)をSVGで描く。背景はウィジェットのBackColor。長すぎる内容は文字で知らせる
+                try { box.innerHTML = window.REPORT_QR.makeQrSvg(p.text); } catch (e) { box.textContent = "QR: " + e.message; }
             } else {
                 box.textContent = "🔲";
             }

@@ -12,6 +12,7 @@ import {
     makeFetchProxy, AWS_HOST_REGEX,
 } from "./bridge-common";
 import { makeAwsRuntimes } from "./aws-runtime";
+import { makeQrSvg } from "../shared/qr-matrix";
 import { makeSlackRuntime } from "./slack-runtime";
 import { makeChatworkRuntime } from "./chatwork-runtime";
 import { makeWebhookRuntime } from "./webhook-runtime";
@@ -45,6 +46,8 @@ const w = window as any;
 
 // ── vja.* API をプロジェクトウィンドウ用に上書き ─────
 w.vja = w.vja || {};
+// フォームのQRコードウィジェットの描画（events-js.tsが生成する window._vjaRenderQr が使う。qrcode.jsは使わない）
+w.VJA_QR_SVG = makeQrSvg;
 
 // ログ出力処理.
 // msgがErrorの場合はvja://sourceURLからユーザーJSの行番号を抽出して周辺行を表示する。
