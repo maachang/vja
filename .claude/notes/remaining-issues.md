@@ -73,3 +73,11 @@
 ## 帳票（PDF生成）機能（2026-12-06、設計は`.claude/notes/report.md`へ移した）
 - 目的・決定事項・3層構造・定義モデル・未決・実験結果・実装の段階は、**`.claude/notes/report.md`**にまとめた。ここには残さない。
 - **課題: 税率の定義と、AIの出力のチェック機構**（帳票が要求する項目がAIの出力に揃っているかの検査）は、フォームで表示させる内容の検査と同じ問題。**両方まとめて別途設計する**（詳細は`report.md`）。
+
+## 既知の不具合: 「開く」ダイアログでキャンセルすると「ファイルを開けませんでした」（2026-12-06、未修正）
+- 現象: メニューの「開く」でファイルを選ぶダイアログを出し、キャンセルすると、アラート「ファイルを開けませんでした: 〜」が出る（Linuxで確認）。
+- 経路: `vja-save.js`の`_doActOpen`が、Bun側`openFileRequest`（`src/bun/index.ts`）の例外を受けて出している。`openFileRequest`自体は、パスが空なら`{content:null}`を返す作りで、キャンセルは正常に扱えるはず。
+- 原因の推定（未確認）: Electrobunの`Utils.openFileDialog`（`core/Utils.ts`）が`result.split(",")`、`proc/native.ts`が`filePath.toString()`を無条件に呼ぶ。Linuxのネイティブ側がキャンセル時に`NULL`を返すなら、ここで`TypeError`になり、Bun側コードに届く前に例外となる。アラートの文の続き（`null is not an object ... split`等）で裏付けを取る。
+- 修正案: `openFileRequest`の`openFileDialog`呼び出しを`try/catch`で囲み、例外をキャンセル扱い（`{content:null, path:null}`）にする。ただし本物の失敗もキャンセルに見えるため、エラー文を確認してから。
+- 実行側`project-runner.ts`の`openFileRequest`は、すでに`catch`でキャンセル扱いにしているので影響なし。
+- 帳票の作業とは別の不具合。直す時は別コミットにする。
