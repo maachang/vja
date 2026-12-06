@@ -473,7 +473,7 @@ function _rptItemEl(it, i, k) {
         // 塗りつぶし（枠のみ）は、線の下に別の要素で描く（クリックは線の上だけに効かせる）
         const mk = (stroke, width, ev, fillRect) => {
             const e = document.createElementNS(NS, it.type === "line" ? "line" : "rect");
-            if (it.type === "line") { e.setAttribute("x1", 0); e.setAttribute("y1", 0); e.setAttribute("x2", w); e.setAttribute("y2", h); }
+            if (it.type === "line") { e.setAttribute("x1", 0); e.setAttribute("y1", it.flip ? h : 0); e.setAttribute("x2", w); e.setAttribute("y2", it.flip ? 0 : h); }
             else { e.setAttribute("x", 0); e.setAttribute("y", 0); e.setAttribute("width", w); e.setAttribute("height", h); e.setAttribute("fill", "none"); }
             if (fillRect) { e.setAttribute("fill", it.fill); e.setAttribute("pointer-events", "none"); }
             e.setAttribute("stroke", stroke); e.setAttribute("stroke-width", width);
@@ -509,7 +509,16 @@ function _rptItemEl(it, i, k) {
         if (multi.includes(i)) { _rptStartGroupDrag(e, multi, i); return; }
         if (_rptSel !== i || _rptSelT >= 0) { _rptSetSel([i]); rptRender(); _rptStartDrag(e, i, "move"); } else _rptStartDrag(e, i, "move");
     });
-    if (i === _rptSel) {
+    if (i === _rptSel && it.type === "line") {
+        // 線は、両端の丸いハンドルをそれぞれドラッグして、長さと向きを変える（Shiftで45°刻みに固定）
+        const [p1, p2] = _rptLineEnds(it);
+        [p1, p2].forEach((pt, which) => {
+            const h = _rptEl("div", "rpt-handle rpt-endpt");
+            h.style.left = (pt[0] - (it.x || 0)) * k + "px"; h.style.top = (pt[1] - (it.y || 0)) * k + "px";
+            h.addEventListener("mousedown", (e) => { e.stopPropagation(); _rptStartEndpointDrag(e, i, which); });
+            d.appendChild(h);
+        });
+    } else if (i === _rptSel) {
         const h = _rptEl("div", "rpt-handle");
         h.addEventListener("mousedown", (e) => { e.stopPropagation(); _rptStartDrag(e, i, "resize"); });
         d.appendChild(h);
@@ -573,6 +582,70 @@ function _rptAddItem(rep, type, x, y) {
 }
 
 // ドラッグでの移動・リサイズ。最初に動いた時に1回だけ pushUndo する
+// ── 線の端点 ──
+// 線の両端の座標(mm)。[左の端, 右の端]。flip=右上から左下の線なら、左の端が下
+function _rptLineEnds(it) {
+    const x = it.x || 0, y = it.y || 0, w = it.w || 0, h = it.h || 0;
+    return it.flip ? [[x, y + h], [x + w, y]] : [[x, y], [x + w, y + h]];
+}
+// 動かす点(px,py)を、固定の点(ox,oy)から見て45°刻み（水平・垂直・斜め45°）に固定する。斜めは縦横を同じ長さにする
+function _rptConstrain45(ox, oy, px, py) {
+    const dx = px - ox, dy = py - oy, ax = Math.abs(dx), ay = Math.abs(dy);
+    if (ax > 2.4142 * ay) return [px, oy];             // tan(22.5°)=0.4142より緩やかなら水平
+    if (ay > 2.4142 * ax) return [ox, py];             // 急なら垂直
+    const m = (ax + ay) / 2;
+    return [ox + Math.sign(dx || 1) * m, oy + Math.sign(dy || 1) * m];
+}
+// 線の端点のドラッグ。which=0(左の端)/1(右の端)。動かさない側の点は固定。
+// 吸着: ほかの部品・用紙の端と中央（メニューのスナップが「なし」・Altで無効）、なければグリッド。Shiftで45°刻みに固定
+function _rptStartEndpointDrag(e, i, which) {
+    e.preventDefault();
+    const rep = _rptRep(), l = _rptLayout(rep), it0 = l && l.items[i];
+    if (!it0) return;
+    const k = _pxmm(), sx = e.clientX, sy = e.clientY, pg = _rptPageMm(rep);
+    const ends = _rptLineEnds(it0), mv = ends[which], fx = ends[1 - which];
+    const lines = _rptSnapLines(rep, { items: [i], table: -1 });
+    let pushed = false;
+    const onMove = (me) => {
+        if (!pushed) {
+            if (Math.abs(me.clientX - sx) < 2 && Math.abs(me.clientY - sy) < 2) return;
+            pushUndo(); pushed = true;
+        }
+        const it = (_rptLayout(_rptRep()) || {}).items?.[i];
+        if (!it) return;
+        let px = mv[0] + (me.clientX - sx) / k, py = mv[1] + (me.clientY - sy) / k;
+        let guides = [];
+        if (me.shiftKey) {
+            [px, py] = _rptConstrain45(fx[0], fx[1], px, py);
+            // 固定した向きの上で、長さをグリッドへ（斜めは縦横を同じ値に）
+            const dx = px - fx[0], dy = py - fx[1];
+            if (dy === 0) px = fx[0] + _snapv(dx); else if (dx === 0) py = fx[1] + _snapv(dy);
+            else { const m = _snapv(Math.abs(dx)); px = fx[0] + Math.sign(dx) * m; py = fx[1] + Math.sign(dy) * m; }
+        } else {
+            const sn = _rptSnapOn && !me.altKey ? _rptSnapBox({ x: px, y: py, w: 0, h: 0 }, lines, "move", k) : null;
+            guides = sn ? sn.guides : [];
+            px = sn && sn.sx !== null ? px + sn.sx : _snapv(px);
+            py = sn && sn.sy !== null ? py + sn.sy : _snapv(py);
+        }
+        px = Math.max(0, Math.min(pg.w, px)); py = Math.max(0, Math.min(pg.h, py));
+        // 2点から外接枠と向きを決め直す（端点が反対側へ越えても成り立つ）
+        it.x = Math.min(px, fx[0]); it.y = Math.min(py, fx[1]);
+        it.w = Math.abs(px - fx[0]); it.h = Math.abs(py - fx[1]);
+        if ((px - fx[0]) * (py - fx[1]) < 0) it.flip = true; else delete it.flip;
+        // この線の要素だけ作り直す（用紙全体は作り直さない）
+        const old = document.querySelector('.rpt-item[data-i="' + i + '"]');
+        if (old) old.replaceWith(_rptItemEl(it, i, k));
+        _rptShowGuides(guides, k);
+    };
+    const onUp = () => {
+        document.removeEventListener("mousemove", onMove);
+        document.removeEventListener("mouseup", onUp);
+        rptRender();
+    };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+}
+
 // ── スナップガイド（ほかの部品・表・用紙の端と中央への吸着）──
 // 吸着の対象の線を集める。xs=縦の線の位置(mm)と、その元の枠の縦の範囲(a〜b)、ys=横の線と横の範囲。
 // excl={items:[動かしている部品の添字], table:動かしている表の添字}は対象から外す。用紙の端と中央は常に入れる
@@ -1011,6 +1084,7 @@ function _rptRenderProps(rep) {
     box.appendChild(_rptRow("Y(mm)", _numInput(it.y, (n) => set("y", Math.max(0, n)), 0)));
     box.appendChild(_rptRow(it.type === "line" ? "横の長さ(mm)" : "幅(mm)", _numInput(it.w, (n) => set("w", Math.max(minWH, n)), minWH)));
     box.appendChild(_rptRow(it.type === "line" ? "縦の長さ(mm)" : "高さ(mm)", _numInput(it.h, (n) => set("h", Math.max(minWH, n)), minWH)));
+    if (it.type === "line") box.appendChild(_rptRow("向き", _rptSelect([["0", "左上から右下 ↘"], ["1", "左下から右上 ↗"]], it.flip ? "1" : "0", (v) => set("flip", v === "1" ? true : ""))));
     if (isVec) {
         box.appendChild(_rptRow("線の太さ(mm)", _numInput(it.weight || 0.2, (n) => set("weight", Math.max(0.05, n)), 0.05, 0.1)));
         box.appendChild(_rptRow("線の色", _rptColorInput(it.color, "#000000", (v) => set("color", v))));

@@ -282,3 +282,24 @@ describe("全ページ共通のページ番号", () => {
         } finally { rmSync(dir, { recursive: true, force: true }); }
     });
 });
+
+describe("線の向き(flip)", () => {
+    const line = (extra: any = {}) => one([{ type: "line", x: 20, y: 20, w: 40, h: 40, weight: 1.5, ...extra }]);
+    const dk = (img: Img, x: number, y: number) => isDark(...img.px(x, y));
+    t("未指定は左上から右下", async () => {
+        const img = await raster(line());
+        expect(dk(img, 40, 40)).toBe(true);   // 中心
+        expect(dk(img, 25, 25)).toBe(true);   // 左上寄り
+        expect(dk(img, 25, 55)).toBe(false);  // 左下寄りには無い
+    });
+    t("flip: true は右上から左下（左下→右上）", async () => {
+        const img = await raster(line({ flip: true }));
+        expect(dk(img, 40, 40)).toBe(true);
+        expect(dk(img, 25, 55)).toBe(true);
+        expect(dk(img, 25, 25)).toBe(false);
+    });
+    t("flipが真偽値でないと検査エラー", () => {
+        expect(checkReportDef(line({ flip: "yes" })).join()).toContain("flip");
+        expect(checkReportDef(line({ flip: true }))).toEqual([]);
+    });
+});

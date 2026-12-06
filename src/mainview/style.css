@@ -2902,6 +2902,7 @@ select.pv-input option {
 .rpt-item.rpt-vec { border: none; overflow: visible; pointer-events: none; background: none; }
 .rpt-item.rpt-vec.rpt-sel { outline: 1px dashed var(--accent); }
 .rpt-item.rpt-vec .rpt-handle { pointer-events: auto; }
+.rpt-handle.rpt-endpt { right: auto; bottom: auto; margin: -5px 0 0 -5px; cursor: crosshair; border-radius: 50%; }
 .rpt-svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
 .rpt-item.rpt-table { border: none; border-top: 1px solid #444; border-left: 1px solid #444; background: #fff; overflow: visible; cursor: move; }
 .rpt-item.rpt-table.rpt-sel { outline: 2px solid var(--accent); }

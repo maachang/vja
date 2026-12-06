@@ -68,6 +68,7 @@ export interface ReportItem {
     text?: string;
     key?: string;   // field=差し込み名。image=画像の差し込み名（値は画像管理の名前かdata URL。srcより優先）
     src?: string;   // image: 固定の画像（画像管理に登録した名前）
+    flip?: boolean; // line: true=右上から左下へ引く（未指定=左上から右下。w・hは外接枠の幅・高さのまま）
     fit?: "contain" | "cover" | "fill"; // image: 枠への収め方（未指定=contain。cover=枠いっぱいに拡大して余りを切る、fill=縦横を枠に合わせて引き伸ばす）
     font?: ReportFontKind;
     size?: number;
@@ -238,6 +239,7 @@ export const checkReportDef = (def: ReportDef): string[] => {
                 if (!it.src && !it.key) errs.push(`ページ${pi + 1}の部品${ii + 1}（画像）: 画像（src）か差し込み名（key）の指定が要ります`);
                 if (it.fit !== undefined && !["contain", "cover", "fill"].includes(it.fit)) errs.push(`ページ${pi + 1}の部品${ii + 1}（画像）: 収め方(fit)が不正です（contain/cover/fill）`);
             }
+            if (it.flip !== undefined && typeof it.flip !== "boolean") errs.push(`ページ${pi + 1}の部品${ii + 1}: 向き(flip)は true/false で指定してください`);
             if (it.type === "qrcode" && !(it.text ?? "").trim()) errs.push(`ページ${pi + 1}の部品${ii + 1}（QRコード）: 内容(text)が空です`);
             chkColor(`ページ${pi + 1}の部品${ii + 1}`, it.color); chkColor(`ページ${pi + 1}の部品${ii + 1}の塗りつぶし`, it.fill); });
         if (p.kind !== "doc" && p.kind !== "list") errs.push(`ページ${pi + 1}の種類(kind)が不正です（doc/list）`);

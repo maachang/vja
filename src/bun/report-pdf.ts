@@ -367,7 +367,8 @@ export const renderReportPdf = async (defIn: ReportDef, head: Record<string, any
         const common = commonPageNoItem(def, layout);
         for (const it of common ? [...(layout.items || []), common] : layout.items || []) {
             if (it.type === "line") {
-                drawLine(page, ph, it.x, it.y, it.x + (it.w || 0), it.y + (it.h || 0), it.weight || 0.2, it.color);
+                // flip=右上から左下へ（外接枠の左下→右上）。未指定は左上→右下
+                drawLine(page, ph, it.x, it.flip ? it.y + (it.h || 0) : it.y, it.x + (it.w || 0), it.flip ? it.y : it.y + (it.h || 0), it.weight || 0.2, it.color);
             } else if (it.type === "rect") {
                 const wgt = it.weight || 0.2, x2 = it.x + (it.w || 0), y2 = it.y + (it.h || 0), c = it.color;
                 fillRect(page, ph, it.x, it.y, it.w || 0, it.h || 0, it.fill);
