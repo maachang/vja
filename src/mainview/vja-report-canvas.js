@@ -200,8 +200,24 @@ function _rptRenderCanvas(rep) {
 
 // 表の表示（見出し・行・列の罫線。サンプル行は出さず、列名だけ見出しに出す）
 function _rptTableEl(t, k, place) {
-    const sz = _rptTableSize(t);
     const d = _rptEl("div", "rpt-item rpt-table" + (_rptSel === -2 ? " rpt-sel" : ""));
+    _rptFillTable(d, t, k);
+    d.addEventListener("mousedown", (e) => {
+        e.stopPropagation();
+        if (_rptTool !== "pointer" && _rptTool !== "table") { place(e); return; }
+        const wasSel = _rptSel === -2;
+        _rptSel = -2; _rptTool = "pointer";
+        if (!wasSel) rptRender();
+        _rptStartDrag(e, -2, "move");
+    });
+    return d;
+}
+
+// 表の要素の中身（行・列の罫線・列の境目のつかみ・右下の持ち手）を作り直す。
+// 要素そのものは置き換えない（ドラッグ中に呼んでも、用紙全体が作り直されて点滅することはない）
+function _rptFillTable(d, t, k) {
+    const sz = _rptTableSize(t);
+    d.innerHTML = "";
     d.style.left = (t.x || 0) * k + "px";
     d.style.top = (t.y || 0) * k + "px";
     d.style.width = sz.w * k + "px";
@@ -222,15 +238,64 @@ function _rptTableEl(t, k, place) {
     const cols = t.columns || [];
     addRow(Number(t.headerH) || 0, cols.map((c) => ({ text: c.title || "", w: Number(c.w) || 0, align: "center" })));
     for (let i = 0; i < (Number(t.rows) || 0); i++) addRow(Number(t.rowH) || 0, cols.map((c) => ({ text: "", w: Number(c.w) || 0, align: c.align })));
-    d.addEventListener("mousedown", (e) => {
-        e.stopPropagation();
-        if (_rptTool !== "pointer" && _rptTool !== "table") { place(e); return; }
-        const wasSel = _rptSel === -2;
-        _rptSel = -2; _rptTool = "pointer";
-        if (!wasSel) rptRender();
-        _rptStartDrag(e, -2, "move");
-    });
-    return d;
+    if (d.classList.contains("rpt-sel")) {
+        // 列の境目（見出しの高さ）をドラッグすると、その列の幅が変わる
+        let x = 0;
+        cols.forEach((c, ci) => {
+            x += Number(c.w) || 0;
+            const g = _rptEl("div", "rpt-colgrip");
+            g.style.left = x * k - 3 + "px";
+            g.style.height = Math.max(8, (Number(t.headerH) || 0) * k) + "px";
+            g.addEventListener("mousedown", (e) => { e.stopPropagation(); _rptStartTableDrag(e, { col: ci }, d); });
+            d.appendChild(g);
+        });
+        const h = _rptEl("div", "rpt-handle");
+        h.addEventListener("mousedown", (e) => { e.stopPropagation(); _rptStartTableDrag(e, "corner", d); });
+        d.appendChild(h);
+    }
+}
+
+// 表の幅を変える時の列幅（元の幅の比率を保って、全体がtotalになるように）
+function _rptScaleCols(cols, origW, total) {
+    const sum = origW.reduce((a, b) => a + b, 0) || 1;
+    cols.forEach((c, i) => { c.w = Math.max(1, Math.round(origW[i] * (total / sum) * 100) / 100); });
+}
+
+// 表のドラッグ。mode={col:列の添字}=その列の幅、"corner"=右下の持ち手（横=全体の幅、縦=行の高さ）
+function _rptStartTableDrag(e, mode, el) {
+    e.preventDefault();
+    const rep = _rptRep(), t = _rptTable(rep);
+    if (!t) return;
+    const k = _pxmm(), sx = e.clientX, sy = e.clientY, pg = _rptPageMm(rep);
+    const origW = t.columns.map((c) => Number(c.w) || 0);
+    const oRowH = Number(t.rowH) || 1, rows = Number(t.rows) || 0;
+    const total0 = origW.reduce((a, b) => a + b, 0);
+    let pushed = false;
+    const onMove = (me) => {
+        if (!pushed) {
+            if (Math.abs(me.clientX - sx) < 2 && Math.abs(me.clientY - sy) < 2) return;
+            pushUndo(); pushed = true;
+        }
+        const tt = _rptTable(_rptRep());
+        if (!tt) return;
+        const dx = (me.clientX - sx) / k, dy = (me.clientY - sy) / k;
+        const maxW = pg.w - (tt.x || 0);
+        if (typeof mode === "object") {
+            const others = total0 - origW[mode.col];
+            tt.columns[mode.col].w = Math.max(1, Math.min(maxW - others, _snapv(origW[mode.col] + dx)));
+        } else {
+            _rptScaleCols(tt.columns, origW, Math.max(tt.columns.length, Math.min(maxW, _snapv(total0 + dx))));
+            if (rows > 0) tt.rowH = Math.max(1, _snapv(oRowH + dy / rows));
+        }
+        _rptFillTable(el, tt, k);
+    };
+    const onUp = () => {
+        document.removeEventListener("mousemove", onMove);
+        document.removeEventListener("mouseup", onUp);
+        rptRender();
+    };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
 }
 
 function _rptItemEl(it, i, k) {
@@ -450,6 +515,7 @@ function _rptRenderTableProps(box, rep) {
     const tset = (fn) => _rptChange(() => { const tt = _rptTable(rep); if (tt) fn(tt); });
     box.appendChild(_rptRow("X(mm)", _numInput(t.x, (n) => tset((tt) => { tt.x = Math.max(0, n); }), 0)));
     box.appendChild(_rptRow("Y(mm)", _numInput(t.y, (n) => tset((tt) => { tt.y = Math.max(0, n); }), 0)));
+    box.appendChild(_rptRow("表の幅(mm)", _numInput(_rptTableSize(t).w, (n) => tset((tt) => { _rptScaleCols(tt.columns, tt.columns.map((c) => Number(c.w) || 0), Math.max(tt.columns.length, n)); }), 1)));
     box.appendChild(_rptRow("見出しの高さ(mm)", _numInput(t.headerH, (n) => tset((tt) => { tt.headerH = Math.max(0, n); }), 0)));
     box.appendChild(_rptRow("行の高さ(mm)", _numInput(t.rowH, (n) => tset((tt) => { tt.rowH = Math.max(1, n); }), 1)));
     box.appendChild(_rptRow("行数（この種類）", _numInput(t.rows, (n) => tset((tt) => { tt.rows = Math.max(0, Math.floor(n)); }), 0)));

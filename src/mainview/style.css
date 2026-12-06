@@ -2899,8 +2899,10 @@ select.pv-input option {
 .rpt-item.rpt-vec.rpt-sel { outline: 1px dashed var(--accent); }
 .rpt-item.rpt-vec .rpt-handle { pointer-events: auto; }
 .rpt-svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
-.rpt-item.rpt-table { border: none; border-top: 1px solid #444; border-left: 1px solid #444; background: #fff; overflow: hidden; cursor: move; }
-.rpt-item.rpt-table.rpt-sel { outline: 2px solid var(--accent); overflow: hidden; }
+.rpt-item.rpt-table { border: none; border-top: 1px solid #444; border-left: 1px solid #444; background: #fff; overflow: visible; cursor: move; }
+.rpt-item.rpt-table.rpt-sel { outline: 2px solid var(--accent); }
+.rpt-colgrip { position: absolute; top: 0; width: 6px; cursor: col-resize; z-index: 3; }
+.rpt-colgrip:hover { background: var(--accent); opacity: 0.6; }
 .rpt-trow { display: flex; box-sizing: border-box; }
 .rpt-tcell { box-sizing: border-box; overflow: hidden; white-space: nowrap; font-size: 11px; color: #333; padding: 0 3px; display: flex; align-items: center; }
 .rpt-colhead { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
