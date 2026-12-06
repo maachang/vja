@@ -756,11 +756,12 @@ function _rptStartDrag(e, i, mode) {
     // 吸着の対象（動かしている部品・表は除く）。メニューのスナップが「なし」の時と、Altを押している間は吸着しない
     const lines = _rptSnapLines(rep, { items: _rptSelT >= 0 ? [] : [i], table: _rptSelT });
     const onMove = (me) => {
-        const dx = (me.clientX - sx) / k, dy = (me.clientY - sy) / k;
+        let dx = (me.clientX - sx) / k, dy = (me.clientY - sy) / k;
         if (!pushed) {
             if (Math.abs(me.clientX - sx) < 2 && Math.abs(me.clientY - sy) < 2) return;
             pushUndo(); pushed = true;
         }
+        if (mode === "move" && me.shiftKey) { if (Math.abs(dx) >= Math.abs(dy)) dy = 0; else dx = 0; } // Shift=動きの大きい軸だけに固定
         const it = _rptTarget(_rptRep());
         if (!it) return;
         const sn = _rptSnapOn && !me.altKey
@@ -823,7 +824,8 @@ function _rptStartGroupDrag(e, idxs, lead) {
         const L = _rptLayout(_rptRep());
         if (!L) return;
         // 外接枠をほかの部品・用紙の端や中央へ吸着させる（吸着しない軸は、押した部品をグリッドに合わせる）
-        const dx = (me.clientX - sx) / k, dy = (me.clientY - sy) / k;
+        let dx = (me.clientX - sx) / k, dy = (me.clientY - sy) / k;
+        if (me.shiftKey) { if (Math.abs(dx) >= Math.abs(dy)) dy = 0; else dx = 0; } // Shift=動きの大きい軸だけに固定
         const sn = _rptSnapOn && !me.altKey ? _rptSnapBox({ x: gx0 + dx, y: gy0 + dy, w: gw, h: gh }, lines, "move", k) : null;
         const [ddx, ddy] = _rptClampGroup(orig, sn && sn.sx !== null ? dx + sn.sx : _snapv(lo.x + dx) - lo.x, sn && sn.sy !== null ? dy + sn.sy : _snapv(lo.y + dy) - lo.y, pg);
         _rptShowGuides(sn ? sn.guides : [], k);
