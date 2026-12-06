@@ -337,16 +337,27 @@ function _rptFillTable(d, t, k) {
     const stripeOf = (i) => (t.stripe === "odd" ? i % 2 === 0 : t.stripe === "even" ? i % 2 === 1 : false);
     for (let i = 0; i < (Number(t.rows) || 0); i++) addRow(Number(t.rowH) || 0, cols.map((c) => ({ text: "", w: Number(c.w) || 0, align: c.align })), stripeOf(i) ? t.stripeColor || "#F0F0F0" : "", t.bodyStyle || {});
     if (d.classList.contains("rpt-sel")) {
-        // 列の境目（見出しの高さ）をドラッグすると、その列の幅が変わる
+        // 境目のつかみ: 縦の境目=表の全高(その列の幅。Shiftで隣の列と配分)、横の境目=表の全幅
+        // (見出しの下=見出しの高さ、本文の行の境目=行の高さ全体)、右下=全体の拡縮
         let x = 0;
         cols.forEach((c, ci) => {
             x += Number(c.w) || 0;
             const g = _rptEl("div", "rpt-colgrip");
             g.style.left = x * k - 3 + "px";
-            g.style.height = Math.max(8, (Number(t.headerH) || 0) * k) + "px";
+            g.style.height = sz.h * k + "px";
             g.addEventListener("mousedown", (e) => { e.stopPropagation(); _rptStartTableDrag(e, { col: ci }, d); });
             d.appendChild(g);
         });
+        const hdr = Number(t.headerH) || 0, rh = Number(t.rowH) || 0, nrows = Number(t.rows) || 0;
+        const addRowGrip = (y, mode) => {
+            const g = _rptEl("div", "rpt-rowgrip");
+            g.style.top = y * k - 3 + "px";
+            g.style.width = sz.w * k + "px";
+            g.addEventListener("mousedown", (e) => { e.stopPropagation(); _rptStartTableDrag(e, mode, d); });
+            d.appendChild(g);
+        };
+        addRowGrip(hdr, { hdr: true });
+        for (let n = 1; n <= nrows; n++) addRowGrip(hdr + n * rh, { row: n });
         const h = _rptEl("div", "rpt-handle");
         h.addEventListener("mousedown", (e) => { e.stopPropagation(); _rptStartTableDrag(e, "corner", d); });
         d.appendChild(h);
@@ -359,15 +370,21 @@ function _rptScaleCols(cols, origW, total) {
     cols.forEach((c, i) => { c.w = Math.max(1, Math.round(origW[i] * (total / sum) * 100) / 100); });
 }
 
-// 表のドラッグ。mode={col:列の添字}=その列の幅、"corner"=右下の持ち手（横=全体の幅、縦=行の高さ）
+// 表のドラッグ。mode={col:列の添字}=その列の幅(表の幅が変わる。Shiftで隣の列と配分して表の幅は不変)、
+// {hdr:true}=見出しの高さ、{row:n}=n行目の下の境目(行の高さ全体=一律)、"corner"=右下(全体の拡縮。幅・見出し・行を同じ倍率で)。
+// 吸着: ほかの部品・用紙の端と中央(メニューのスナップ「なし」・Altで無効)、なければグリッド
 function _rptStartTableDrag(e, mode, el) {
     e.preventDefault();
     const rep = _rptRep(), t = _rptTable(rep);
     if (!t) return;
     const k = _pxmm(), sx = e.clientX, sy = e.clientY, pg = _rptPageMm(rep);
     const origW = t.columns.map((c) => Number(c.w) || 0);
-    const oRowH = Number(t.rowH) || 1, rows = Number(t.rows) || 0;
-    const total0 = origW.reduce((a, b) => a + b, 0);
+    const oHdr = Number(t.headerH) || 0, oRowH = Number(t.rowH) || 1, rows = Number(t.rows) || 0;
+    const total0 = origW.reduce((a, b) => a + b, 0), h0 = oHdr + rows * oRowH;
+    const x0 = t.x || 0, y0 = t.y || 0;
+    const lines = _rptSnapLines(rep, { items: [], table: _rptSelT });
+    const r2 = (v) => Math.round(v * 100) / 100;
+    const snapH = (v) => (_rptSnapOn ? Math.round(v) : r2(v)); // 高さは、グリッドが粗いと決めにくいため1mm刻み
     let pushed = false;
     const onMove = (me) => {
         if (!pushed) {
@@ -377,15 +394,44 @@ function _rptStartTableDrag(e, mode, el) {
         const tt = _rptTable(_rptRep());
         if (!tt) return;
         const dx = (me.clientX - sx) / k, dy = (me.clientY - sy) / k;
-        const maxW = pg.w - (tt.x || 0);
-        if (typeof mode === "object") {
-            const others = total0 - origW[mode.col];
-            tt.columns[mode.col].w = Math.max(1, Math.min(maxW - others, _snapv(origW[mode.col] + dx)));
+        const maxW = pg.w - x0;
+        const objSnap = _rptSnapOn && !me.altKey;
+        let guides = [];
+        if (typeof mode === "object" && mode.col !== undefined) {
+            const ci = mode.col, last = ci >= tt.columns.length - 1;
+            const trade = me.shiftKey && !last; // 隣の列と配分(表の幅は変わらない)
+            const before = origW.slice(0, ci).reduce((a, b) => a + b, 0);
+            let w = origW[ci] + dx;
+            const sn = objSnap ? _rptSnapBox({ x: x0 + before + w, y: y0, w: 0, h: h0 }, lines, "move", k) : null;
+            if (sn && sn.sx !== null) { w += sn.sx; guides = sn.guides.filter((g) => g.dir === "v"); } else w = _snapv(w);
+            const hi = trade ? origW[ci] + origW[ci + 1] - 1 : maxW - (total0 - origW[ci]);
+            w = Math.max(1, Math.min(hi, w));
+            tt.columns[ci].w = r2(w);
+            if (trade) tt.columns[ci + 1].w = r2(origW[ci] + origW[ci + 1] - w);
+        } else if (mode.hdr || mode.row) {
+            const n = mode.hdr ? 0 : mode.row;
+            let by = y0 + oHdr + n * oRowH + dy;
+            const sn = objSnap ? _rptSnapBox({ x: x0, y: by, w: total0, h: 0 }, lines, "move", k) : null;
+            const snapped = sn && sn.sy !== null;
+            if (snapped) { by += sn.sy; guides = sn.guides.filter((g) => g.dir === "h"); }
+            if (mode.hdr) tt.headerH = Math.max(0, snapped ? r2(by - y0) : snapH(by - y0));
+            else if (n > 0) { const v = (by - y0 - (Number(tt.headerH) || 0)) / n; tt.rowH = Math.max(1, snapped ? r2(v) : snapH(v)); }
         } else {
-            _rptScaleCols(tt.columns, origW, Math.max(tt.columns.length, Math.min(maxW, _snapv(total0 + dx))));
-            if (rows > 0) tt.rowH = Math.max(1, _rptSnapOn ? Math.round(oRowH + dy / rows) : Math.round((oRowH + dy / rows) * 100) / 100); // 行の高さは、グリッドが粗いと決めにくいため1mm刻み
+            // 全体の拡縮: 幅・縦の拡大率の平均を倍率とし、幅は用紙の右端まで
+            let f = 1 + (dx / total0 + dy / (h0 || 1)) / 2;
+            f = Math.max(0.1, Math.min(maxW / total0, f));
+            if (objSnap) {
+                const sn = _rptSnapBox({ x: x0, y: y0, w: total0 * f, h: h0 * f }, lines, "resize", k);
+                if (sn.sx !== null) { f = (total0 * f + sn.sx) / total0; guides = sn.guides.filter((g) => g.dir === "v"); }
+                else if (sn.sy !== null && h0) { f = (h0 * f + sn.sy) / h0; guides = sn.guides.filter((g) => g.dir === "h"); }
+                f = Math.max(0.1, Math.min(maxW / total0, f));
+            }
+            tt.columns.forEach((c, i) => { c.w = Math.max(1, r2(origW[i] * f)); });
+            tt.headerH = oHdr ? Math.max(1, r2(oHdr * f)) : 0;
+            tt.rowH = Math.max(1, r2(oRowH * f));
         }
         _rptFillTable(el, tt, k);
+        _rptShowGuides(guides, k);
     };
     const onUp = () => {
         document.removeEventListener("mousemove", onMove);
