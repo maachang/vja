@@ -19,7 +19,8 @@
      src/shared/*.ts をimportできないため複製。変える時は両方）。
    - プロパティ・ツールはcreateElementで作る（テンプレートやevtAttrに乗せない）。
    - 文字の見た目（フォント・サイズ・色・B/I/U/S）の優先順位は PDF側（bun/report-pdf.ts）と同じ:
-     部品・表の指定 > 帳票全体の既定(rep.style) > 組み込み（部品=ゴシック10pt、表=ゴシック9pt）。
+     部品・表の指定 > ページの既定(page.style) > 帳票全体の既定(rep.style) > 組み込み（部品=ゴシック10pt、表=ゴシック9pt）。
+     用紙サイズ・向きもページごと（未指定のページは帳票全体 rep.page の値）。余白は帳票全体で1つ（目安の点線だけ。PDFには効かない）。
      新しい部品にはフォント・サイズを書かない（書くと帳票全体の既定が効かなくなる）。未指定の値は、キーごと消す。
    - 色は<input type="color">。ピッカー表示中に作り直すと閉じる環境があるため、反映は確定時(change)だけで行う。
 ═══════════════════════════════════════════════════════════════ */
@@ -41,7 +42,7 @@ const _RPT_CSS_FONTS = { gothic: "sans-serif", mincho: "serif", mono: "monospace
 // 文字の見た目をCSSにする（部品・表の見出し・表の本文で共通）。st={font,size,color,bold,italic,underline,strike}、
 // def={font,size}=未指定時に使う値（帳票全体の既定→組み込み）
 function _rptApplyText(el, st, def, k) {
-    const style = (_rptRep() || {}).style || {};
+    const style = _rptTextDefault(_rptRep());
     el.style.fontSize = (st.size || style.size || def.size) * (25.4 / 72) * k + "px";
     el.style.fontFamily = _RPT_CSS_FONTS[st.font || style.font || def.font] || "sans-serif";
     el.style.fontWeight = st.bold ? "bold" : "normal";
@@ -61,8 +62,16 @@ const _nudge = (v, dir, step) => {
     return Math.round(t * step * 100) / 100;
 };
 
+// 編集中のページの既定の文字（ページ > 帳票全体。PDF側の pageTextDefault と同じ規則）
+function _rptTextDefault(rep) {
+    const pg = _rptLayout(rep) || {}, st = (rep && rep.style) || {}, ps = pg.style || {};
+    return { font: ps.font || st.font, size: ps.size || st.size };
+}
+
+// 編集中のページの用紙寸法(mm)。ページの指定が無ければ帳票全体の値（PDF側の pageDimsMm と同じ規則）
 function _rptPageMm(rep) {
-    const p = rep.page || {};
+    const base = rep.page || {}, pg = _rptLayout(rep) || {};
+    const p = { size: pg.size !== undefined ? pg.size : base.size, orient: pg.orient !== undefined ? pg.orient : base.orient };
     let w, h;
     if (p.size && typeof p.size === "object") { w = Number(p.size.w); h = Number(p.size.h); }
     else { [w, h] = _RPT_SIZES[String(p.size || "A4").toUpperCase()] || _RPT_SIZES.A4; }
@@ -543,7 +552,7 @@ function _rptColorInput(value, shown, onSet) {
 // 文字の見た目の行（フォント・サイズ・色・[B][I][U][S]）。部品・表の見出し・表の本文で共通。
 // st=値を持つオブジェクト、setFn(prop,値)=変更（""で指定なし＝キーごと消す）、def={font,size}=未指定時に実際に使われる値
 function _rptTextStyleRows(box, st, setFn, def) {
-    const style = (_rptRep() || {}).style || {};
+    const style = _rptTextDefault(_rptRep());
     box.appendChild(_rptRow("フォント", _rptSelect(_RPT_FONTS, st.font || style.font || def.font, (v) => setFn("font", v))));
     box.appendChild(_rptRow("サイズ(pt)", _numInput(st.size || style.size || def.size, (n) => setFn("size", Math.max(1, n)), 1)));
     box.appendChild(_rptRow("文字の色", _rptColorInput(st.color, "#000000", (v) => setFn("color", v))));
@@ -563,23 +572,46 @@ function _rptRenderProps(rep) {
     if (!rep) return;
     const it = _rptItem(rep), tbl = _rptSelT >= 0 ? _rptTable(rep) : null;
     const TYPE_NAME = { label: "ラベル", field: "差し込み項目", line: "線", rect: "枠", pageno: "ページ番号" };
-    box.appendChild(_rptEl("div", "psec", tbl ? "表" : it ? TYPE_NAME[it.type] || it.type : "用紙 — " + rep.name));
+    box.appendChild(_rptEl("div", "psec", tbl ? "表" : it ? TYPE_NAME[it.type] || it.type : "設定"));
     if (tbl) { _rptRenderTableProps(box, rep); return; }
     if (!it) {
-        const p = rep.page || (rep.page = {});
-        const sizeIsObj = p.size && typeof p.size === "object";
-        const opts = Object.keys(_RPT_SIZES).map((s) => [s, s]);
-        if (sizeIsObj) opts.push(["__custom", `カスタム(${p.size.w}×${p.size.h}mm)`]);
-        box.appendChild(_rptRow("用紙サイズ", _rptSelect(opts, sizeIsObj ? "__custom" : String(p.size || "A4").toUpperCase(), (v) => {
+        // 何も選んでいない時は、2段: 上=選んでいるページの設定、下=帳票全体の設定
+        const pgDef = _rptLayout(rep);
+        const base = rep.page || (rep.page = {});
+        const sizeLabel = (sz) => (sz && typeof sz === "object" ? `カスタム(${sz.w}×${sz.h}mm)` : String(sz || "A4").toUpperCase());
+        const sizeOpts = Object.keys(_RPT_SIZES).map((n) => [n, n]);
+        const WHOLE = "__whole"; // 「帳票全体に合わせる」
+        if (pgDef) {
+            const pn = (rep.pages || []).indexOf(pgDef) + 1;
+            box.appendChild(_rptEl("div", "psec", `ページの設定 — ${pn}ページ目（${pgDef.kind === "list" ? "一覧" : "書類"}）`));
+            const pset = (fn) => _rptChange(() => { const g = _rptLayout(_rptRep()); if (g) fn(g); });
+            box.appendChild(_rptRow("用紙サイズ", _rptSelect([[WHOLE, "帳票全体に合わせる(" + sizeLabel(base.size) + ")"], ...sizeOpts], pgDef.size === undefined ? WHOLE : typeof pgDef.size === "object" ? WHOLE : String(pgDef.size).toUpperCase(), (v) => pset((g) => { if (v === WHOLE) delete g.size; else g.size = v; }))));
+            box.appendChild(_rptRow("向き", _rptSelect([[WHOLE, "帳票全体に合わせる(" + (base.orient === "landscape" ? "横" : "縦") + ")"], ["portrait", "縦"], ["landscape", "横"]], pgDef.orient || WHOLE, (v) => pset((g) => { if (v === WHOLE) delete g.orient; else g.orient = v; }))));
+            const ps = pgDef.style || {};
+            const setPgStyle = (prop, val) => pset((g) => {
+                const o = g.style || (g.style = {});
+                if (val === "" || val === undefined) delete o[prop]; else o[prop] = val;
+                if (!Object.keys(o).length) delete g.style;
+            });
+            box.appendChild(_rptRow("文字の既定: フォント", _rptSelect([["", "帳票全体に合わせる"], ..._RPT_FONTS], ps.font || "", (v) => setPgStyle("font", v))));
+            box.appendChild(_rptRow("文字の既定: サイズ(pt)", _numInputOpt(ps.size, (n) => setPgStyle("size", n === "" ? "" : Math.max(1, n)), 1)));
+            box.appendChild(_rptEl("div", "rpt-note", "空欄・「帳票全体に合わせる」は、下の帳票全体の設定を使います。部品・表で指定した文字が最優先です。"));
+        }
+        box.appendChild(_rptEl("div", "psec", "帳票全体の設定 — " + rep.name));
+        const sizeIsObj = base.size && typeof base.size === "object";
+        const opts = sizeOpts.slice();
+        if (sizeIsObj) opts.push(["__custom", sizeLabel(base.size)]);
+        box.appendChild(_rptRow("用紙サイズ", _rptSelect(opts, sizeIsObj ? "__custom" : String(base.size || "A4").toUpperCase(), (v) => {
             if (v === "__custom") return;
             _rptChange(() => { rep.page.size = v; });
         })));
-        box.appendChild(_rptRow("向き", _rptSelect([["portrait", "縦"], ["landscape", "横"]], p.orient || "portrait", (v) => _rptChange(() => { rep.page.orient = v; }))));
-        const mg = p.margin || {};
+        box.appendChild(_rptRow("向き", _rptSelect([["portrait", "縦"], ["landscape", "横"]], base.orient || "portrait", (v) => _rptChange(() => { rep.page.orient = v; }))));
+        const mg = base.margin || {};
         [["t", "余白 上(mm)"], ["r", "余白 右(mm)"], ["b", "余白 下(mm)"], ["l", "余白 左(mm)"]].forEach(([key, label]) => {
             box.appendChild(_rptRow(label, _numInput(mg[key] ?? 0, (n) => _rptChange(() => { (rep.page.margin || (rep.page.margin = {}))[key] = Math.max(0, n); }), 0)));
         });
-        // 帳票全体の既定の文字（部品・表で未指定の時に使う。優先順位は 部品・表の指定 > ここ > 組み込み）
+        box.appendChild(_rptEl("div", "rpt-note", "余白は、キャンバスの点線（目安）だけです。PDFには効きません。"));
+        // 帳票全体の既定の文字（ページで未指定の時に使う）
         box.appendChild(_rptEl("div", "psec", "文字の既定（帳票全体）"));
         const st = rep.style || {};
         const setDef = (prop, val) => _rptChange(() => {
@@ -589,7 +621,7 @@ function _rptRenderProps(rep) {
         });
         box.appendChild(_rptRow("フォント", _rptSelect([["", "指定なし(ゴシック)"], ..._RPT_FONTS], st.font || "", (v) => setDef("font", v))));
         box.appendChild(_rptRow("サイズ(pt)", _numInputOpt(st.size, (n) => setDef("size", n === "" ? "" : Math.max(1, n)), 1)));
-        box.appendChild(_rptEl("div", "rpt-note", "部品・表で指定していない文字に使います。指定なしは、部品=10pt、表=9ptです。"));
+        box.appendChild(_rptEl("div", "rpt-note", "指定なしは、部品=10pt、表=9ptです。"));
         return;
     }
     const isVec = it.type === "line" || it.type === "rect";

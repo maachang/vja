@@ -19,7 +19,7 @@ import fontkit from "@pdf-lib/fontkit";
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import {
-    pageSizeMm, planPages, formatValue, normalizeReportDef, checkReportDef, checkReportData, buildReportSchema, parseHexColor,
+    planPages, formatValue, normalizeReportDef, checkReportDef, checkReportData, buildReportSchema, parseHexColor, pageDimsMm, pageTextDefault,
     type ReportDef, type ReportItem, type ReportTable, type ReportTextStyle,
 } from "../shared/report-model";
 
@@ -180,7 +180,6 @@ export const renderReportPdf = async (defIn: ReportDef, head: Record<string, any
     const platform = opt.platform || process.platform;
     const exists = opt.exists || existsSync;
     const readFile = opt.readFile || ((p: string) => new Uint8Array(readFileSync(p)));
-    const { w: pw, h: ph } = pageSizeMm(def.page);
     const plan = planPages(def.pages, (t) => (tables?.[t.name || ""] || []).length);
     const doc = await PDFDocument.create();
     const fonts = new Map<FontKind, PDFFont>();
@@ -204,6 +203,9 @@ export const renderReportPdf = async (defIn: ReportDef, head: Record<string, any
     for (let pi = 0; pi < plan.length; pi++) {
         const pp = plan[pi];
         const layout = def.pages[pp.pageIndex];
+        // 用紙の寸法と既定の文字は、ページごと（未指定は帳票全体の値）
+        const { w: pw, h: ph } = pageDimsMm(def, layout);
+        const pdef = pageTextDefault(def, layout);
         const page = doc.addPage([pw * MM, ph * MM]);
         for (const it of layout.items || []) {
             if (it.type === "line") {
@@ -214,8 +216,8 @@ export const renderReportPdf = async (defIn: ReportDef, head: Record<string, any
                 drawLine(page, ph, it.x, it.y, x2, it.y, wgt, c); drawLine(page, ph, x2, it.y, x2, y2, wgt, c);
                 drawLine(page, ph, x2, y2, it.x, y2, wgt, c); drawLine(page, ph, it.x, y2, it.x, it.y, wgt, c);
             } else {
-                const font = await getFont(it.font || def.style?.font || "gothic");
-                const size = it.size || def.style?.size || 10;
+                const font = await getFont(it.font || pdef.font || "gothic");
+                const size = it.size || pdef.size || 10;
                 const text = itemText(it, pi + 1, plan.length);
                 // 幅・高さが無い部品（ラベル等）は、文字の大きさから決める
                 const w = it.w ?? (font.widthOfTextAtSize(text, size) / MM + 2);
@@ -230,7 +232,7 @@ export const renderReportPdf = async (defIn: ReportDef, head: Record<string, any
             if (!Array.isArray(t.columns) || !t.columns.length) continue;
             const all = tables?.[t.name || ""] || [];
             // 書類ページの表は、渡された行をそのまま(行数の上限は検査済み)。一覧ページの表は、このページの分だけ
-            await drawTable(page, ph, t, layout.kind === "list" ? all.slice(pp.from, pp.to) : all, getFont, def.style);
+            await drawTable(page, ph, t, layout.kind === "list" ? all.slice(pp.from, pp.to) : all, getFont, pdef);
         }
     }
     return await doc.save();
@@ -238,7 +240,7 @@ export const renderReportPdf = async (defIn: ReportDef, head: Record<string, any
 
 const drawTable = async (
     page: PDFPage, pageHmm: number, t: ReportTable, rows: Record<string, any>[],
-    getFont: (k: FontKind) => Promise<PDFFont>, defStyle?: ReportDef["style"],
+    getFont: (k: FontKind) => Promise<PDFFont>, defStyle?: { font?: FontKind; size?: number },
 ): Promise<void> => {
     // 見出し・本文それぞれの文字: 表の指定 > 帳票全体の既定 > 組み込み（ゴシック・9pt）
     const styleOf = (st?: ReportTextStyle) => ({

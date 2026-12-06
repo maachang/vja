@@ -15,6 +15,8 @@
 // - 文字の見た目は ReportTextStyle（font/size/color/bold/italic/underline/strike）。優先順位は「部品・表の指定 > 帳票全体の既定(def.style) > 組み込みの既定」。
 //   色は "#RRGGBB" のみ（checkReportDefが検査）。未指定=黒・装飾なし。表の見出し・本文は headerStyle/bodyStyle で別々に指定する。
 //   塗りつぶし(rectのfill・表のheaderFill・表のstripeColor)も同じ形式。stripe は縞を付ける行（odd=1,3,5行目 / even=2,4,6行目）。
+// - 用紙サイズ(size)・向き(orient)・既定の文字(style)は、ページごとに持てる（ReportPage）。未指定のページは帳票全体の値(def.page / def.style)を使う。
+//   文字の優先順位は「部品・表 > ページ(page.style) > 帳票全体(def.style) > 組み込み」。余白(margin)は帳票全体で1つで、デザイナーの目安の点線だけ（PDFには効かない）。
 // - 集計・税は段階1では持たない（層2）。集計欄は、headに入れた値を差し込み項目で表示するだけ。
 
 export type ReportFontKind = "gothic" | "mincho" | "mono";
@@ -83,6 +85,9 @@ export type ReportPageKind = "doc" | "list";
 export interface ReportPage {
     id?: string;
     kind: ReportPageKind;
+    size?: string | { w: number; h: number }; // 用紙サイズ（未指定=帳票全体 def.page.size）
+    orient?: "portrait" | "landscape";        // 向き（未指定=帳票全体 def.page.orient）
+    style?: { font?: ReportFontKind; size?: number }; // このページの既定の文字（未指定=帳票全体 def.style）
     items?: ReportItem[];
     tables?: ReportTable[];
 }
@@ -125,6 +130,16 @@ export const pageSizeMm = (page: ReportDef["page"]): { w: number; h: number } =>
     if (!(w > 0) || !(h > 0)) throw new Error("用紙サイズが不正です");
     return page?.orient === "landscape" ? { w: Math.max(w, h), h: Math.min(w, h) } : { w: Math.min(w, h), h: Math.max(w, h) };
 };
+
+// そのページの実際の用紙寸法(mm)。ページの指定が無ければ帳票全体の値
+export const pageDimsMm = (def: ReportDef, p: ReportPage): { w: number; h: number } =>
+    pageSizeMm({ ...def.page, size: p.size ?? def.page?.size, orient: p.orient ?? def.page?.orient });
+
+// そのページの既定の文字（ページ > 帳票全体。どちらも無ければ undefined。部品・表の指定はこれより優先）
+export const pageTextDefault = (def: ReportDef, p: ReportPage): { font?: ReportFontKind; size?: number } => ({
+    font: p.style?.font ?? def.style?.font,
+    size: p.style?.size ?? def.style?.size,
+});
 
 // 旧形式（layouts: only/first/rest/last）の帳票定義を、新形式（pages）へ読み替える。新形式はそのまま返す。
 // 旧形式は公開前の試作だけなので、簡単な読み替えにとどめる: only→書類ページ1つ、無ければfirst(→rest→last)→一覧ページ1つ。

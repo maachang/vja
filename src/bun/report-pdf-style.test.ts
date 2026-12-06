@@ -131,3 +131,41 @@ describe("色の検査", () => {
         expect(checkReportDef(one([label({ color: "#123456", fill: "#abcdef" })]))).toEqual([]);
     });
 });
+
+describe("ページごとの用紙・向き・既定の文字", () => {
+    const { PDFDocument } = require("pdf-lib");
+    const { pageDimsMm, pageTextDefault } = require("../shared/report-model");
+    test("pageDimsMm: ページの指定が優先、無ければ帳票全体", () => {
+        const d: ReportDef = { name: "x", page: { size: "A4", orient: "portrait" }, pages: [{ kind: "doc" }, { kind: "list", orient: "landscape" }, { kind: "doc", size: "A3" }] };
+        expect(pageDimsMm(d, d.pages[0])).toEqual({ w: 210, h: 297 });
+        expect(pageDimsMm(d, d.pages[1])).toEqual({ w: 297, h: 210 });
+        expect(pageDimsMm(d, d.pages[2])).toEqual({ w: 297, h: 420 });
+    });
+    test("pageTextDefault: ページ > 帳票全体（項目ごと）", () => {
+        const d: ReportDef = { name: "x", style: { font: "mincho", size: 12 }, pages: [{ kind: "doc" }, { kind: "doc", style: { size: 20 } }] };
+        expect(pageTextDefault(d, d.pages[0])).toEqual({ font: "mincho", size: 12 });
+        expect(pageTextDefault(d, d.pages[1])).toEqual({ font: "mincho", size: 20 });
+    });
+    t("PDF: 縦の書類＋横の一覧で、ページごとの寸法になる", async () => {
+        const def: ReportDef = {
+            name: "x", page: { size: "A4" },
+            pages: [
+                { kind: "doc", items: [] },
+                { kind: "list", orient: "landscape", tables: [{ name: "明細", x: 10, y: 10, headerH: 6, rowH: 6, rows: 2, columns: [{ key: "a", title: "a", w: 30 }] }] },
+            ],
+        };
+        const bytes = await renderReportPdf(def, {}, { 明細: [{ a: "1" }, { a: "2" }, { a: "3" }] });
+        const pdf = await PDFDocument.load(bytes);
+        const sizes = pdf.getPages().map((p: any) => [Math.round(p.getWidth() / (72 / 25.4)), Math.round(p.getHeight() / (72 / 25.4))]);
+        expect(sizes).toEqual([[210, 297], [297, 210], [297, 210]]); // 一覧は2ページ（3件÷2件）
+    });
+    t("PDF: ページの既定サイズが帳票全体より優先、部品の指定が最優先", async () => {
+        const noSize = { type: "label", text: "請求書", x: 20, y: 20, w: 100, h: 20 };
+        const mk = (pageStyle?: any, itemSize?: number): ReportDef => ({ name: "x", style: { size: 10 }, pages: [{ kind: "doc", style: pageStyle, items: [{ ...noSize, size: itemSize }] }] } as any);
+        const whole = (await raster(mk())).count(isDark);
+        const page = (await raster(mk({ size: 24 }))).count(isDark);
+        const item = (await raster(mk({ size: 24 }, 10))).count(isDark);
+        expect(page).toBeGreaterThan(whole * 2);
+        expect(item).toBe(whole);
+    });
+});
