@@ -17,9 +17,10 @@
 //   塗りつぶし(rectのfill・表のheaderFill・表のstripeColor)も同じ形式。stripe は縞を付ける行（odd=1,3,5行目 / even=2,4,6行目）。
 // - 用紙サイズ(size)・向き(orient)・既定の文字(style)は、ページごとに持てる（ReportPage）。未指定のページは帳票全体の値(def.page / def.style)を使う。
 //   文字の優先順位は「部品・表 > ページ(page.style) > 帳票全体(def.style) > 組み込み」。余白(margin)は帳票全体で1つで、デザイナーの目安の点線だけ（PDFには効かない）。
-// - 集計・税は段階1では持たない（層2）。集計欄は、headに入れた値を差し込み項目で表示するだけ。
+// - 税の集計は表の tax（ReportTax）で持つ（report-tax.ts。計算・検査）。集計欄は、自動計算した値を差し込み項目で表示する。tax が無い表は従来どおり（headに入れた値を表示するだけ）。
 
 import { parseMarkup, markupFields } from "./report-markup";
+import { checkTaxDef } from "./report-tax";
 
 export type ReportFontKind = "gothic" | "mincho" | "mono";
 
@@ -57,6 +58,15 @@ export interface ReportTable {
     headerFill?: string;        // 見出しの背景色（未指定=塗らない）
     stripe?: "odd" | "even";    // 縞を付ける行（odd=1,3,5行目 / even=2,4,6行目。未指定=縞なし）
     stripeColor?: string;       // 縞の色（stripe指定時。未指定=#F0F0F0）
+    tax?: ReportTax;            // 税の集計（未指定=集計なし）。明細の行のamount(金額)・tax(税区分名)から、税率別の小計・税額・合計を自動計算する（report-tax.ts）
+}
+
+// 税の集計の設定（表ごと）。classes=税区分の一覧（1つ=一律。2つ以上=行のtaxで区分を指定）、mode=外税(amountは税抜)/内税(amountは税込)、
+// rounding=税額の端数処理（区分ごとに全体で1回。円の整数）
+export interface ReportTax {
+    classes: { name: string; rate: number }[];
+    mode: "exclusive" | "inclusive";
+    rounding: "floor" | "round" | "ceil";
 }
 
 export interface ReportItem {
@@ -252,6 +262,7 @@ export const checkReportDef = (def: ReportDef): string[] => {
             chkColor(w + "の罫線", t.gridColor); chkColor(w + "の見出しの背景", t.headerFill); chkColor(w + "の縞", t.stripeColor);
             chkStyle(w + "の見出しの文字", t.headerStyle); chkStyle(w + "の本文の文字", t.bodyStyle);
             if (t.stripe !== undefined && t.stripe !== "odd" && t.stripe !== "even") errs.push(`${w}の縞(stripe)が不正です（odd/even）`);
+            if (t.tax !== undefined) errs.push(...checkTaxDef(t));
             const cn = new Set<string>();
             (t.columns || []).forEach((c) => {
                 if (cn.has(c.key)) errs.push(`表「${t.name}」の列名「${c.key}」が重複しています`);
