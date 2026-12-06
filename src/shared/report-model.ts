@@ -12,7 +12,23 @@
 //   （保存時はkeyとtitleに同じ値を入れる。描画はkeyでデータを引く）。差し込みの名称は帳票全体で1つのデータとして扱い、
 //   同じ名前を何か所に置いてもよい。差し込みの名称と表の名前が同じでもよい（headとtablesは別の入れ物）。
 // - データは head（差し込み）と tables（表名→行の配列）。旧rows・旧layouts(only/first/rest/last)は廃止（normalizeReportDefが旧形式を読み替える）。
+// - 文字の見た目は ReportTextStyle（font/size/color/bold/italic/underline/strike）。優先順位は「部品・表の指定 > 帳票全体の既定(def.style) > 組み込みの既定」。
+//   色は "#RRGGBB" のみ（checkReportDefが検査）。未指定=黒・装飾なし。表の見出し・本文は headerStyle/bodyStyle で別々に指定する。
+//   塗りつぶし(rectのfill・表のheaderFill・表のstripeColor)も同じ形式。stripe は縞を付ける行（odd=1,3,5行目 / even=2,4,6行目）。
 // - 集計・税は段階1では持たない（層2）。集計欄は、headに入れた値を差し込み項目で表示するだけ。
+
+export type ReportFontKind = "gothic" | "mincho" | "mono";
+
+// 文字の見た目（部品・表の見出し・表の本文・帳票全体の既定で共通）
+export interface ReportTextStyle {
+    font?: ReportFontKind;
+    size?: number;
+    color?: string; // "#RRGGBB"
+    bold?: boolean;
+    italic?: boolean;
+    underline?: boolean;
+    strike?: boolean;
+}
 
 export interface ReportColumn {
     key: string;
@@ -31,6 +47,12 @@ export interface ReportTable {
     rows: number; // 書類ページ=行数(固定)、一覧ページ=1ページの件数
     columns: ReportColumn[];
     grid?: boolean;
+    gridColor?: string;         // 罫線の色（未指定=黒）
+    headerStyle?: ReportTextStyle; // 見出しの文字
+    bodyStyle?: ReportTextStyle;   // 本文（明細）の文字
+    headerFill?: string;        // 見出しの背景色（未指定=塗らない）
+    stripe?: "odd" | "even";    // 縞を付ける行（odd=1,3,5行目 / even=2,4,6行目。未指定=縞なし）
+    stripeColor?: string;       // 縞の色（stripe指定時。未指定=#F0F0F0）
 }
 
 export interface ReportItem {
@@ -41,9 +63,14 @@ export interface ReportItem {
     h?: number;
     text?: string;
     key?: string;
-    font?: "gothic" | "mincho" | "mono";
+    font?: ReportFontKind;
     size?: number;
     bold?: boolean;
+    italic?: boolean;
+    underline?: boolean;
+    strike?: boolean;
+    color?: string; // 文字の色。line/rectでは線の色
+    fill?: string;  // rectの塗りつぶし色（未指定=塗らない）
     align?: "left" | "center" | "right";
     overflow?: "clip" | "shrink";
     lines?: number;
@@ -68,6 +95,7 @@ export interface ReportDef {
         orient?: "portrait" | "landscape";
         margin?: { t?: number; r?: number; b?: number; l?: number };
     };
+    style?: { font?: ReportFontKind; size?: number }; // 帳票全体の既定の文字（部品・表で未指定の時に使う）
     pages: ReportPage[];
 }
 
@@ -120,6 +148,12 @@ export const normalizeReportDef = (def: any): ReportDef => {
     return { ...rest, pages } as ReportDef;
 };
 
+// "#RRGGBB" を [r,g,b](0〜1) にする。不正ならnull
+export const parseHexColor = (c: any): [number, number, number] | null => {
+    const m = typeof c === "string" ? /^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/.exec(c) : null;
+    return m ? [parseInt(m[1], 16) / 255, parseInt(m[2], 16) / 255, parseInt(m[3], 16) / 255] : null;
+};
+
 const tablesOf = (p: ReportPage): ReportTable[] => (Array.isArray(p.tables) ? p.tables : []);
 
 // 帳票定義の形を検査する（描画前）。表の名前の必須・重複、一覧ページの表が1つ、列名の重複を調べる。
@@ -128,14 +162,22 @@ export const checkReportDef = (def: ReportDef): string[] => {
     const errs: string[] = [];
     if (!Array.isArray(def.pages) || def.pages.length === 0) return ["帳票のページ定義(pages)が1つもありません"];
     const names = new Set<string>();
+    const chkColor = (where: string, c: any) => { if (c !== undefined && !parseHexColor(c)) errs.push(`${where}の色「${c}」が不正です（#RRGGBB の形式）`); };
+    const chkStyle = (where: string, st: ReportTextStyle | undefined) => { if (st) chkColor(where, st.color); };
+    chkStyle("帳票全体の既定", def.style as any);
     def.pages.forEach((p, pi) => {
         const ts = tablesOf(p);
+        (p.items || []).forEach((it, ii) => { chkColor(`ページ${pi + 1}の部品${ii + 1}`, it.color); chkColor(`ページ${pi + 1}の部品${ii + 1}の塗りつぶし`, it.fill); });
         if (p.kind !== "doc" && p.kind !== "list") errs.push(`ページ${pi + 1}の種類(kind)が不正です（doc/list）`);
         if (p.kind === "list" && ts.length !== 1) errs.push(`ページ${pi + 1}は一覧ページなので、表は1つだけ置けます（いまは${ts.length}個）`);
         ts.forEach((t) => {
             if (!t.name) errs.push(`ページ${pi + 1}の表に名前がありません`);
             else if (names.has(t.name)) errs.push(`表の名前「${t.name}」が重複しています（帳票全体でユニークにしてください）`);
             else names.add(t.name);
+            const w = `表「${t.name}」`;
+            chkColor(w + "の罫線", t.gridColor); chkColor(w + "の見出しの背景", t.headerFill); chkColor(w + "の縞", t.stripeColor);
+            chkStyle(w + "の見出しの文字", t.headerStyle); chkStyle(w + "の本文の文字", t.bodyStyle);
+            if (t.stripe !== undefined && t.stripe !== "odd" && t.stripe !== "even") errs.push(`${w}の縞(stripe)が不正です（odd/even）`);
             const cn = new Set<string>();
             (t.columns || []).forEach((c) => {
                 if (cn.has(c.key)) errs.push(`表「${t.name}」の列名「${c.key}」が重複しています`);

@@ -9,14 +9,18 @@
 //   registerFontkitへ渡して埋め込む（2026-12-06の実験）。TrueType系はOK、OpenType/CFF系（Noto CJK等）は
 //   ビューアが警告を出すので、候補の並びはTrueType系を先にしている。Macの候補は未確認（実機が要る）。
 // - 太字は疑似（同じ文字を少しずらして重ね描き）。pdf-libに太字の機能が無いため。
+//   斜体も疑似（日本語のOSフォントには斜体版が無いので、文字を12度傾けて描く xSkew）。
+//   下線・取り消し線は、描いた文字の幅に合わせて線を別に引く（複数行・縮小の時も、描いた行ごとの幅）。
+// - 色は "#RRGGBB"（shared/report-model.ts の parseHexColor）。検査済みの前提で、不正なら黒にする。
+// - 描く順は 塗りつぶし → 文字 → 罫線（塗りが文字や罫線を隠さないように）。
 // - 描画の時だけpdf-libを使う。レイアウトの計算（ページ割り当て）は shared/report-model.ts の純粋関数。
-import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { PDFDocument, rgb, degrees, type PDFFont, type PDFPage } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import {
-    pageSizeMm, planPages, formatValue, normalizeReportDef, checkReportDef, checkReportData, buildReportSchema,
-    type ReportDef, type ReportItem, type ReportTable,
+    pageSizeMm, planPages, formatValue, normalizeReportDef, checkReportDef, checkReportData, buildReportSchema, parseHexColor,
+    type ReportDef, type ReportItem, type ReportTable, type ReportTextStyle,
 } from "../shared/report-model";
 
 const MM = 72 / 25.4; // 1mm = 2.8346pt
@@ -104,7 +108,13 @@ const wrapChars = (font: PDFFont, text: string, size: number, maxW: number, maxL
     return out.slice(0, maxLines);
 };
 
-interface TextOpts { size: number; bold?: boolean; align?: "left" | "center" | "right"; overflow?: "clip" | "shrink"; lines?: number; }
+interface TextOpts {
+    size: number; bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; color?: string;
+    align?: "left" | "center" | "right"; overflow?: "clip" | "shrink"; lines?: number;
+}
+
+const colorOf = (c?: string) => { const v = parseHexColor(c); return v ? rgb(v[0], v[1], v[2]) : rgb(0, 0, 0); };
+const ITALIC_DEG = 12;
 
 // 枠(x,y,w,h mm、左上原点)の中へ文字を描く。単一行は縦中央。はみ出しは切り詰め/縮小、複数行は折り返し
 const drawTextBox = (page: PDFPage, pageHmm: number, font: PDFFont, text: string, x: number, y: number, w: number, h: number, o: TextOpts): void => {
@@ -134,16 +144,29 @@ const drawTextBox = (page: PDFPage, pageHmm: number, font: PDFFont, text: string
         // i行目のセル（上から数える）の縦中央に合わせる
         const cellBottom = bottom + boxH - cellH * (i + 1);
         const ty = cellBottom + (cellH - (asc + desc)) / 2 + desc;
-        page.drawText(ln, { x: tx, y: ty, size, font, color: rgb(0, 0, 0) });
-        if (o.bold) page.drawText(ln, { x: tx + 0.2 * MM, y: ty, size, font, color: rgb(0, 0, 0) });
+        const color = colorOf(o.color);
+        const skew = o.italic ? { xSkew: degrees(ITALIC_DEG) } : {};
+        page.drawText(ln, { x: tx, y: ty, size, font, color, ...skew });
+        if (o.bold) page.drawText(ln, { x: tx + 0.2 * MM, y: ty, size, font, color, ...skew });
+        // 下線は文字の少し下、取り消し線は文字の中ほど。太さは文字の大きさに比例（細すぎると見えない）
+        const th = Math.max(0.3, size * 0.06);
+        const deco = (yy: number) => page.drawLine({ start: { x: tx, y: yy }, end: { x: tx + tw + (o.bold ? 0.2 * MM : 0), y: yy }, thickness: th, color });
+        if (o.underline) deco(ty - size * 0.12);
+        if (o.strike) deco(ty + asc * 0.35);
     });
 };
 
-const drawLine = (page: PDFPage, pageHmm: number, x1: number, y1: number, x2: number, y2: number, weightMm: number): void => {
+const drawLine = (page: PDFPage, pageHmm: number, x1: number, y1: number, x2: number, y2: number, weightMm: number, color?: string): void => {
     page.drawLine({
         start: { x: x1 * MM, y: (pageHmm - y1) * MM }, end: { x: x2 * MM, y: (pageHmm - y2) * MM },
-        thickness: weightMm * MM, color: rgb(0, 0, 0),
+        thickness: weightMm * MM, color: colorOf(color),
     });
+};
+
+// 塗りつぶし（x,y,w,h mm、左上原点）
+const fillRect = (page: PDFPage, pageHmm: number, x: number, y: number, w: number, h: number, color?: string): void => {
+    if (!color || w <= 0 || h <= 0) return;
+    page.drawRectangle({ x: x * MM, y: (pageHmm - y - h) * MM, width: w * MM, height: h * MM, color: colorOf(color) });
 };
 
 // 帳票定義とデータからPDFのバイト列を作る。head=差し込み項目、tables=表名→行の配列。
@@ -184,62 +207,85 @@ export const renderReportPdf = async (defIn: ReportDef, head: Record<string, any
         const page = doc.addPage([pw * MM, ph * MM]);
         for (const it of layout.items || []) {
             if (it.type === "line") {
-                drawLine(page, ph, it.x, it.y, it.x + (it.w || 0), it.y + (it.h || 0), it.weight || 0.2);
+                drawLine(page, ph, it.x, it.y, it.x + (it.w || 0), it.y + (it.h || 0), it.weight || 0.2, it.color);
             } else if (it.type === "rect") {
-                const wgt = it.weight || 0.2, x2 = it.x + (it.w || 0), y2 = it.y + (it.h || 0);
-                drawLine(page, ph, it.x, it.y, x2, it.y, wgt); drawLine(page, ph, x2, it.y, x2, y2, wgt);
-                drawLine(page, ph, x2, y2, it.x, y2, wgt); drawLine(page, ph, it.x, y2, it.x, it.y, wgt);
+                const wgt = it.weight || 0.2, x2 = it.x + (it.w || 0), y2 = it.y + (it.h || 0), c = it.color;
+                fillRect(page, ph, it.x, it.y, it.w || 0, it.h || 0, it.fill);
+                drawLine(page, ph, it.x, it.y, x2, it.y, wgt, c); drawLine(page, ph, x2, it.y, x2, y2, wgt, c);
+                drawLine(page, ph, x2, y2, it.x, y2, wgt, c); drawLine(page, ph, it.x, y2, it.x, it.y, wgt, c);
             } else {
-                const font = await getFont(it.font || "gothic");
-                const size = it.size || 10;
+                const font = await getFont(it.font || def.style?.font || "gothic");
+                const size = it.size || def.style?.size || 10;
                 const text = itemText(it, pi + 1, plan.length);
                 // 幅・高さが無い部品（ラベル等）は、文字の大きさから決める
                 const w = it.w ?? (font.widthOfTextAtSize(text, size) / MM + 2);
                 const h = it.h ?? (size / MM) * 1.6;
-                drawTextBox(page, ph, font, text, it.x, it.y, w, h, { size, bold: it.bold, align: it.align, overflow: it.overflow, lines: it.lines });
+                drawTextBox(page, ph, font, text, it.x, it.y, w, h, {
+                    size, bold: it.bold, italic: it.italic, underline: it.underline, strike: it.strike, color: it.color,
+                    align: it.align, overflow: it.overflow, lines: it.lines,
+                });
             }
         }
         for (const t of layout.tables || []) {
             if (!Array.isArray(t.columns) || !t.columns.length) continue;
             const all = tables?.[t.name || ""] || [];
             // 書類ページの表は、渡された行をそのまま(行数の上限は検査済み)。一覧ページの表は、このページの分だけ
-            await drawTable(page, ph, t, layout.kind === "list" ? all.slice(pp.from, pp.to) : all, getFont);
+            await drawTable(page, ph, t, layout.kind === "list" ? all.slice(pp.from, pp.to) : all, getFont, def.style);
         }
     }
     return await doc.save();
 };
 
-const drawTable = async (page: PDFPage, pageHmm: number, t: ReportTable, rows: Record<string, any>[], getFont: (k: FontKind) => Promise<PDFFont>): Promise<void> => {
-    const font = await getFont("gothic");
-    const size = 9;
+const drawTable = async (
+    page: PDFPage, pageHmm: number, t: ReportTable, rows: Record<string, any>[],
+    getFont: (k: FontKind) => Promise<PDFFont>, defStyle?: ReportDef["style"],
+): Promise<void> => {
+    // 見出し・本文それぞれの文字: 表の指定 > 帳票全体の既定 > 組み込み（ゴシック・9pt）
+    const styleOf = (st?: ReportTextStyle) => ({
+        font: st?.font || defStyle?.font || "gothic" as FontKind,
+        size: st?.size || defStyle?.size || 9,
+    });
+    const hs = t.headerStyle || {}, bs = t.bodyStyle || {};
+    const hf = await getFont(styleOf(hs).font), bf = await getFont(styleOf(bs).font);
     const totalW = t.columns.reduce((s, c) => s + c.w, 0);
     const cap = Math.max(0, Math.floor(t.rows || 0));
     const bodyTop = t.y + t.headerH;
     const bottomY = bodyTop + t.rowH * cap;
+    // 塗りつぶし（文字・罫線より先に）: 見出しの背景、縞（odd=1,3,5行目=添字0,2,4 / even=2,4,6行目=添字1,3,5。空の行も塗る）
+    fillRect(page, pageHmm, t.x, t.y, totalW, t.headerH, t.headerFill);
+    if (t.stripe === "odd" || t.stripe === "even") {
+        const first = t.stripe === "odd" ? 0 : 1;
+        for (let r = first; r < cap; r += 2) fillRect(page, pageHmm, t.x, bodyTop + t.rowH * r, totalW, t.rowH, t.stripeColor || "#F0F0F0");
+    }
     // 列見出し
     let cx = t.x;
     for (const c of t.columns) {
-        drawTextBox(page, pageHmm, font, c.title || "", cx, t.y, c.w, t.headerH, { size, align: "center" });
+        drawTextBox(page, pageHmm, hf, c.title || "", cx, t.y, c.w, t.headerH, {
+            size: styleOf(hs).size, align: "center", bold: hs.bold, italic: hs.italic, underline: hs.underline, strike: hs.strike, color: hs.color,
+        });
         cx += c.w;
     }
     // 明細（行数の上限まで。空の行も罫線は引く）
     rows.slice(0, cap).forEach((row, ri) => {
         let x = t.x;
         for (const c of t.columns) {
-            drawTextBox(page, pageHmm, font, formatValue(row?.[c.key], c.format), x, bodyTop + t.rowH * ri, c.w, t.rowH, { size, align: c.align || "left" });
+            drawTextBox(page, pageHmm, bf, formatValue(row?.[c.key], c.format), x, bodyTop + t.rowH * ri, c.w, t.rowH, {
+                size: styleOf(bs).size, align: c.align || "left", bold: bs.bold, italic: bs.italic, underline: bs.underline, strike: bs.strike, color: bs.color,
+            });
             x += c.w;
         }
     });
     if (t.grid !== false) {
+        const gc = t.gridColor;
         // 横線: 上端、見出しの下、各行の下
-        drawLine(page, pageHmm, t.x, t.y, t.x + totalW, t.y, 0.2);
+        drawLine(page, pageHmm, t.x, t.y, t.x + totalW, t.y, 0.2, gc);
         for (let r = 0; r <= cap; r++) {
             const yy = bodyTop + t.rowH * r;
-            drawLine(page, pageHmm, t.x, yy, t.x + totalW, yy, 0.2);
+            drawLine(page, pageHmm, t.x, yy, t.x + totalW, yy, 0.2, gc);
         }
         // 縦線
         let vx = t.x;
-        drawLine(page, pageHmm, vx, t.y, vx, bottomY, 0.2);
-        for (const c of t.columns) { vx += c.w; drawLine(page, pageHmm, vx, t.y, vx, bottomY, 0.2); }
+        drawLine(page, pageHmm, vx, t.y, vx, bottomY, 0.2, gc);
+        for (const c of t.columns) { vx += c.w; drawLine(page, pageHmm, vx, t.y, vx, bottomY, 0.2, gc); }
     }
 };

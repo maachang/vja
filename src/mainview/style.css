@@ -2907,6 +2907,13 @@ select.pv-input option {
 .rpt-tcell { box-sizing: border-box; overflow: hidden; white-space: nowrap; font-size: 11px; color: #333; padding: 0 3px; display: flex; align-items: center; }
 .rpt-colhead { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
 .rpt-colhead span { flex: 1; }
+.rpt-color { display: flex; align-items: center; gap: 6px; }
+.rpt-color input[type=color] { width: 44px; height: 22px; padding: 1px 2px; cursor: pointer; border: 1px solid var(--border); border-radius: 2px; background: var(--bg3); }
+.rpt-dim { color: var(--text3); font-size: var(--ui-font-size); }
+.rpt-note { color: var(--text3); font-size: 11px; padding: 2px 8px 6px; }
+.rpt-tgs { display: flex; gap: 4px; }
+.rpt-tg { width: 26px; height: 22px; background: var(--bg3); color: var(--text2); border: 1px solid var(--border); border-radius: 2px; cursor: pointer; padding: 0; }
+.rpt-tg.on { background: var(--bg4); color: var(--accent); border-color: var(--accent); }
 .rpt-mini { background: var(--bg4); color: var(--text2); border: 1px solid var(--border); border-radius: 2px; cursor: pointer; padding: 0 6px; }
 
 /* 帳票のページ一覧（画面一覧パネルの「帳票」タブ。帳票の一覧の下に縦に並べる） */

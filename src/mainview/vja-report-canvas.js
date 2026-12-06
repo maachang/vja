@@ -18,6 +18,10 @@
    - 用紙サイズの表は src/shared/report-model.ts の PAGE_SIZES と同じ値（素の<script>は
      src/shared/*.ts をimportできないため複製。変える時は両方）。
    - プロパティ・ツールはcreateElementで作る（テンプレートやevtAttrに乗せない）。
+   - 文字の見た目（フォント・サイズ・色・B/I/U/S）の優先順位は PDF側（bun/report-pdf.ts）と同じ:
+     部品・表の指定 > 帳票全体の既定(rep.style) > 組み込み（部品=ゴシック10pt、表=ゴシック9pt）。
+     新しい部品にはフォント・サイズを書かない（書くと帳票全体の既定が効かなくなる）。未指定の値は、キーごと消す。
+   - 色は<input type="color">。ピッカー表示中に作り直すと閉じる環境があるため、反映は確定時(change)だけで行う。
 ═══════════════════════════════════════════════════════════════ */
 
 let _rptSel = -1;        // 選択中の部品（items の添字）
@@ -33,6 +37,18 @@ let _rptSnapOn = true;   // スナップ（グリッドの刻みに合わせる�
 const _RPT_SIZES = { A3: [297, 420], A4: [210, 297], A5: [148, 210], B4: [257, 364], B5: [182, 257], LETTER: [215.9, 279.4] };
 const _RPT_FONTS = [["gothic", "ゴシック"], ["mincho", "明朝"], ["mono", "等幅"]];
 const _RPT_CSS_FONTS = { gothic: "sans-serif", mincho: "serif", mono: "monospace" };
+
+// 文字の見た目をCSSにする（部品・表の見出し・表の本文で共通）。st={font,size,color,bold,italic,underline,strike}、
+// def={font,size}=未指定時に使う値（帳票全体の既定→組み込み）
+function _rptApplyText(el, st, def, k) {
+    const style = (_rptRep() || {}).style || {};
+    el.style.fontSize = (st.size || style.size || def.size) * (25.4 / 72) * k + "px";
+    el.style.fontFamily = _RPT_CSS_FONTS[st.font || style.font || def.font] || "sans-serif";
+    el.style.fontWeight = st.bold ? "bold" : "normal";
+    el.style.fontStyle = st.italic ? "italic" : "normal";
+    el.style.textDecoration = [st.underline ? "underline" : "", st.strike ? "line-through" : ""].filter(Boolean).join(" ") || "none";
+    el.style.color = st.color || "";
+}
 
 const _pxmm = () => (96 / 25.4) * _rptZoom;
 // 実際のスナップの刻み(mm)。0=スナップなし
@@ -231,12 +247,17 @@ function _rptFillTable(d, t, k) {
     d.style.top = (t.y || 0) * k + "px";
     d.style.width = sz.w * k + "px";
     d.style.height = sz.h * k + "px";
-    const bd = t.grid === false ? "none" : "1px solid #444";
-    const addRow = (h, cells) => {
+    const gc = t.gridColor || "#444";
+    const bd = t.grid === false ? "none" : "1px solid " + gc;
+    d.style.borderTopColor = gc; d.style.borderLeftColor = gc;
+    // fill=行の背景色、st=その行の文字の見た目（見出し=headerStyle。本文の行は空なので、文字は出ない）
+    const addRow = (h, cells, fill, st) => {
         const r = _rptEl("div", "rpt-trow");
         r.style.height = h * k + "px";
+        if (fill) r.style.background = fill;
         cells.forEach((c) => {
             const cell = _rptEl("div", "rpt-tcell", c.text);
+            _rptApplyText(cell, st, { font: "gothic", size: 9 }, k);
             cell.style.width = c.w * k + "px";
             cell.style.textAlign = c.align || "left";
             cell.style.borderRight = bd; cell.style.borderBottom = bd;
@@ -245,8 +266,10 @@ function _rptFillTable(d, t, k) {
         d.appendChild(r);
     };
     const cols = t.columns || [];
-    addRow(Number(t.headerH) || 0, cols.map((c) => ({ text: c.title || "", w: Number(c.w) || 0, align: "center" })));
-    for (let i = 0; i < (Number(t.rows) || 0); i++) addRow(Number(t.rowH) || 0, cols.map((c) => ({ text: "", w: Number(c.w) || 0, align: c.align })));
+    addRow(Number(t.headerH) || 0, cols.map((c) => ({ text: c.title || "", w: Number(c.w) || 0, align: "center" })), t.headerFill, t.headerStyle || {});
+    // 縞: odd=1,3,5行目（添字0,2,4）/ even=2,4,6行目（添字1,3,5）
+    const stripeOf = (i) => (t.stripe === "odd" ? i % 2 === 0 : t.stripe === "even" ? i % 2 === 1 : false);
+    for (let i = 0; i < (Number(t.rows) || 0); i++) addRow(Number(t.rowH) || 0, cols.map((c) => ({ text: "", w: Number(c.w) || 0, align: c.align })), stripeOf(i) ? t.stripeColor || "#F0F0F0" : "", t.bodyStyle || {});
     if (d.classList.contains("rpt-sel")) {
         // 列の境目（見出しの高さ）をドラッグすると、その列の幅が変わる
         let x = 0;
@@ -320,21 +343,22 @@ function _rptItemEl(it, i, k) {
         const svg = document.createElementNS(NS, "svg");
         svg.setAttribute("class", "rpt-svg");
         const w = (it.w || 0) * k, h = (it.h || 0) * k, sw = Math.max(1, (it.weight || 0.2) * k);
-        const mk = (stroke, width, ev) => {
+        // 塗りつぶし（枠のみ）は、線の下に別の要素で描く（クリックは線の上だけに効かせる）
+        const mk = (stroke, width, ev, fillRect) => {
             const e = document.createElementNS(NS, it.type === "line" ? "line" : "rect");
             if (it.type === "line") { e.setAttribute("x1", 0); e.setAttribute("y1", 0); e.setAttribute("x2", w); e.setAttribute("y2", h); }
             else { e.setAttribute("x", 0); e.setAttribute("y", 0); e.setAttribute("width", w); e.setAttribute("height", h); e.setAttribute("fill", "none"); }
+            if (fillRect) { e.setAttribute("fill", it.fill); e.setAttribute("pointer-events", "none"); }
             e.setAttribute("stroke", stroke); e.setAttribute("stroke-width", width);
             if (ev) e.setAttribute("pointer-events", "stroke");
             return e;
         };
-        svg.appendChild(mk("#000", sw, false));
+        if (it.type === "rect" && it.fill) svg.appendChild(mk("none", 0, false, true));
+        svg.appendChild(mk(it.color || "#000", sw, false));
         svg.appendChild(mk("transparent", Math.max(8, sw), true));
         d.appendChild(svg);
     }
-    d.style.fontSize = (it.size || 10) * (25.4 / 72) * k + "px";
-    d.style.fontFamily = _RPT_CSS_FONTS[it.font] || "sans-serif";
-    d.style.fontWeight = it.bold ? "bold" : "normal";
+    _rptApplyText(d, isVec ? {} : it, { font: "gothic", size: 10 }, k);
     d.style.textAlign = it.align || "left";
     d.style.whiteSpace = (it.lines || 1) > 1 ? "normal" : "nowrap";
     if (!isVec) d.textContent = it.type === "field" ? "{{" + (it.key || "") + "}}" : it.type === "pageno" ? it.format || "{page} / {pages}" : it.text || "";
@@ -386,8 +410,8 @@ function _rptAddItem(rep, type, x, y) {
     let it;
     if (type === "line") it = { type, x, y, w: 40, h: 0, weight: 0.2 };
     else if (type === "rect") it = { type, x, y, w: 40, h: 20, weight: 0.2 };
-    else if (type === "pageno") it = { type, x, y, w: 30, h: 6, font: "gothic", size: 10, bold: false, align: "center", format: "{page} / {pages}" };
-    else it = { type, x, y, w: 40, h: 6, font: "gothic", size: 10, bold: false, align: "left" };
+    else if (type === "pageno") it = { type, x, y, w: 30, h: 6, align: "center", format: "{page} / {pages}" };
+    else it = { type, x, y, w: 40, h: 6, align: "left" };
     if (type === "label") it.text = "ラベル";
     else if (type === "field") {
         // 差し込みの名称は帳票全体で1つのデータとして扱うので、新しい項目は、他のページとも重ならない名前にする
@@ -485,6 +509,54 @@ function _txtInput(value, onSet) {
     return i;
 }
 
+// 空欄なら「指定なし」（キーごと消す）にできる数値入力
+function _numInputOpt(value, onSet, min) {
+    const i = document.createElement("input");
+    i.className = "pv-input";
+    i.type = "number"; i.step = "0.5"; i.value = value ?? "";
+    if (min !== undefined) i.min = min;
+    i.addEventListener("change", () => {
+        if (i.value === "") { onSet(""); return; }
+        const n = Number(i.value);
+        if (!Number.isFinite(n)) { rptRender(); return; }
+        onSet(n);
+    });
+    return i;
+}
+
+// 色の入力（<input type="color">＋「指定なし」ボタン）。反映は確定時(change)だけ（ピッカー表示中に作り直さない）。
+// value=#RRGGBB（無ければ未指定）、shown=未指定の時にピッカーへ見せる色
+function _rptColorInput(value, shown, onSet) {
+    const w = _rptEl("div", "rpt-color");
+    const c = document.createElement("input");
+    c.type = "color"; c.value = value || shown;
+    c.addEventListener("change", () => onSet(c.value));
+    w.appendChild(c);
+    if (value) {
+        const b = _rptEl("button", "rpt-mini", "指定なし");
+        b.addEventListener("click", () => onSet(""));
+        w.appendChild(b);
+    } else w.appendChild(_rptEl("span", "rpt-dim", "指定なし"));
+    return w;
+}
+
+// 文字の見た目の行（フォント・サイズ・色・[B][I][U][S]）。部品・表の見出し・表の本文で共通。
+// st=値を持つオブジェクト、setFn(prop,値)=変更（""で指定なし＝キーごと消す）、def={font,size}=未指定時に実際に使われる値
+function _rptTextStyleRows(box, st, setFn, def) {
+    const style = (_rptRep() || {}).style || {};
+    box.appendChild(_rptRow("フォント", _rptSelect(_RPT_FONTS, st.font || style.font || def.font, (v) => setFn("font", v))));
+    box.appendChild(_rptRow("サイズ(pt)", _numInput(st.size || style.size || def.size, (n) => setFn("size", Math.max(1, n)), 1)));
+    box.appendChild(_rptRow("文字の色", _rptColorInput(st.color, "#000000", (v) => setFn("color", v))));
+    const tg = _rptEl("div", "rpt-tgs");
+    [["bold", "B", "太字", "font-weight:bold"], ["italic", "I", "斜体", "font-style:italic"], ["underline", "U", "下線", "text-decoration:underline"], ["strike", "S", "取り消し線", "text-decoration:line-through"]].forEach(([prop, ch, title, css]) => {
+        const b = _rptEl("button", "rpt-tg" + (st[prop] ? " on" : ""), ch);
+        b.title = title; b.style.cssText = css;
+        b.addEventListener("click", () => setFn(prop, st[prop] ? "" : true));
+        tg.appendChild(b);
+    });
+    box.appendChild(_rptRow("装飾", tg));
+}
+
 function _rptRenderProps(rep) {
     const box = $("rpt-props");
     box.innerHTML = "";
@@ -507,6 +579,17 @@ function _rptRenderProps(rep) {
         [["t", "余白 上(mm)"], ["r", "余白 右(mm)"], ["b", "余白 下(mm)"], ["l", "余白 左(mm)"]].forEach(([key, label]) => {
             box.appendChild(_rptRow(label, _numInput(mg[key] ?? 0, (n) => _rptChange(() => { (rep.page.margin || (rep.page.margin = {}))[key] = Math.max(0, n); }), 0)));
         });
+        // 帳票全体の既定の文字（部品・表で未指定の時に使う。優先順位は 部品・表の指定 > ここ > 組み込み）
+        box.appendChild(_rptEl("div", "psec", "文字の既定（帳票全体）"));
+        const st = rep.style || {};
+        const setDef = (prop, val) => _rptChange(() => {
+            const o = rep.style || (rep.style = {});
+            if (val === "" || val === undefined) delete o[prop]; else o[prop] = val;
+            if (!Object.keys(o).length) delete rep.style;
+        });
+        box.appendChild(_rptRow("フォント", _rptSelect([["", "指定なし(ゴシック)"], ..._RPT_FONTS], st.font || "", (v) => setDef("font", v))));
+        box.appendChild(_rptRow("サイズ(pt)", _numInputOpt(st.size, (n) => setDef("size", n === "" ? "" : Math.max(1, n)), 1)));
+        box.appendChild(_rptEl("div", "rpt-note", "部品・表で指定していない文字に使います。指定なしは、部品=10pt、表=9ptです。"));
         return;
     }
     const isVec = it.type === "line" || it.type === "rect";
@@ -525,10 +608,10 @@ function _rptRenderProps(rep) {
     box.appendChild(_rptRow(it.type === "line" ? "縦の長さ(mm)" : "高さ(mm)", _numInput(it.h, (n) => set("h", Math.max(minWH, n)), minWH)));
     if (isVec) {
         box.appendChild(_rptRow("線の太さ(mm)", _numInput(it.weight || 0.2, (n) => set("weight", Math.max(0.05, n)), 0.05)));
+        box.appendChild(_rptRow("線の色", _rptColorInput(it.color, "#000000", (v) => set("color", v))));
+        if (it.type === "rect") box.appendChild(_rptRow("塗りつぶし", _rptColorInput(it.fill, "#EEEEEE", (v) => set("fill", v))));
     } else {
-        box.appendChild(_rptRow("フォント", _rptSelect(_RPT_FONTS, it.font || "gothic", (v) => set("font", v))));
-        box.appendChild(_rptRow("サイズ(pt)", _numInput(it.size || 10, (n) => set("size", Math.max(1, n)), 1)));
-        box.appendChild(_rptRow("太字", _rptSelect([["0", "なし"], ["1", "あり"]], it.bold ? "1" : "0", (v) => set("bold", v === "1"))));
+        _rptTextStyleRows(box, it, set, { font: "gothic", size: 10 });
         box.appendChild(_rptRow("揃え", _rptSelect([["left", "左"], ["center", "中央"], ["right", "右"]], it.align || "left", (v) => set("align", v))));
         box.appendChild(_rptRow("はみ出し", _rptSelect([["", "指定なし"], ["clip", "切り詰め"], ["shrink", "縮小"]], it.overflow || "", (v) => set("overflow", v))));
         box.appendChild(_rptRow("行数", _numInput(it.lines || 1, (n) => set("lines", Math.max(1, Math.floor(n))), 1)));
@@ -562,6 +645,21 @@ function _rptRenderTableProps(box, rep) {
     // 書類ページ=行数(固定)、一覧ページ=1ページの件数（超えると、同じレイアウトが次のページへ繰り返される）
     box.appendChild(_rptRow(isList ? "1ページの件数" : "行数", _numInput(t.rows, (n) => tset((tt) => { tt.rows = Math.max(isList ? 1 : 0, Math.floor(n)); }), isList ? 1 : 0)));
     box.appendChild(_rptRow("罫線", _rptSelect([["1", "あり"], ["0", "なし"]], t.grid === false ? "0" : "1", (v) => tset((tt) => { tt.grid = v === "1"; }))));
+    box.appendChild(_rptRow("罫線の色", _rptColorInput(t.gridColor, "#000000", (v) => tset((tt) => { if (v) tt.gridColor = v; else delete tt.gridColor; }))));
+    // 色・縞（偶数行・奇数行を少し灰色にする等）
+    box.appendChild(_rptRow("見出しの背景", _rptColorInput(t.headerFill, "#DDDDDD", (v) => tset((tt) => { if (v) tt.headerFill = v; else delete tt.headerFill; }))));
+    box.appendChild(_rptRow("縞（行の色分け）", _rptSelect([["", "なし"], ["even", "偶数行（2,4,6…行目）"], ["odd", "奇数行（1,3,5…行目）"]], t.stripe || "", (v) => tset((tt) => { if (v) tt.stripe = v; else { delete tt.stripe; delete tt.stripeColor; } }))));
+    if (t.stripe) box.appendChild(_rptRow("縞の色", _rptColorInput(t.stripeColor, "#F0F0F0", (v) => tset((tt) => { if (v) tt.stripeColor = v; else delete tt.stripeColor; }))));
+    // 見出し・本文の文字（部品と同じ項目。指定なしは、帳票全体の既定→組み込み(9pt)）
+    const styleSetter = (key) => (prop, val) => tset((tt) => {
+        const o = tt[key] || (tt[key] = {});
+        if (val === "" || val === undefined) delete o[prop]; else o[prop] = val;
+        if (!Object.keys(o).length) delete tt[key];
+    });
+    box.appendChild(_rptEl("div", "psec", "見出しの文字"));
+    _rptTextStyleRows(box, t.headerStyle || {}, styleSetter("headerStyle"), { font: "gothic", size: 9 });
+    box.appendChild(_rptEl("div", "psec", "本文の文字"));
+    _rptTextStyleRows(box, t.bodyStyle || {}, styleSetter("bodyStyle"), { font: "gothic", size: 9 });
     (t.columns || []).forEach((c, ci) => {
         const head = _rptEl("div", "psec rpt-colhead");
         head.appendChild(_rptEl("span", "", "列 " + (ci + 1)));
