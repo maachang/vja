@@ -251,7 +251,7 @@ export const makeReportWrappers = (r: any) => {
 // 【AIメモ】field/cellなどの名前は、AIが書く vja.report.begin(...) の戻り値に対する呼び出し。vja.で始まらないため、
 //  生成コードのAPI名検査（getVjaApiWhitelist）には掛からない。
 export const makeReportDoc = (
-    schema: { fields: string[]; tables: { name: string; columns: string[]; limit: number }[] },
+    schema: { fields: string[]; computed?: string[]; tables: { name: string; columns: string[]; limit: number }[] },
     pdfFn: (data: { head: Record<string, any>; tables: Record<string, Record<string, any>[]> }, savePath?: string) => Promise<any>,
 ) => {
     const head: Record<string, any> = {};
@@ -273,6 +273,7 @@ export const makeReportDoc = (
     };
     return {
         field: (name: string, value: any) => {
+            if ((schema.computed || []).includes(name)) throw new Error(`差し込み「${name}」は税の集計で自動計算されるため、渡せません`);
             if (!schema.fields.includes(name)) throw new Error(`差し込み「${name}」はありません（ある名前: ${schema.fields.join(", ") || "なし"}）`);
             head[name] = value;
         },

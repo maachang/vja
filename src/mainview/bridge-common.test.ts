@@ -561,3 +561,18 @@ describe("makeReportWrappers", () => {
         await expect(w.begin("x")).rejects.toThrow("見つかりません");
     });
 });
+
+describe("makeReportDoc: 税の集計がある表", () => {
+    const mk = () => makeReportDoc(
+        { fields: ["customer"], computed: ["meisai_sum_all"], tables: [{ name: "meisai", columns: ["amount", "tax"], limit: -1 }] },
+        async () => ({ ok: true }),
+    );
+    test("amount・tax（表に列として無くても、schemaの列にある）を入力できる", () => {
+        const d = mk();
+        expect(() => { d.row("meisai", 0, { amount: 1000, tax: "標準" }); d.cell("meisai", 1, "amount", 500); }).not.toThrow();
+    });
+    test("自動計算される名前をfieldで渡すと、理由つきのエラー", () => {
+        expect(() => mk().field("meisai_sum_all", 1)).toThrow("自動計算");
+        expect(() => mk().field("customer", "A社")).not.toThrow();
+    });
+});
