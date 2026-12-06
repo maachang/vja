@@ -20,7 +20,7 @@
 // - 税の集計は表の tax（ReportTax）で持つ（report-tax.ts。計算・検査）。集計欄は、自動計算した値を差し込み項目で表示する。tax が無い表は従来どおり（headに入れた値を表示するだけ）。
 
 import { parseMarkup, markupFields } from "./report-markup";
-import { checkTaxDef } from "./report-tax";
+import { checkTaxDef, taxFieldNames } from "./report-tax";
 
 export type ReportFontKind = "gothic" | "mincho" | "mono";
 
@@ -93,6 +93,7 @@ export interface ReportItem {
     lines?: number;
     format?: string;
     weight?: number;
+    showOn?: "first" | "last"; // 一覧ページで、この部品を出すページ（first=その一覧の最初のページだけ、last=最後のページだけ。未指定=全ページ）。書類ページは1ページだけなので常に出る
 }
 
 export type ReportPageKind = "doc" | "list";
@@ -249,6 +250,7 @@ export const checkReportDef = (def: ReportDef): string[] => {
                 if (!it.src && !it.key) errs.push(`ページ${pi + 1}の部品${ii + 1}（画像）: 画像（src）か差し込み名（key）の指定が要ります`);
                 if (it.fit !== undefined && !["contain", "cover", "fill"].includes(it.fit)) errs.push(`ページ${pi + 1}の部品${ii + 1}（画像）: 収め方(fit)が不正です（contain/cover/fill）`);
             }
+            if (it.showOn !== undefined && it.showOn !== "first" && it.showOn !== "last") errs.push(`ページ${pi + 1}の部品${ii + 1}: 表示するページ(showOn)が不正です（first/last）`);
             if (it.flip !== undefined && typeof it.flip !== "boolean") errs.push(`ページ${pi + 1}の部品${ii + 1}: 向き(flip)は true/false で指定してください`);
             if (it.type === "qrcode" && !(it.text ?? "").trim()) errs.push(`ページ${pi + 1}の部品${ii + 1}（QRコード）: 内容(text)が空です`);
             chkColor(`ページ${pi + 1}の部品${ii + 1}`, it.color); chkColor(`ページ${pi + 1}の部品${ii + 1}の塗りつぶし`, it.fill); });
@@ -275,12 +277,14 @@ export const checkReportDef = (def: ReportDef): string[] => {
 
 // 帳票が持つ名前の一覧（vja.report.begin が取得する）。limit は、書類ページの表=行数(固定)、一覧ページの表=-1(上限なし)
 export interface ReportSchema {
-    fields: string[];
-    tables: { name: string; columns: string[]; limit: number; kind: ReportPageKind }[];
+    fields: string[];   // 差し込みの名称（自動計算される名前は含まない）
+    computed?: string[]; // 税の集計で自動計算される差し込み名（headに渡すとエラー。帳票に置くことはできる）
+    tables: { name: string; columns: string[]; limit: number; kind: ReportPageKind }[]; // 税の集計がある表のcolumnsには、表示しない行のキー tax も入る
 }
 export const buildReportSchema = (def: ReportDef): ReportSchema => {
     const fields: string[] = [];
     const tables: ReportSchema["tables"] = [];
+    const computed: string[] = [];
     for (const p of def.pages || []) {
         for (const it of p.items || []) {
             if (it.type === "field" && it.key && !fields.includes(it.key)) fields.push(it.key);
@@ -292,16 +296,19 @@ export const buildReportSchema = (def: ReportDef): ReportSchema => {
         }
         for (const t of tablesOf(p)) {
             if (!t.name) continue;
-            tables.push({ name: t.name, columns: (t.columns || []).map((c) => c.key), limit: p.kind === "list" ? -1 : Math.max(0, Math.floor(Number(t.rows) || 0)), kind: p.kind });
+            const cols = (t.columns || []).map((c) => c.key);
+            if (t.tax) { computed.push(...taxFieldNames(t)); if (!cols.includes("tax")) cols.push("tax"); }
+            tables.push({ name: t.name, columns: cols, limit: p.kind === "list" ? -1 : Math.max(0, Math.floor(Number(t.rows) || 0)), kind: p.kind });
         }
     }
-    return { fields, tables };
+    return { fields: fields.filter((f) => !computed.includes(f)), computed, tables };
 };
 
 // データ（head・tables）を、定義の名前一覧と照合する。誤りは全部まとめて返す（正しい名前の一覧を添える）
 export const checkReportData = (schema: ReportSchema, head: Record<string, any> | undefined, tables: Record<string, any> | undefined): string[] => {
     const errs: string[] = [];
     for (const k of Object.keys(head || {})) {
+        if ((schema.computed || []).includes(k)) { errs.push(`差し込み「${k}」は税の集計で自動計算されるため、渡せません`); continue; }
         if (!schema.fields.includes(k)) errs.push(`差し込み「${k}」はありません（ある名前: ${schema.fields.join(", ") || "なし"}）`);
     }
     for (const [tn, rows] of Object.entries(tables || {})) {
@@ -321,6 +328,12 @@ export const checkReportData = (schema: ReportSchema, head: Record<string, any> 
 
 // ページ割り当て。書類ページ=1ページ、一覧ページ=ceil(行数/1ページの件数)ページ（行が0でも1ページ）。
 // rowCountOf は、一覧ページの表のデータの行数を返す
+// 出力計画の i 番目のページが、同じページ定義から出るページの最初・最後か（部品の showOn 用）
+export const pageRole = (plan: PagePlan[], i: number): { first: boolean; last: boolean } => ({
+    first: i === 0 || plan[i - 1].pageIndex !== plan[i].pageIndex,
+    last: i === plan.length - 1 || plan[i + 1].pageIndex !== plan[i].pageIndex,
+});
+
 export const planPages = (pages: ReportPage[], rowCountOf: (t: ReportTable) => number): PagePlan[] => {
     if (!Array.isArray(pages) || pages.length === 0) throw new Error("帳票のページ定義(pages)が1つもありません");
     const out: PagePlan[] = [];

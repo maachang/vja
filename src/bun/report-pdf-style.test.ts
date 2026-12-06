@@ -303,3 +303,58 @@ describe("線の向き(flip)", () => {
         expect(checkReportDef(line({ flip: true }))).toEqual([]);
     });
 });
+
+describe("税の集計とページ指定(showOn)", () => {
+    const hasTxt = !spawnSync("pdftotext", ["-v"]).error;
+    const tx = hasFont && hasTxt ? test : test.skip;
+    const pageTexts = async (def: ReportDef, head: any, tables: any): Promise<string[]> => {
+        const dir = mkdtempSync(join(tmpdir(), "vja-tx-"));
+        try {
+            writeFileSync(join(dir, "a.pdf"), await renderReportPdf(def, head, tables));
+            const all = spawnSync("pdftotext", [join(dir, "a.pdf"), "-"]).stdout?.toString() ?? "";
+            return all.split("\f").slice(0, -1).map((s) => s.replace(/\s/g, ""));
+        } finally { rmSync(dir, { recursive: true, force: true }); }
+    };
+    const col = (key: string) => ({ key, title: key, w: 40 });
+    const mk = (classes: any[], items: any[] = [], rows = 2): ReportDef => ({
+        name: "x", page: { size: "A4" },
+        pages: [{ kind: "list", items, tables: [{ name: "meisai", x: 10, y: 30, headerH: 7, rowH: 7, rows, columns: [col("amount")], tax: { classes, mode: "exclusive", rounding: "floor" } }] }],
+    });
+    const std = [{ name: "標準", rate: 10 }];
+    const fld = (key: string, y = 100, showOn?: string): any => ({ type: "field", key, x: 10, y, w: 80, h: 8, showOn });
+
+    tx("自動計算した値を差し込み部品に出せる（headに渡さなくてよい）", async () => {
+        const [p] = await pageTexts(mk(std, [fld("meisai_sum_all")]), {}, { meisai: [{ amount: 1000 }, { amount: 234 }] });
+        expect(p).toContain("1357");
+    });
+    tx("showOn=last は最後のページだけ、first は最初のページだけに出る（3ページ=件数2で5行）", async () => {
+        const def = mk(std, [{ type: "label", text: "FIRSTONLY", x: 10, y: 10, showOn: "first" }, { type: "label", text: "LASTONLY", x: 10, y: 20, showOn: "last" }, { type: "label", text: "EVERY", x: 10, y: 15 }]);
+        const pages = await pageTexts(def, {}, { meisai: [1, 2, 3, 4, 5].map((n) => ({ amount: n })) });
+        expect(pages.length).toBe(3);
+        expect(pages.map((s) => s.includes("FIRSTONLY"))).toEqual([true, false, false]);
+        expect(pages.map((s) => s.includes("LASTONLY"))).toEqual([false, false, true]);
+        expect(pages.every((s) => s.includes("EVERY"))).toBe(true);
+    });
+    tx("1ページだけなら first・last の両方が出る", async () => {
+        const def = mk(std, [{ type: "label", text: "FIRSTONLY", x: 10, y: 10, showOn: "first" }, { type: "label", text: "LASTONLY", x: 10, y: 20, showOn: "last" }]);
+        const [p] = await pageTexts(def, {}, { meisai: [{ amount: 1 }] });
+        expect(p).toContain("FIRSTONLY"); expect(p).toContain("LASTONLY");
+    });
+    tx("混在: 区分別の小計・税額が使える。ページをまたいでもデータ全体で集計する", async () => {
+        const def = mk([{ name: "標準", rate: 10 }, { name: "軽減", rate: 8 }], [fld("meisai_sum_tax_軽減", 100, "last"), fld("meisai_sum_all", 120, "last")], 2);
+        const rows = [{ amount: 99, tax: "軽減" }, { amount: 99, tax: "軽減" }, { amount: 1000, tax: "標準" }];
+        const pages = await pageTexts(def, {}, { meisai: rows });
+        expect(pages.length).toBe(2);
+        expect(pages[1]).toContain("15"); expect(pages[1]).toContain("1313");
+        expect(pages[0]).not.toContain("1313");
+    });
+    tx("自動計算される名前をheadに渡すとエラー／行の誤りは行番号つきのエラー", async () => {
+        await expect(renderReportPdf(mk(std, [fld("meisai_sum_all")]), { meisai_sum_all: 1 }, { meisai: [{ amount: 1 }] })).rejects.toThrow("自動計算");
+        await expect(renderReportPdf(mk(std), {}, { meisai: [{ amount: 1, tax: "標準" }] })).rejects.toThrow("一律");
+        await expect(renderReportPdf(mk([...std, { name: "軽減", rate: 8 }]), {}, { meisai: [{ amount: 1 }] })).rejects.toThrow("税区分");
+    });
+    test("showOnの検査", () => {
+        const def: any = { name: "x", pages: [{ kind: "doc", items: [{ type: "label", text: "a", x: 0, y: 0, showOn: "middle" }] }] };
+        expect(checkReportDef(def).join()).toContain("showOn");
+    });
+});

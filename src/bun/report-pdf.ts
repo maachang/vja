@@ -21,9 +21,10 @@ import { join } from "path";
 import { makeQrMatrix } from "../shared/qr-matrix";
 import { parseMarkup, HEADING_SCALE, TEXTAREA_LINE_HEIGHT, BULLET_INDENT_MM } from "../shared/report-markup";
 import {
-    planPages, formatValue, normalizeReportDef, commonPageNoItem, checkReportDef, checkReportData, buildReportSchema, parseHexColor, pageDimsMm, pageTextDefault, fillPlain,
+    planPages, formatValue, normalizeReportDef, commonPageNoItem, checkReportDef, checkReportData, buildReportSchema, pageRole, parseHexColor, pageDimsMm, pageTextDefault, fillPlain,
     type ReportDef, type ReportItem, type ReportTable, type ReportTextStyle,
 } from "../shared/report-model";
+import { calcTaxSummary, checkTaxData } from "../shared/report-tax";
 
 const MM = 72 / 25.4; // 1mm = 2.8346pt
 
@@ -326,12 +327,17 @@ const drawQr = (page: PDFPage, pageHmm: number, text: string, x: number, y: numb
 
 // 帳票定義とデータからPDFのバイト列を作る。head=差し込み項目、tables=表名→行の配列。
 // 定義の形（表の名前・列名の重複など）とデータの名前は、描く前に検査し、誤りはまとめてエラーにする
-export const renderReportPdf = async (defIn: ReportDef, head: Record<string, any>, tables: Record<string, Record<string, any>[]>, opt: RenderOptions = {}): Promise<Uint8Array> => {
+export const renderReportPdf = async (defIn: ReportDef, headIn: Record<string, any>, tables: Record<string, Record<string, any>[]>, opt: RenderOptions = {}): Promise<Uint8Array> => {
     const def = normalizeReportDef(defIn);
     const defErrs = checkReportDef(def);
     if (defErrs.length) throw new Error(defErrs.join("\n"));
-    const dataErrs = checkReportData(buildReportSchema(def), head, tables);
-    if (dataErrs.length) throw new Error(dataErrs.join("\n"));
+    const dataErrs = checkReportData(buildReportSchema(def), headIn, tables);
+    // 税の集計がある表: 行を検査し、自動計算した値を差し込み(head)へ足す
+    const taxTables = def.pages.flatMap((p) => (p.tables || []).filter((t) => t.tax && t.name));
+    for (const t of taxTables) dataErrs.push(...checkTaxData(t, tables?.[t.name || ""]));
+    if (dataErrs.length) throw new Error(Array.from(new Set(dataErrs)).join("\n"));
+    const head: Record<string, any> = { ...headIn };
+    for (const t of taxTables) Object.assign(head, calcTaxSummary(t, tables?.[t.name || ""]));
     const platform = opt.platform || process.platform;
     const exists = opt.exists || existsSync;
     const readFile = opt.readFile || ((p: string) => new Uint8Array(readFileSync(p)));
@@ -365,7 +371,9 @@ export const renderReportPdf = async (defIn: ReportDef, head: Record<string, any
         const page = doc.addPage([pw * MM, ph * MM]);
         // 全ページ共通のページ番号（設定があれば、ページ番号の部品を1つ足して同じ描き方で描く）
         const common = commonPageNoItem(def, layout);
+        const role = pageRole(plan, pi);
         for (const it of common ? [...(layout.items || []), common] : layout.items || []) {
+            if ((it.showOn === "first" && !role.first) || (it.showOn === "last" && !role.last)) continue; // 一覧ページで、最初・最後のページだけに出す部品
             if (it.type === "line") {
                 // flip=右上から左下へ（外接枠の左下→右上）。未指定は左上→右下
                 drawLine(page, ph, it.x, it.flip ? it.y + (it.h || 0) : it.y, it.x + (it.w || 0), it.flip ? it.y : it.y + (it.h || 0), it.weight || 0.2, it.color);
