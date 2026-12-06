@@ -482,14 +482,27 @@
 
 ## 帳票のPDF生成 (vja.report.*)
 
-- 関数名: await vja.report.pdf(name, data, savePath):
-  - 説明: プロジェクトに登録した帳票（name=帳票名）と、データから、PDFを作る。レイアウト・1ページの明細の行数・改ページは帳票の定義が決めるので、行をページに分ける処理は書かない。合計や税額は帳票側では計算しない（レイアウトに表示欄があれば、自分で計算してdata.headに入れる）
+- 関数名: await vja.report.begin(name):
+  - 説明: プロジェクトに登録した帳票（name=帳票名）への入力を始め、入力用のオブジェクト`doc`を返す。帳票の名前一覧を取得するので、必ずawaitを付ける。ページ構成・1ページの行数・改ページは帳票の定義が決めるので、行をページに分ける処理は書かない。合計や税額は帳票側では計算しない（レイアウトに表示欄があれば、自分で計算してdoc.fieldで入れる）
   - 引数:
     - name: string - 帳票名
-    - data: { head: object, rows: object[] } - head=ヘッダ項目の値（項目キー→値）、rows=明細の行の配列（1行=列キー→値のオブジェクト）
+  - doc.field(差し込み名, 値): 差し込み項目（ヘッダ）の値を入れる（同期）
+  - doc.cell(表名, 行番号, 列名, 値): 表の1つのセルに値を入れる。行番号は0始まり（同期）
+  - doc.row(表名, 行番号, {列名: 値}): 表の1行をまとめて入れる（同期）
+  - doc.size(表名): 行数の上限が無い表（一覧ページの表。件数が多いと次のページへ続く）は-1、行数が決まっている表はその行数を返す（同期）
+  - doc.isLimited(表名): 行数に上限がある表ならtrueを返す（同期）
+  - await doc.pdf(保存先): PDFを作り、{ ok: boolean, path: string, error: string }を返す。保存先は省略可（省略すると一時ファイル。同名のファイルがあれば上書き）
+  - 注意: 差し込み名・表名・列名が帳票に無い、行数が決まっている表の範囲外の行番号を指定すると、エラー（例外）になる。名前は、帳票一覧に書かれたものを使う。PDFを開く・印刷するにはvja.os.open(path)を使う
+  - 使用例: "const doc = await vja.report.begin('請求書'); doc.field('客先', 'A社'); doc.cell('明細', 0, '品名', 'りんご'); doc.cell('明細', 0, '金額', 100); const r = await doc.pdf(); if (r.ok) await vja.os.open(r.path);"
+
+- 関数名: await vja.report.pdf(name, data, savePath):
+  - 説明: プロジェクトに登録した帳票と、データから、一度にPDFを作る。セルごとに入れる場合はvja.report.beginを使う。ルールはvja.report.beginと同じ（行をページに分けない。合計や税額は計算しない）
+  - 引数:
+    - name: string - 帳票名
+    - data: { head: object, tables: object } - head=差し込み項目の値（差し込み名→値）、tables=表の行（表名→行の配列。1行=列名→値のオブジェクト）
     - savePath: string - 保存先のファイルパス（省略可。省略すると一時ファイル）
-  - 戻り値: { ok: boolean, path: string, error: string } - 帳票名が無い等はok=false。PDFを開く・印刷するにはvja.os.open(path)を使う
-  - 使用例: "const r = await vja.report.pdf('請求書', { head: { to: '株式会社サンプル 御中', total: 3600 }, rows: [{ name: '商品A', qty: 3, price: 1200 }] }); if (r.ok) await vja.os.open(r.path);"
+  - 戻り値: { ok: boolean, path: string, error: string } - 帳票名や表名・列名の誤り等はok=false。PDFを開く・印刷するにはvja.os.open(path)を使う
+  - 使用例: "const r = await vja.report.pdf('請求書', { head: { 客先: 'A社' }, tables: { 明細: [{ 品名: 'りんご', 金額: 100 }] } }); if (r.ok) await vja.os.open(r.path);"
 
 ## イベントトリガー実行 (vja.trigger.*)
 

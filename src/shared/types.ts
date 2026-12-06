@@ -176,8 +176,13 @@ export type VjaRPCType = {
 
             // ── 帳票: 定義＋データからPDFを作る（ファイルへ書いてパスを返す） ──
             reportPdfRequest: {
-                params: { name: string; head?: Record<string, any>; rows?: Record<string, any>[]; savePath?: string; def?: any };
+                params: { name: string; head?: Record<string, any>; tables?: Record<string, any[]>; savePath?: string; def?: any };
                 response: { ok: boolean; path?: string; error?: string };
+            };
+            // ── 帳票: 名前一覧（差し込みの名称・表の名前・列名・行数。一覧ページの表は-1）。vja.report.beginが使う ──
+            reportSchemaRequest: {
+                params: { name: string };
+                response: { ok: boolean; schema?: { fields: string[]; tables: { name: string; columns: string[]; limit: number; kind: string }[] }; error?: string };
             };
 
             // ── アプリ情報取得 ────────────────────────────

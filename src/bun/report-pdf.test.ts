@@ -7,29 +7,30 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { PDFDocument } from "pdf-lib";
 import { fontCandidates, resolveFontFile, renderReportPdf } from "./report-pdf";
-import { makeReportPdfHandler } from "./report-handlers";
+import { makeReportPdfHandler, makeReportSchemaHandler } from "./report-handlers";
 import type { ReportDef } from "../shared/report-model";
 
 const hasFont = (() => { try { resolveFontFile(process.platform, "gothic"); return true; } catch { return false; } })();
 const t = hasFont ? test : test.skip;
 
 const cols = [
-    { key: "name", title: "品名", w: 90 },
-    { key: "qty", title: "数量", w: 25, align: "right" as const },
-    { key: "price", title: "単価", w: 35, align: "right" as const, format: "comma" as const },
+    { key: "品名", title: "品名", w: 90 },
+    { key: "数量", title: "数量", w: 25, align: "right" as const },
+    { key: "単価", title: "単価", w: 35, align: "right" as const, format: "comma" as const },
 ];
-const table = (rows: number) => ({ x: 20, y: 60, headerH: 8, rowH: 8, rows, columns: cols, grid: true });
+const table = (name: string, rows: number, y = 60) => ({ name, x: 20, y, headerH: 8, rowH: 8, rows, columns: cols, grid: true });
+const pageno = { type: "pageno" as const, x: 150, y: 280, w: 40, h: 6, align: "right" as const };
+// 1=書類(タイトル・客先・振込先3行) 2=一覧(明細。1ページ5件) 3=書類(合計)
 const def: ReportDef = {
     name: "請求書",
     page: { size: "A4" },
-    layouts: {
-        only: { items: [{ type: "label", text: "請求書", x: 20, y: 20, size: 20, bold: true }, { type: "field", key: "to", x: 20, y: 40, w: 100, h: 8 }], table: table(4) },
-        first: { items: [{ type: "label", text: "請求書", x: 20, y: 20, size: 20, bold: true }, { type: "field", key: "to", x: 20, y: 40, w: 100, h: 8 }, { type: "pageno", x: 150, y: 280, w: 40, h: 6, align: "right" }], table: table(5) },
-        rest: { items: [{ type: "pageno", x: 150, y: 280, w: 40, h: 6, align: "right" }], table: { ...table(15), y: 20 } },
-        last: { items: [{ type: "pageno", x: 150, y: 280, w: 40, h: 6, align: "right" }, { type: "field", key: "total", format: "comma", x: 150, y: 200, w: 40, h: 8, align: "right" }], table: { ...table(8), y: 20 } },
-    },
+    pages: [
+        { kind: "doc", items: [{ type: "label", text: "請求書", x: 20, y: 20, size: 20, bold: true }, { type: "field", key: "客先", x: 20, y: 40, w: 100, h: 8 }, pageno], tables: [table("振込先", 3)] },
+        { kind: "list", items: [pageno], tables: [table("明細", 5, 20)] },
+        { kind: "doc", items: [pageno, { type: "field", key: "合計", format: "comma", x: 150, y: 100, w: 40, h: 8, align: "right" }] },
+    ],
 };
-const rowsOf = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `商品${i + 1}`, qty: i + 1, price: 1200 * (i + 1) }));
+const rowsOf = (n: number) => Array.from({ length: n }, (_, i) => ({ 品名: `商品${i + 1}`, 数量: i + 1, 単価: 1200 * (i + 1) }));
 const pagesOf = async (bytes: Uint8Array) => (await PDFDocument.load(bytes)).getPageCount();
 
 describe("フォント解決", () => {
@@ -49,41 +50,52 @@ describe("フォント解決", () => {
 });
 
 describe("renderReportPdf", () => {
-    t("1ページで終わる（only=4行）", async () => {
-        const bytes = await renderReportPdf(def, { to: "株式会社テスト 御中" }, rowsOf(3));
-        expect(await pagesOf(bytes)).toBe(1);
+    t("明細が0〜5行なら3ページ（書類・一覧1ページ・書類）", async () => {
+        expect(await pagesOf(await renderReportPdf(def, { 客先: "A" }, { 明細: rowsOf(3) }))).toBe(3);
+        expect(await pagesOf(await renderReportPdf(def, {}, {}))).toBe(3);
+        expect(await pagesOf(await renderReportPdf(def, {}, { 明細: rowsOf(5) }))).toBe(3);
     });
-    t("行数に応じてページが増える（first5+rest15+last8）", async () => {
-        expect(await pagesOf(await renderReportPdf(def, {}, rowsOf(7)))).toBe(2);   // first5 + last2
-        expect(await pagesOf(await renderReportPdf(def, {}, rowsOf(14)))).toBe(3);  // first5 + rest9 + last0
-        expect(await pagesOf(await renderReportPdf(def, {}, rowsOf(35)))).toBe(4);  // first5 + rest15 + rest15 + last0
+    t("明細が1ページの件数(5)を超えると、一覧ページが繰り返される", async () => {
+        expect(await pagesOf(await renderReportPdf(def, {}, { 明細: rowsOf(6) }))).toBe(4);
+        expect(await pagesOf(await renderReportPdf(def, {}, { 明細: rowsOf(12) }))).toBe(5);
+        expect(await pagesOf(await renderReportPdf(def, {}, { 明細: rowsOf(1000) }))).toBe(2 + 200);
     });
     t("用紙の向きと大きさがPDFに反映される", async () => {
         const d2: ReportDef = { ...def, page: { size: "A4", orient: "landscape" } };
-        const doc = await PDFDocument.load(await renderReportPdf(d2, {}, rowsOf(1)));
+        const doc = await PDFDocument.load(await renderReportPdf(d2, {}, {}));
         const { width, height } = doc.getPage(0).getSize();
         expect(Math.round(width / 72 * 25.4)).toBe(297);
         expect(Math.round(height / 72 * 25.4)).toBe(210);
     });
-    t("未対応の用紙・レイアウト無しはエラー", async () => {
-        await expect(renderReportPdf({ ...def, page: { size: "A9" } }, {}, [])).rejects.toThrow("未対応の用紙サイズ");
-        await expect(renderReportPdf({ name: "x", layouts: {} }, {}, [])).rejects.toThrow("1つもありません");
+    t("未対応の用紙・ページ定義無し・名前の誤りはエラー（誤りはまとめて返る）", async () => {
+        await expect(renderReportPdf({ ...def, page: { size: "A9" } }, {}, {})).rejects.toThrow("未対応の用紙サイズ");
+        await expect(renderReportPdf({ name: "x", pages: [] }, {}, {})).rejects.toThrow("1つもありません");
+        await expect(renderReportPdf(def, { 客先2: "A" }, { 明細2: [] })).rejects.toThrow(/差し込み「客先2」.*\n.*表「明細2」/);
+        await expect(renderReportPdf(def, {}, { 振込先: [{}, {}, {}, {}] })).rejects.toThrow("3行までです");
     });
     test("フォントが無い環境では、探した場所を書いたエラーで失敗する（PDFを黙って作らない）", async () => {
-        await expect(renderReportPdf(def, {}, [], { exists: () => false })).rejects.toThrow("日本語フォント");
+        await expect(renderReportPdf(def, {}, {}, { exists: () => false })).rejects.toThrow("日本語フォント");
     });
-    t("PDFの文字が、日本語を含めて取り出せる（pdftotextがあれば）", async () => {
+    t("旧形式(layouts)の定義も、読み替えて描ける", async () => {
+        const old: any = { name: "旧", layouts: { first: { items: [], table: { x: 20, y: 20, headerH: 8, rowH: 8, rows: 3, columns: cols } } } };
+        expect(await pagesOf(await renderReportPdf(old, {}, { 明細: rowsOf(7) }))).toBe(3);
+    });
+    t("PDFの文字が、日本語を含めて取り出せる。通しページ番号が出る（pdftextがあれば）", async () => {
         const { spawnSync } = await import("child_process");
         if (spawnSync("pdftotext", ["-v"]).error) return;
         const dir = mkdtempSync(join(tmpdir(), "vja-rpt-"));
         try {
             const { writeFileSync } = await import("fs");
-            writeFileSync(join(dir, "a.pdf"), await renderReportPdf(def, { to: "株式会社テスト 御中" }, rowsOf(3)));
+            writeFileSync(join(dir, "a.pdf"), await renderReportPdf(def, { 客先: "株式会社テスト 御中", 合計: 7200 }, { 明細: rowsOf(7), 振込先: [{ 品名: "○○銀行" }] }));
             const out = spawnSync("pdftotext", ["-layout", join(dir, "a.pdf"), "-"], { encoding: "utf-8" }).stdout;
             expect(out).toContain("請求書");
             expect(out).toContain("株式会社テスト 御中");
-            expect(out).toContain("商品3");
+            expect(out).toContain("○○銀行");
+            expect(out).toContain("商品7");
             expect(out).toContain("3,600"); // 1200*3 の桁区切り
+            expect(out).toContain("7,200"); // 合計(3ページ目の書類)
+            expect(out).toContain("1 / 4");
+            expect(out).toContain("4 / 4");
         } finally { rmSync(dir, { recursive: true, force: true }); }
     });
 });
@@ -95,16 +107,16 @@ describe("renderReportPdf: 文字の収まり", () => {
         const dir = mkdtempSync(join(tmpdir(), "vja-rpt-"));
         try {
             const { writeFileSync } = await import("fs");
-            writeFileSync(join(dir, "a.pdf"), await renderReportPdf(d, head, []));
+            writeFileSync(join(dir, "a.pdf"), await renderReportPdf(d, head, {}));
             return spawnSync("pdftotext", ["-layout", join(dir, "a.pdf"), "-"], { encoding: "utf-8" }).stdout as string;
         } finally { rmSync(dir, { recursive: true, force: true }); }
     };
     t("幅を指定しないラベルは、末尾が欠けない（浮動小数点の誤差で切り詰めない）", async () => {
-        const d: ReportDef = { name: "x", layouts: { first: { items: [
+        const d: ReportDef = { name: "x", pages: [{ kind: "doc", items: [
             { type: "label", text: "請 求 書", x: 20, y: 20, size: 22, bold: true },
             { type: "label", text: "合計", x: 20, y: 40, size: 11 },
             { type: "label", text: "ご請求金額の合計", x: 20, y: 60, size: 17 },
-        ] } } };
+        ] }] };
         const out = await textOf(d);
         if (out === null) return;
         expect(out).toContain("請 求 書");
@@ -112,19 +124,19 @@ describe("renderReportPdf: 文字の収まり", () => {
         expect(out).toContain("ご請求金額の合計");
     });
     t("幅を指定した枠は、はみ出した分を切り詰める。縮小指定は最小60%まで縮める", async () => {
-        const d: ReportDef = { name: "x", layouts: { first: { items: [
+        const d: ReportDef = { name: "x", pages: [{ kind: "doc", items: [
             { type: "field", key: "a", x: 20, y: 20, w: 30, h: 7, size: 10 },
             { type: "field", key: "b", x: 20, y: 40, w: 30, h: 7, size: 10, overflow: "shrink" },
-        ] } } };
+        ] }] };
         const out = await textOf(d, { a: "あいうえおかきくけこさしすせそ", b: "あいうえお" });
         if (out === null) return;
         expect(out).not.toContain("あいうえおかきくけこさしすせそ"); // 切り詰められる
         expect(out).toContain("あいうえお");                       // 縮小で収まる
     });
     t("複数行(lines)は、枠の幅で折り返し、行数の上限を超えた分は切り詰める", async () => {
-        const d: ReportDef = { name: "x", layouts: { first: { items: [
+        const d: ReportDef = { name: "x", pages: [{ kind: "doc", items: [
             { type: "field", key: "n", x: 20, y: 20, w: 20, h: 30, size: 10, lines: 2 },
-        ] } } };
+        ] }] };
         const out = await textOf(d, { n: "あいうえおかきくけこさしすせそたちつてと" });
         if (out === null) return;
         const lines = out.split("\n").filter((l) => /[あ-ん]/.test(l));
@@ -141,33 +153,55 @@ describe("makeReportPdfHandler", () => {
         expect(r.error).toContain("納品書");
         expect(r.error).toContain("請求書");
     });
-    test("rowsが配列でないとエラー", async () => {
-        const r = await makeReportPdfHandler(() => reports)({ name: "請求書", rows: "x" as any });
+    test("tablesがオブジェクトでない・表の行が配列でないとエラー", async () => {
+        const h = makeReportPdfHandler(() => reports);
+        expect((await h({ name: "請求書", tables: [] as any })).ok).toBe(false);
+        const r = await h({ name: "請求書", tables: { 明細: "x" as any } });
         expect(r.ok).toBe(false);
+        expect(r.error).toContain("配列");
+    });
+    test("名前の誤りは、有効な名前を添えたエラーになり、ファイルは作られない", async () => {
+        const r = await makeReportPdfHandler(() => reports)({ name: "請求書", head: { 客先2: "A" }, tables: { 明細: [{ 品名2: 1 }] } });
+        expect(r.ok).toBe(false);
+        expect(r.error).toContain("ある名前: 客先");
+        expect(r.error).toContain("ある列: 品名, 数量, 単価");
     });
     t("defを渡すと、登録済みの帳票ではなくその定義で描く（デザイナーのプレビュー）", async () => {
         const dir = mkdtempSync(join(tmpdir(), "vja-rpt-"));
         try {
             const p1 = join(dir, "d.pdf");
             // reportsは空でも、defがあれば作れる
-            const r = await makeReportPdfHandler(() => [])({ name: "未保存", def: { ...def, name: "未保存" }, head: { to: "A" }, rows: rowsOf(2), savePath: p1 });
+            const r = await makeReportPdfHandler(() => [])({ name: "未保存", def: { ...def, name: "未保存" }, head: { 客先: "A" }, tables: { 明細: rowsOf(2) }, savePath: p1 });
             expect(r).toEqual({ ok: true, path: p1 });
             expect(existsSync(p1)).toBe(true);
         } finally { rmSync(dir, { recursive: true, force: true }); }
     });
-    t("保存先を指定するとそこへ書き、省略すると一時ファイルへ書いてパスを返す", async () => {
+    t("保存先を指定するとそこへ書き(同名は上書き)、省略すると一時ファイルへ書いてパスを返す", async () => {
         const dir = mkdtempSync(join(tmpdir(), "vja-rpt-"));
         try {
             const h = makeReportPdfHandler(() => reports);
             const p1 = join(dir, "sub", "a.pdf");
-            const r1 = await h({ name: "請求書", head: { to: "A" }, rows: rowsOf(2), savePath: p1 });
+            const r1 = await h({ name: "請求書", head: { 客先: "A" }, tables: { 明細: rowsOf(2) }, savePath: p1 });
             expect(r1).toEqual({ ok: true, path: p1 });
             expect(existsSync(p1)).toBe(true);
-            const r2 = await h({ name: "請求書", rows: rowsOf(2) });
+            const r1b = await h({ name: "請求書", tables: { 明細: rowsOf(7) }, savePath: p1 }); // 上書き
+            expect(r1b.ok).toBe(true);
+            const r2 = await h({ name: "請求書", tables: { 明細: rowsOf(2) } });
             expect(r2.ok).toBe(true);
             expect(r2.path).toMatch(/vja-report-.*\.pdf$/);
             expect(readFileSync(r2.path!).subarray(0, 4).toString()).toBe("%PDF");
             rmSync(r2.path!, { force: true });
         } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+});
+
+describe("makeReportSchemaHandler", () => {
+    test("帳票の名前一覧を返す。未登録の名前はエラー", async () => {
+        const h = makeReportSchemaHandler(() => [def]);
+        const r: any = await h({ name: "請求書" });
+        expect(r.ok).toBe(true);
+        expect(r.schema.fields).toEqual(["客先", "合計"]);
+        expect(r.schema.tables.map((x: any) => `${x.name}:${x.limit}`)).toEqual(["振込先:3", "明細:-1"]);
+        expect((await h({ name: "x" })).ok).toBe(false);
     });
 });

@@ -2908,3 +2908,9 @@ select.pv-input option {
 .rpt-colhead { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
 .rpt-colhead span { flex: 1; }
 .rpt-mini { background: var(--bg4); color: var(--text2); border: 1px solid var(--border); border-radius: 2px; cursor: pointer; padding: 0 6px; }
+
+/* 帳票のページ一覧（画面一覧パネルの「帳票」タブ。帳票の一覧の下に縦に並べる） */
+#report-list { flex: 1; min-height: 0; overflow-y: auto; }
+.rp-pages { margin-top: 6px; border-top: 1px solid var(--border); }
+.rp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; padding: 4px 6px; color: var(--text3); font-size: var(--ui-font-size); }
+.rp-head span { flex-basis: 100%; }

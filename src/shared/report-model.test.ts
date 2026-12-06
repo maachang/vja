@@ -1,13 +1,23 @@
 // src/shared/report-model.test.ts
-// 帳票モデルの用紙サイズ・レイアウト選択・ページ割り当て・書式のユニットテスト
+// 帳票モデルの用紙サイズ・旧形式の読み替え・定義の検査・名前の照合・ページ割り当て・書式のユニットテスト
 import { describe, test, expect } from "bun:test";
-import { pageSizeMm, resolveLayout, planPages, formatValue, type ReportDef } from "./report-model";
+import {
+    pageSizeMm, normalizeReportDef, checkReportDef, buildReportSchema, checkReportData, planPages, formatValue,
+    type ReportDef, type ReportTable,
+} from "./report-model";
 
-const T = (rows: number) => ({ x: 10, y: 50, headerH: 8, rowH: 8, rows, columns: [{ key: "a", title: "A", w: 50 }] });
-const full: ReportDef["layouts"] = {
-    only: { table: T(4) }, first: { table: T(5) }, rest: { table: T(15) }, last: { table: T(8) },
+const T = (name: string, rows: number, cols = ["品名", "金額"]): ReportTable => ({
+    name, x: 10, y: 50, headerH: 8, rowH: 8, rows, columns: cols.map((c) => ({ key: c, title: c, w: 50 })),
+});
+// 1=書類(振込先3行) 2=一覧(明細。1ページ5件) 3=書類(合計)
+const def: ReportDef = {
+    name: "請求書",
+    pages: [
+        { kind: "doc", items: [{ type: "field", key: "客先", x: 0, y: 0 }], tables: [T("振込先", 3, ["銀行名"])] },
+        { kind: "list", items: [{ type: "field", key: "請求番号", x: 0, y: 0 }], tables: [T("明細", 5)] },
+        { kind: "doc", items: [{ type: "field", key: "請求番号", x: 0, y: 0 }, { type: "field", key: "合計", x: 0, y: 10 }] },
+    ],
 };
-const plan = (layouts: ReportDef["layouts"], n: number) => planPages(layouts, n).map((p) => `${p.kind}:${p.from}-${p.to}`);
 
 describe("pageSizeMm", () => {
     test("A4縦・横、自由指定", () => {
@@ -21,75 +31,109 @@ describe("pageSizeMm", () => {
     });
 });
 
-describe("resolveLayout: 省略時の代わり", () => {
-    test("firstだけなら、全ての種類がfirst", () => {
-        const f = { table: T(5) };
-        for (const k of ["only", "first", "rest", "last"] as const) expect(resolveLayout({ first: f }, k)).toBe(f);
+describe("normalizeReportDef: 旧形式の読み替え", () => {
+    test("新形式はそのまま", () => {
+        expect(normalizeReportDef(def)).toBe(def);
     });
-    test("restが無ければfirst、lastが無ければrest、onlyが無ければlast→first", () => {
-        const first = { table: T(5) }, rest = { table: T(15) }, last = { table: T(8) };
-        expect(resolveLayout({ first, last }, "rest")).toBe(first);
-        expect(resolveLayout({ first, rest }, "last")).toBe(rest);
-        expect(resolveLayout({ first, rest, last }, "only")).toBe(last);
-        expect(resolveLayout({ first, rest }, "only")).toBe(first);
+    test("onlyがあれば書類ページ1つ（表の名前は「明細」）", () => {
+        const old = { name: "x", layouts: { only: { items: [{ type: "label", text: "a", x: 0, y: 0 }], table: { x: 0, y: 0, headerH: 5, rowH: 5, rows: 4, columns: [] } }, first: {} } };
+        const n = normalizeReportDef(old);
+        expect(n.pages.length).toBe(1);
+        expect(n.pages[0].kind).toBe("doc");
+        expect(n.pages[0].tables?.[0].name).toBe("明細");
+        expect((n as any).layouts).toBeUndefined();
+    });
+    test("onlyが無ければ、firstを一覧ページ1つ（表が無ければ書類ページ）", () => {
+        const a = normalizeReportDef({ name: "x", layouts: { first: { table: { x: 0, y: 0, headerH: 5, rowH: 5, rows: 5, columns: [] } }, rest: {} } });
+        expect(a.pages.map((p) => p.kind)).toEqual(["list"]);
+        const b = normalizeReportDef({ name: "x", layouts: { first: { items: [] } } });
+        expect(b.pages.map((p) => p.kind)).toEqual(["doc"]);
     });
 });
 
-describe("planPages: first=5行/rest=15行/last=8行/only=4行", () => {
-    test("1ページで終わる（only=4行以下）", () => {
-        expect(plan(full, 0)).toEqual(["only:0-0"]);
-        expect(plan(full, 4)).toEqual(["only:0-4"]);
+describe("checkReportDef", () => {
+    test("正しい定義はエラー無し", () => {
+        expect(checkReportDef(def)).toEqual([]);
     });
-    test("onlyに入らず、firstに入る行数は first＋集計だけの last（行0）", () => {
-        expect(plan(full, 5)).toEqual(["first:0-5", "last:5-5"]);
+    test("ページが無い・表の名前なし・重複・一覧ページに表が2つ・列名重複", () => {
+        expect(checkReportDef({ name: "x", pages: [] }).length).toBe(1);
+        const e = checkReportDef({
+            name: "x",
+            pages: [
+                { kind: "doc", tables: [{ ...T("A", 1), name: undefined }, T("B", 1, ["c", "c"])] },
+                { kind: "list", tables: [T("B", 1), T("C", 1)] },
+            ],
+        });
+        expect(e.join("\n")).toContain("名前がありません");
+        expect(e.join("\n")).toContain("列名「c」が重複");
+        expect(e.join("\n")).toContain("表の名前「B」が重複");
+        expect(e.join("\n")).toContain("一覧ページなので、表は1つだけ");
     });
-    test("残りがlastに入る", () => {
-        expect(plan(full, 7)).toEqual(["first:0-5", "last:5-7"]);
-        expect(plan(full, 13)).toEqual(["first:0-5", "last:5-13"]);
+});
+
+describe("buildReportSchema", () => {
+    test("差し込みの名称（重複なし）と、表の名前・列名・行数(一覧は-1)", () => {
+        const s = buildReportSchema(def);
+        expect(s.fields).toEqual(["客先", "請求番号", "合計"]);
+        expect(s.tables).toEqual([
+            { name: "振込先", columns: ["銀行名"], limit: 3, kind: "doc" },
+            { name: "明細", columns: ["品名", "金額"], limit: -1, kind: "list" },
+        ]);
     });
-    test("残りがlastに入り切らないと、途中のページ(rest)を挟む", () => {
-        expect(plan(full, 14)).toEqual(["first:0-5", "rest:5-14", "last:14-14"]);
-        expect(plan(full, 20)).toEqual(["first:0-5", "rest:5-20", "last:20-20"]);
-        expect(plan(full, 22)).toEqual(["first:0-5", "rest:5-20", "last:20-22"]);
-        expect(plan(full, 35)).toEqual(["first:0-5", "rest:5-20", "rest:20-35", "last:35-35"]);
+});
+
+describe("checkReportData", () => {
+    const s = buildReportSchema(def);
+    test("正しいデータはエラー無し", () => {
+        expect(checkReportData(s, { 客先: "A" }, { 明細: [{ 品名: "a", 金額: 1 }], 振込先: [{ 銀行名: "x" }] })).toEqual([]);
+        expect(checkReportData(s, undefined, undefined)).toEqual([]);
     });
-    test("全ての明細行が、順に1回ずつ割り当たる", () => {
-        for (let n = 0; n < 80; n++) {
-            const ps = planPages(full, n);
+    test("存在しない差し込み・表・列は、有効な名前を添えて、まとめて返す", () => {
+        const e = checkReportData(s, { 客先2: "A" }, { 明細2: [], 明細: [{ 品名2: 1 }] }).join("\n");
+        expect(e).toContain("差し込み「客先2」はありません（ある名前: 客先, 請求番号, 合計）");
+        expect(e).toContain("表「明細2」はありません（ある表: 振込先, 明細）");
+        expect(e).toContain("表「明細」に列「品名2」はありません（ある列: 品名, 金額）");
+    });
+    test("行数固定の表は上限を超えるとエラー、一覧の表は何行でもよい", () => {
+        expect(checkReportData(s, {}, { 振込先: [{}, {}, {}, {}] }).join("\n")).toContain("3行までです");
+        expect(checkReportData(s, {}, { 明細: Array.from({ length: 1000 }, () => ({})) })).toEqual([]);
+    });
+    test("行が配列でない・オブジェクトでない", () => {
+        expect(checkReportData(s, {}, { 明細: "x" as any }).join("")).toContain("配列");
+        expect(checkReportData(s, {}, { 明細: [1 as any] }).join("")).toContain("オブジェクトではありません");
+    });
+});
+
+describe("planPages: 書類=1ページ、一覧=件数に応じて繰り返し", () => {
+    const plan = (n: number) => planPages(def.pages, () => n).map((p) => `${p.pageIndex}:${p.from}-${p.to}`);
+    test("行が0でも、一覧は1ページ", () => {
+        expect(plan(0)).toEqual(["0:0-0", "1:0-0", "2:0-0"]);
+    });
+    test("1ページの件数(5)以内なら1ページ、超えると次のページ", () => {
+        expect(plan(5)).toEqual(["0:0-0", "1:0-5", "2:0-0"]);
+        expect(plan(6)).toEqual(["0:0-0", "1:0-5", "1:5-6", "2:0-0"]);
+        expect(plan(12)).toEqual(["0:0-0", "1:0-5", "1:5-10", "1:10-12", "2:0-0"]);
+    });
+    test("全ての行が、順に1回ずつ割り当たる", () => {
+        for (let n = 0; n < 60; n++) {
+            const ps = planPages(def.pages, () => n).filter((p) => p.pageIndex === 1);
             let pos = 0;
             for (const p of ps) { expect(p.from).toBe(pos); pos = p.to; }
             expect(pos).toBe(n);
         }
     });
-});
-
-describe("planPages: lastが無い定義（first=5行/rest=15行）", () => {
-    const L: ReportDef["layouts"] = { first: { table: T(5) }, rest: { table: T(15) } };
-    test("firstに入る行数なら1ページ", () => { expect(plan(L, 5)).toEqual(["only:0-5"]); });
-    test("超えたら途中のページを重ねる（空の最終ページは作らない）", () => {
-        expect(plan(L, 6)).toEqual(["first:0-5", "rest:5-6"]);
-        expect(plan(L, 20)).toEqual(["first:0-5", "rest:5-20"]);
-        expect(plan(L, 21)).toEqual(["first:0-5", "rest:5-20", "rest:20-21"]);
-    });
-});
-
-describe("planPages: 不正な定義", () => {
-    test("レイアウトが1つも無い", () => { expect(() => planPages({}, 3)).toThrow("1つもありません"); });
-    test("途中のページの明細行数が0で、行が余る", () => {
-        expect(() => planPages({ first: { table: T(2) }, rest: { table: T(0) } }, 5)).toThrow("明細行数が0");
+    test("ページ定義が無い・一覧の件数が0はエラー", () => {
+        expect(() => planPages([], () => 0)).toThrow("1つもありません");
+        expect(() => planPages([{ kind: "list", tables: [T("明細", 0)] }], () => 3)).toThrow("件数(rows)が0");
     });
 });
 
 describe("formatValue", () => {
-    test("comma: 桁区切り。数値文字列も対象、数値でなければそのまま", () => {
+    test("桁区切り・非数値・空", () => {
         expect(formatValue(1234567, "comma")).toBe("1,234,567");
-        expect(formatValue("1200", "comma")).toBe("1,200");
+        expect(formatValue("1,200", "comma")).toBe("1,200");
         expect(formatValue("abc", "comma")).toBe("abc");
-        expect(formatValue("", "comma")).toBe("");
-    });
-    test("書式なしは文字列化、null/undefinedは空", () => {
-        expect(formatValue(12)).toBe("12");
         expect(formatValue(null)).toBe("");
-        expect(formatValue(undefined, "comma")).toBe("");
+        expect(formatValue(12)).toBe("12");
     });
 });

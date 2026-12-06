@@ -31,7 +31,7 @@ import {
     dirCreateHandler, dirDeleteHandler, dirListHandler, dirExistsHandler,
 } from "./fs-rpc-handlers";
 import { osOpenHandler, osRunHandler } from "./os-handlers";
-import { makeReportPdfHandler } from "./report-handlers";
+import { makeReportPdfHandler, makeReportSchemaHandler } from "./report-handlers";
 import {
     _VJA_PASSPHRASE, _decrypt, _deriveKey, decryptCredential,
     setProjectData, setFormHtmlPathResolver, setCloudInfras, setVjaPass,
@@ -472,6 +472,7 @@ const vjaRPC = BrowserView.defineRPC<VjaRPCType>({
             // ══ 帳票（PDF生成） ═══════════════
             // _currentProjectReportsはESMのライブバインディング。実行・読み込みで更新された値を、呼び出し時に読む
             reportPdfRequest: makeReportPdfHandler(() => _currentProjectReports),
+            reportSchemaRequest: makeReportSchemaHandler(() => _currentProjectReports),
 
             // ══ アプリ情報 ════════════════════════════
 

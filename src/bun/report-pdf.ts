@@ -15,7 +15,7 @@ import fontkit from "@pdf-lib/fontkit";
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import {
-    pageSizeMm, planPages, resolveLayout, formatValue,
+    pageSizeMm, planPages, formatValue, normalizeReportDef, checkReportDef, checkReportData, buildReportSchema,
     type ReportDef, type ReportItem, type ReportTable,
 } from "../shared/report-model";
 
@@ -146,13 +146,19 @@ const drawLine = (page: PDFPage, pageHmm: number, x1: number, y1: number, x2: nu
     });
 };
 
-// 帳票定義とデータからPDFのバイト列を作る。head=ヘッダ項目、rows=明細の行
-export const renderReportPdf = async (def: ReportDef, head: Record<string, any>, rows: Record<string, any>[], opt: RenderOptions = {}): Promise<Uint8Array> => {
+// 帳票定義とデータからPDFのバイト列を作る。head=差し込み項目、tables=表名→行の配列。
+// 定義の形（表の名前・列名の重複など）とデータの名前は、描く前に検査し、誤りはまとめてエラーにする
+export const renderReportPdf = async (defIn: ReportDef, head: Record<string, any>, tables: Record<string, Record<string, any>[]>, opt: RenderOptions = {}): Promise<Uint8Array> => {
+    const def = normalizeReportDef(defIn);
+    const defErrs = checkReportDef(def);
+    if (defErrs.length) throw new Error(defErrs.join("\n"));
+    const dataErrs = checkReportData(buildReportSchema(def), head, tables);
+    if (dataErrs.length) throw new Error(dataErrs.join("\n"));
     const platform = opt.platform || process.platform;
     const exists = opt.exists || existsSync;
     const readFile = opt.readFile || ((p: string) => new Uint8Array(readFileSync(p)));
     const { w: pw, h: ph } = pageSizeMm(def.page);
-    const plan = planPages(def.layouts, rows.length);
+    const plan = planPages(def.pages, (t) => (tables?.[t.name || ""] || []).length);
     const doc = await PDFDocument.create();
     const fonts = new Map<FontKind, PDFFont>();
     const getFont = async (kind: FontKind): Promise<PDFFont> => {
@@ -174,7 +180,7 @@ export const renderReportPdf = async (def: ReportDef, head: Record<string, any>,
 
     for (let pi = 0; pi < plan.length; pi++) {
         const pp = plan[pi];
-        const layout = resolveLayout(def.layouts, pp.kind);
+        const layout = def.pages[pp.pageIndex];
         const page = doc.addPage([pw * MM, ph * MM]);
         for (const it of layout.items || []) {
             if (it.type === "line") {
@@ -193,8 +199,12 @@ export const renderReportPdf = async (def: ReportDef, head: Record<string, any>,
                 drawTextBox(page, ph, font, text, it.x, it.y, w, h, { size, bold: it.bold, align: it.align, overflow: it.overflow, lines: it.lines });
             }
         }
-        const t = layout.table;
-        if (t && Array.isArray(t.columns) && t.columns.length) await drawTable(page, ph, t, rows.slice(pp.from, pp.to), getFont);
+        for (const t of layout.tables || []) {
+            if (!Array.isArray(t.columns) || !t.columns.length) continue;
+            const all = tables?.[t.name || ""] || [];
+            // 書類ページの表は、渡された行をそのまま(行数の上限は検査済み)。一覧ページの表は、このページの分だけ
+            await drawTable(page, ph, t, layout.kind === "list" ? all.slice(pp.from, pp.to) : all, getFont);
+        }
     }
     return await doc.save();
 };

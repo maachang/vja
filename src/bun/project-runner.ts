@@ -15,7 +15,7 @@ import {
     dirCreateHandler, dirDeleteHandler, dirListHandler, dirExistsHandler,
 } from "./fs-rpc-handlers";
 import { osOpenHandler, osRunHandler } from "./os-handlers";
-import { makeReportPdfHandler } from "./report-handlers";
+import { makeReportPdfHandler, makeReportSchemaHandler } from "./report-handlers";
 import { buildRuntimeErrorReport } from "./runtime-error-snippet";
 
 // 実行フォームのHTML内に自前描画しているカスタムタイトルバーの高さ(px)。
@@ -425,6 +425,7 @@ export const openProjectWindow = async (htmlPath: string, w: number, h: number, 
                 osOpenRequest: osOpenHandler,
                 osRunRequest: osRunHandler,
                 reportPdfRequest: makeReportPdfHandler(() => _currentProjectReports),
+                reportSchemaRequest: makeReportSchemaHandler(() => _currentProjectReports),
 
                 getCloudInfrasRequest: async () => {
                     // クレデンシャルは getDecryptedCredentialRequest で個別取得するため、ここでは復号しない

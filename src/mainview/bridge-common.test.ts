@@ -11,6 +11,8 @@ import {
     makeFileWrappers,
     makeDirWrappers,
     makeDialogHelpers,
+    makeReportWrappers,
+    makeReportDoc,
     bytesToBase64,
     base64ToBytes,
     makeFetchProxy,
@@ -479,5 +481,83 @@ describe("addRuntimeError", () => {
         const copy = JSON.stringify(orig);
         addRuntimeError(orig, mk({ message: "other" }));
         expect(JSON.stringify(orig)).toBe(copy);
+    });
+});
+
+describe("makeReportDoc（vja.report.beginの入力用オブジェクト）", () => {
+    const schema = {
+        fields: ["客先", "合計"],
+        tables: [
+            { name: "振込先", columns: ["銀行名", "口座"], limit: 2 },
+            { name: "明細", columns: ["品名", "金額"], limit: -1 },
+        ],
+    };
+    const make = () => {
+        const calls: any[] = [];
+        const doc = makeReportDoc(schema, async (data, savePath) => { calls.push({ data, savePath }); return { ok: true, path: "/x.pdf" }; });
+        return { doc, calls };
+    };
+    test("field/cell/rowで貯めて、pdfでhead・tablesとして渡す。行番号の空きは空行", async () => {
+        const { doc, calls } = make();
+        doc.field("客先", "A社");
+        doc.cell("明細", 0, "品名", "りんご");
+        doc.cell("明細", 0, "金額", 100);
+        doc.row("明細", 2, { 品名: "みかん", 金額: 80 });
+        doc.row("明細", 0, { 金額: 120 }); // 同じ行への上書き・追加
+        expect(await doc.pdf("/save/a.pdf")).toEqual({ ok: true, path: "/x.pdf" });
+        expect(calls[0].savePath).toBe("/save/a.pdf");
+        expect(calls[0].data).toEqual({
+            head: { 客先: "A社" },
+            tables: { 明細: [{ 品名: "りんご", 金額: 120 }, {}, { 品名: "みかん", 金額: 80 }] },
+        });
+    });
+    test("size/isLimited: 行数固定の表はその行数、一覧の表は-1", () => {
+        const { doc } = make();
+        expect(doc.size("振込先")).toBe(2);
+        expect(doc.isLimited("振込先")).toBe(true);
+        expect(doc.size("明細")).toBe(-1);
+        expect(doc.isLimited("明細")).toBe(false);
+    });
+    test("名前の誤りは、入力の時点で、有効な名前を添えた例外", () => {
+        const { doc } = make();
+        expect(() => doc.field("客先2", 1)).toThrow("ある名前: 客先, 合計");
+        expect(() => doc.cell("明細2", 0, "品名", 1)).toThrow("ある表: 振込先, 明細");
+        expect(() => doc.cell("明細", 0, "品名2", 1)).toThrow("ある列: 品名, 金額");
+        expect(() => doc.row("明細", 0, { 品名2: 1 })).toThrow("ある列");
+        expect(() => doc.row("明細", 0, null as any)).toThrow("オブジェクト");
+        expect(() => doc.size("x")).toThrow("表「x」はありません");
+    });
+    test("行番号が負・小数・非数、行数固定の表の上限超えは例外。一覧の表は上限なし", () => {
+        const { doc } = make();
+        for (const bad of [-1, 1.5, NaN, "0" as any]) expect(() => doc.cell("明細", bad, "品名", 1)).toThrow("0以上の整数");
+        expect(() => doc.cell("振込先", 2, "銀行名", "x")).toThrow("2行までです");
+        doc.cell("振込先", 1, "銀行名", "x");
+        doc.cell("明細", 999, "品名", "x");
+    });
+});
+
+describe("makeReportWrappers", () => {
+    test("pdf: 名前とhead/tables/保存先をRPCへ渡す", async () => {
+        let got: any;
+        const r = { reportPdfRequest: async (p: any) => { got = p; return { ok: true, path: "/a.pdf", extra: 1 }; } };
+        const res = await makeReportWrappers(r).pdf("請求書", { head: { a: 1 }, tables: { 明細: [] } }, "/s.pdf");
+        expect(got).toEqual({ name: "請求書", head: { a: 1 }, tables: { 明細: [] }, savePath: "/s.pdf" });
+        expect(res).toEqual({ ok: true, path: "/a.pdf", error: undefined });
+    });
+    test("begin: 名前一覧を取得して入力用オブジェクトを返す。未登録の帳票は例外", async () => {
+        const calls: any[] = [];
+        const r = {
+            reportSchemaRequest: async (p: any) => p.name === "請求書"
+                ? { ok: true, schema: { fields: ["客先"], tables: [{ name: "明細", columns: ["品名"], limit: -1 }] } }
+                : { ok: false, error: "帳票「x」が見つかりません" },
+            reportPdfRequest: async (p: any) => { calls.push(p); return { ok: true, path: "/a.pdf" }; },
+        };
+        const w = makeReportWrappers(r);
+        const doc = await w.begin("請求書");
+        doc.field("客先", "A");
+        doc.cell("明細", 0, "品名", "りんご");
+        await doc.pdf();
+        expect(calls[0]).toEqual({ name: "請求書", head: { 客先: "A" }, tables: { 明細: [{ 品名: "りんご" }] }, savePath: undefined });
+        await expect(w.begin("x")).rejects.toThrow("見つかりません");
     });
 });

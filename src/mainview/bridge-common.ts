@@ -228,13 +228,71 @@ export const makeOsWrappers = (r: any) => ({
         })),
 });
 
-// vja.report（帳票）。pdf=帳票定義(名前)＋データからPDFを作り、{ok,path,error}を返す。保存先を省略すると一時ファイル
-export const makeReportWrappers = (r: any) => ({
-    pdf: (name: string, data?: { head?: Record<string, any>; rows?: Record<string, any>[] }, savePath?: string) =>
-        r.reportPdfRequest({ name, head: data?.head, rows: data?.rows, savePath }).then((res: any) => ({
+// vja.report（帳票）。
+// pdf=帳票定義(名前)＋データ({head, tables:{表名:[行…]}})からPDFを作り、{ok,path,error}を返す。保存先を省略すると一時ファイル（同名の保存先は上書き）。
+// begin=入力用のオブジェクトを作る（帳票の名前一覧を取得するのでawaitが要る）。field/cell/row/size/isLimited/pdf。
+export const makeReportWrappers = (r: any) => {
+    const pdf = (name: string, data?: { head?: Record<string, any>; tables?: Record<string, any[]> }, savePath?: string) =>
+        r.reportPdfRequest({ name, head: data?.head, tables: data?.tables, savePath }).then((res: any) => ({
             ok: res.ok, path: res.path, error: res.error,
-        })),
-});
+        }));
+    return {
+        pdf,
+        begin: async (name: string) => {
+            const res = await r.reportSchemaRequest({ name });
+            if (!res.ok) throw new Error(res.error);
+            return makeReportDoc(res.schema, (data, savePath) => pdf(name, data, savePath));
+        },
+    };
+};
+
+// 帳票の入力用オブジェクト。入力の関数は同期で、値をその場で貯めるだけ。名前・行番号・行数の誤りは、入力の時点で例外にする
+// （帳票の名前一覧 schema と照合。メッセージに、有効な名前の一覧を添える）。表の行番号は0始まりで、飛んだ行は空行で埋める。
+// 【AIメモ】field/cellなどの名前は、AIが書く vja.report.begin(...) の戻り値に対する呼び出し。vja.で始まらないため、
+//  生成コードのAPI名検査（getVjaApiWhitelist）には掛からない。
+export const makeReportDoc = (
+    schema: { fields: string[]; tables: { name: string; columns: string[]; limit: number }[] },
+    pdfFn: (data: { head: Record<string, any>; tables: Record<string, Record<string, any>[]> }, savePath?: string) => Promise<any>,
+) => {
+    const head: Record<string, any> = {};
+    const rows: Record<string, Record<string, any>[]> = {};
+    const table = (t: string) => {
+        const x = schema.tables.find((a) => a.name === t);
+        if (!x) throw new Error(`表「${t}」はありません（ある表: ${schema.tables.map((a) => a.name).join(", ") || "なし"}）`);
+        return x;
+    };
+    const column = (x: { name: string; columns: string[] }, c: string) => {
+        if (!x.columns.includes(c)) throw new Error(`表「${x.name}」に列「${c}」はありません（ある列: ${x.columns.join(", ")}）`);
+    };
+    const rowAt = (x: { name: string; limit: number }, n: number) => {
+        if (!Number.isInteger(n) || n < 0) throw new Error(`表「${x.name}」の行番号は0以上の整数で指定してください（${n}）`);
+        if (x.limit >= 0 && n >= x.limit) throw new Error(`表「${x.name}」は${x.limit}行までです（行番号は0〜${x.limit - 1}。${n}は範囲外です）`);
+        const arr = rows[x.name] || (rows[x.name] = []);
+        while (arr.length <= n) arr.push({});
+        return arr[n];
+    };
+    return {
+        field: (name: string, value: any) => {
+            if (!schema.fields.includes(name)) throw new Error(`差し込み「${name}」はありません（ある名前: ${schema.fields.join(", ") || "なし"}）`);
+            head[name] = value;
+        },
+        cell: (t: string, row: number, col: string, value: any) => {
+            const x = table(t);
+            column(x, col);
+            rowAt(x, row)[col] = value;
+        },
+        row: (t: string, row: number, values: Record<string, any>) => {
+            const x = table(t);
+            if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error(`表「${t}」の行は {列名: 値} のオブジェクトで指定してください`);
+            for (const c of Object.keys(values)) column(x, c);
+            Object.assign(rowAt(x, row), values);
+        },
+        // 行数が固定の表はその行数、上限が無い表(一覧ページ)は -1
+        size: (t: string) => table(t).limit,
+        isLimited: (t: string) => table(t).limit >= 0,
+        pdf: (savePath?: string) => pdfFn({ head, tables: rows }, savePath),
+    };
+};
 
 // ── ダイアログ（showDialog/showConfirm）生成ヘルパー ──
 // bridge.ts / project-bridge.ts の両方で、フロント側 #dialog-root を使った

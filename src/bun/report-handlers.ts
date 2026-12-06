@@ -5,6 +5,7 @@
 // 【AIメモ】
 // - 帳票定義は、project-runnerが保持するプロジェクトデータ（reports）から名前で引く。取得関数を受け取る形にして、
 //   project-runnerとの循環importを避ける。
+// - 入力関数(vja.report.begin)は、makeReportSchemaHandlerの名前一覧で、入力の時点の誤りを検査する。
 // - デザイナーのプレビューは、編集中の定義そのもの(def)を渡して描く（reportsはBun側へ未反映のことがある）。
 // - バイナリはRPCで運ばず、ファイルへ書いてパスだけを返す。保存先を省略すると一時ファイルへ書く。
 //   開く・印刷はvja.os.open（既存）で人が行う。
@@ -12,28 +13,52 @@ import { tmpdir } from "os";
 import { join, dirname } from "path";
 import { mkdirSync, writeFileSync } from "fs";
 import { renderReportPdf, type RenderOptions } from "./report-pdf";
+import { normalizeReportDef, buildReportSchema } from "../shared/report-model";
 
 const safeName = (s: string): string => s.replace(/[\\/:*?"<>|\s]+/g, "_").slice(0, 60) || "report";
 
-export const makeReportPdfHandler = (getReports: () => any[], opt: RenderOptions = {}) =>
-    async ({ name, head, rows, savePath, def: givenDef }: { name: string; head?: Record<string, any>; rows?: Record<string, any>[]; savePath?: string; def?: any }) => {
+type Reports = () => any[];
+const findDef = (reports: any[], name: string): { def?: any; error?: string } => {
+    const def = reports.find((r: any) => r?.name === name);
+    if (def) return { def };
+    const names = reports.map((r: any) => r?.name).filter(Boolean);
+    return { error: `帳票「${name}」が見つかりません（登録済み: ${names.join(", ") || "なし"}）` };
+};
+
+export const makeReportPdfHandler = (getReports: Reports, opt: RenderOptions = {}) =>
+    async ({ name, head, tables, savePath, def: givenDef }: { name: string; head?: Record<string, any>; tables?: Record<string, any[]>; savePath?: string; def?: any }) => {
         try {
-            const reports = getReports() || [];
             // defが渡された時は、それを使う（デザイナーの「PDFを作って開く」。編集中の定義はBun側の
             // プロジェクトデータにまだ無いため）。vja.report.pdfの呼び出しはdefを渡さない（名前で引く）
-            const def = givenDef ?? reports.find((r: any) => r?.name === name);
+            let def = givenDef;
             if (!def) {
-                const names = reports.map((r: any) => r?.name).filter(Boolean);
-                return { ok: false, error: `帳票「${name}」が見つかりません（登録済み: ${names.join(", ") || "なし"}）` };
+                const f = findDef(getReports() || [], name);
+                if (f.error) return { ok: false, error: f.error };
+                def = f.def;
             }
-            if (rows !== undefined && !Array.isArray(rows)) return { ok: false, error: "rowsは配列で指定してください" };
-            const bytes = await renderReportPdf(def, head || {}, rows || [], opt);
+            if (tables !== undefined && (tables === null || typeof tables !== "object" || Array.isArray(tables))) {
+                return { ok: false, error: "tablesは {表名: [行…]} のオブジェクトで指定してください" };
+            }
+            // 名前・行数の誤りは、renderReportPdfが描く前にまとめて検査してエラーにする
+            const bytes = await renderReportPdf(def, head || {}, tables || {}, opt);
             const path = savePath && typeof savePath === "string"
                 ? savePath
                 : join(tmpdir(), `vja-report-${safeName(name)}-${Date.now()}.pdf`);
             mkdirSync(dirname(path), { recursive: true });
             writeFileSync(path, bytes);
             return { ok: true, path };
+        } catch (e: any) {
+            return { ok: false, error: e.message };
+        }
+    };
+
+// vja.report.begin が使う、帳票の名前一覧（差し込みの名称・表の名前・列名・行数。一覧ページの表は-1）
+export const makeReportSchemaHandler = (getReports: Reports) =>
+    async ({ name }: { name: string }) => {
+        try {
+            const f = findDef(getReports() || [], name);
+            if (f.error) return { ok: false, error: f.error };
+            return { ok: true, schema: buildReportSchema(normalizeReportDef(f.def)) };
         } catch (e: any) {
             return { ok: false, error: e.message };
         }

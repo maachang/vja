@@ -248,6 +248,11 @@
             },
             report: {
                 pdf: async () => ({ ok: true, path: "/tmp/report.pdf" }),
+                begin: async () => ({
+                    field: () => {}, cell: () => {}, row: () => {},
+                    size: () => -1, isLimited: () => false,
+                    pdf: async () => ({ ok: true, path: "/tmp/report.pdf" }),
+                }),
             },
             notify: {
                 toast: () => {},

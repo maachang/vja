@@ -83,8 +83,8 @@
 3. **AI連携**: 帳票定義をAIへ渡す、イベントコード生成の7B測定、その後レイアウト自体のAI生成。
 - 層2（規定マスタ・税）・層3（法定様式）は、層1が動いた後で、改めて相談する。
 
-## 【決定・未実装】ページ定義の再設計: 書類ページ＋一覧ページ（2026-12-06、ユーザーと合意）
-いまの`first`/`rest`/`last`/`only`＋「1レイアウト1表」の作り（段階1〜2）は、**この設計で作り直す**。実装は未着手（相談のみ完了）。AI連携（段階3）は、この作り直しと、色などの機能がそろってから。
+## 【決定・実装済み（実機確認待ち）】ページ定義の再設計: 書類ページ＋一覧ページ（2026-12-06、ユーザーと合意）
+旧`first`/`rest`/`last`/`only`＋「1レイアウト1表」の作りを、**この設計で作り直した**（下の「実装の状況」に、モデル・API・デザイナーの実装箇所）。AI連携（段階3）は、色などの機能がそろってから。以降の「段階1〜2」の記述のうち、`layouts`・`rows`・ページ種類タブに関するものは、この再設計で置き換わった（旧）。
 
 **なぜ作り直すか**: 複数ページの行の定義（1ページ目5行・途中15行）と表を結び付けたため「1ページに表は1つだけ」という不自然な制約が生まれていた（私が相談なしに決めた制約）。実務では、行数が限られた書類（Word/Googleドキュメント的）と、N行になる一覧（Excel/スプレッドシート的）は別物。
 
@@ -128,6 +128,13 @@
 **作業の影響範囲（作り直し）**: `report-model.ts`（ページ定義の並び・`planPages`）、`report-pdf.ts`（書類ページの複数表・一覧ページの改ページ）、`report-handlers.ts`、`types.ts`、`bridge-common.ts`（`begin`等のビルダー）、デザイナー（`vja-report-designer.js`のページ一覧、`vja-report-canvas.js`のページ種類タブ廃止・複数表・名前検査）、任意API`report`の説明（英語版・日本語全量版）・モック2か所・ガイド2冊・テスト。Bun側の照合のため、`begin`が定義の名前一覧を返すRPCを足す。
 
 ## 実装の状況（2026-12-06）
+- **ページ定義の再設計（実装済み。実機確認待ち）**:
+  - モデル（`src/shared/report-model.ts`）: `ReportDef.pages: ReportPage[]`（`kind: "doc"|"list"`、`items`、`tables`）。`normalizeReportDef`（旧`layouts`の読み替え: only→書類1つ、無ければfirst等→一覧1つ。表の名前は「明細」）、`checkReportDef`（表の名前の必須・重複、一覧の表は1つ、列名の重複）、`buildReportSchema`（差し込み名・表名・列名・行数。一覧の表は-1）、`checkReportData`（head/tablesを照合して、誤りをまとめて返す）、`planPages`（書類=1ページ、一覧=ceil(行数/1ページの件数)ページ。行0でも1ページ。ページ番号は全体の通し）。
+  - 描画（`src/bun/report-pdf.ts`）: `renderReportPdf(def, head, tables)`。書類ページは表を複数描き、一覧ページは同じレイアウトを繰り返して行を切り出す。描く前にdef・データを検査してエラーにする。
+  - RPC: `reportPdfRequest`（`{name, head, tables, savePath, def?}`。旧`rows`は廃止）、`reportSchemaRequest`（`{name}`→名前一覧。`index.ts`と`project-runner.ts`の両方に登録）。
+  - 入力関数（`src/mainview/bridge-common.ts`の`makeReportWrappers`/`makeReportDoc`）: `await vja.report.begin(帳票名)`→`field`/`cell`/`row`/`size`/`isLimited`/`pdf`。名前・行番号・行数の誤りは入力の時点で例外。`makeReportDoc`は純粋関数で単体テストあり。
+  - デザイナー: ページ一覧は画面一覧パネルの「帳票」タブ（帳票一覧の下に縦。追加=書類/一覧、削除、↑↓とドラッグで並べ替え）。キャンバスは選んだページ1つ。表の名前は帳票全体でユニーク、列名は表の中でユニーク（入力の確定時にトーストで拒否）。列名は1つだけ（keyとtitleに同じ値）。新しい列は「列N」。一覧ページは表1つだけ（2つ目は置けず既存の表を選ぶ）。表のプロパティは、一覧は「1ページの件数」、書類は「行数」。「PDFを作って開く」は表ごとに仮の行を作る（一覧=サンプル行数、書類=行数ぶん）。旧形式の保存データは、読み出し時に`pages`へ読み替える（`vja-report-designer.js`の`_migrateReport`。TSの`normalizeReportDef`と同じ規則の複製）。
+  - 確認済み: `bun test`（375件）、実機のテストモードで実行ウィンドウから`vja.report.pdf`（書類1＋一覧2ページ=3ページ、名前の誤りはエラー）。**未確認**: デザイナーの画面操作（ページ一覧・複数の表・名前の検査）、`begin`の実機、コンパイル後のアプリ。
 - **段階0（完了）**: `reports`（空配列）を上の7か所へ通した。`testReportsRoundtrip`（開く/snapshot/実行用/Undo）と`project-runner.test.ts`で確認。コミット97b2488。
 - **段階1（完了。caa63a9）**: 
   - `src/shared/report-model.ts`（型・用紙サイズ・`resolveLayout`・`planPages`・`formatValue`、テストあり）。

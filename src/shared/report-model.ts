@@ -1,15 +1,18 @@
 // src/shared/report-model.ts
-// 帳票（PDF生成）の定義モデルと、ページ割り当て（DOMにもpdf-libにも依存しない純粋な関数）。
-// 設計は .claude/notes/report.md を参照（段階1）。
+// 帳票（PDF生成）の定義モデルと、ページ割り当て・名前の照合（DOMにもpdf-libにも依存しない純粋な関数）。
+// 設計は .claude/notes/report.md の「ページ定義の再設計」を参照。
 //
 // 【AIメモ】
 // - 座標・サイズは全てmm（左上原点）。pt変換は描画側（bun/report-pdf.ts）だけで行う。
-// - ページの種類は only(1ページで終わる) / first(1ページ目) / rest(途中) / last(最終ページ)。
-//   省略時の代わり: rest無し→first、last無し→rest、only無し→last(あれば)、無ければfirst。
-// - 明細の行数はレイアウト（ページの種類）ごとに持つ（例: first=5行、rest=15行）。
+// - 帳票は「ページ定義の並び」(pages)。種類は2つ。
+//   doc  = 書類ページ（Word形式）。固定の1ページ。部品と表を何個でも置ける。表の行数(rows)は固定で、ページをまたがない。
+//   list = 一覧ページ（Excel形式）。書類ページと同じレイアウトで、表は1つだけ。その表のrowsは「1ページの件数」で、
+//          データの行数が超えたら、同じレイアウトを次のページとして繰り返す。
+// - 表の名前(name)は帳票全体でユニーク。列名は1つの表の中でユニーク。列名は「表示される見出し＝データのキー」の1つだけ
+//   （保存時はkeyとtitleに同じ値を入れる。描画はkeyでデータを引く）。差し込みの名称は帳票全体で1つのデータとして扱い、
+//   同じ名前を何か所に置いてもよい。差し込みの名称と表の名前が同じでもよい（headとtablesは別の入れ物）。
+// - データは head（差し込み）と tables（表名→行の配列）。旧rows・旧layouts(only/first/rest/last)は廃止（normalizeReportDefが旧形式を読み替える）。
 // - 集計・税は段階1では持たない（層2）。集計欄は、headに入れた値を差し込み項目で表示するだけ。
-
-export type PageKind = "only" | "first" | "rest" | "last";
 
 export interface ReportColumn {
     key: string;
@@ -20,11 +23,12 @@ export interface ReportColumn {
 }
 
 export interface ReportTable {
+    name?: string;
     x: number;
     y: number;
     headerH: number;
     rowH: number;
-    rows: number;
+    rows: number; // 書類ページ=行数(固定)、一覧ページ=1ページの件数
     columns: ReportColumn[];
     grid?: boolean;
 }
@@ -47,9 +51,13 @@ export interface ReportItem {
     weight?: number;
 }
 
-export interface ReportLayout {
+export type ReportPageKind = "doc" | "list";
+
+export interface ReportPage {
+    id?: string;
+    kind: ReportPageKind;
     items?: ReportItem[];
-    table?: ReportTable;
+    tables?: ReportTable[];
 }
 
 export interface ReportDef {
@@ -60,13 +68,14 @@ export interface ReportDef {
         orient?: "portrait" | "landscape";
         margin?: { t?: number; r?: number; b?: number; l?: number };
     };
-    layouts: Partial<Record<PageKind, ReportLayout>>;
+    pages: ReportPage[];
 }
 
+// 出力する1ページ分の計画: pages[pageIndex]を、表の行 from〜to（一覧ページ用。書類ページは0〜0）で描く
 export interface PagePlan {
-    kind: PageKind;
-    from: number; // 明細の開始行（0始まり、含む）
-    to: number;   // 明細の終了行（含まない）
+    pageIndex: number;
+    from: number; // 一覧ページの表の開始行（0始まり、含む）
+    to: number;   // 一覧ページの表の終了行（含まない）
 }
 
 // 用紙サイズ（mm、縦向きの幅×高さ）
@@ -89,58 +98,109 @@ export const pageSizeMm = (page: ReportDef["page"]): { w: number; h: number } =>
     return page?.orient === "landscape" ? { w: Math.max(w, h), h: Math.min(w, h) } : { w: Math.min(w, h), h: Math.max(w, h) };
 };
 
-// ページの種類に対応するレイアウトを、省略時の代わりを含めて返す
-export const resolveLayout = (layouts: ReportDef["layouts"], kind: PageKind): ReportLayout => {
-    const L = layouts || {};
-    const first = L.first;
-    const rest = L.rest || first;
-    const last = L.last || rest;
-    const only = L.only || L.last || first;
-    const picked = kind === "only" ? only : kind === "first" ? first : kind === "rest" ? rest : last;
-    // firstが無くrest/last/onlyだけがある定義も許す（その場合、firstの代わりは最初に見つかるもの）
-    return picked || L.only || L.last || L.rest || {};
+// 旧形式（layouts: only/first/rest/last）の帳票定義を、新形式（pages）へ読み替える。新形式はそのまま返す。
+// 旧形式は公開前の試作だけなので、簡単な読み替えにとどめる: only→書類ページ1つ、無ければfirst(→rest→last)→一覧ページ1つ。
+// 旧形式の表は名前が無いので「明細」にする。
+export const normalizeReportDef = (def: any): ReportDef => {
+    if (!def || typeof def !== "object") throw new Error("帳票の定義が不正です");
+    if (Array.isArray(def.pages)) return def as ReportDef;
+    const L = def.layouts || {};
+    const conv = (kind: ReportPageKind, l: any): ReportPage => ({
+        kind,
+        items: Array.isArray(l?.items) ? l.items : [],
+        tables: l?.table ? [{ ...l.table, name: l.table.name || "明細" }] : [],
+    });
+    const { layouts: _drop, ...rest } = def;
+    const pages: ReportPage[] = [];
+    if (L.only) pages.push(conv("doc", L.only));
+    else {
+        const l = L.first || L.rest || L.last;
+        if (l) pages.push(conv(l.table ? "list" : "doc", l));
+    }
+    return { ...rest, pages } as ReportDef;
 };
 
-const capacity = (l: ReportLayout): number => Math.max(0, Math.floor(Number(l.table?.rows) || 0));
+const tablesOf = (p: ReportPage): ReportTable[] => (Array.isArray(p.tables) ? p.tables : []);
 
-// 明細の行数から、各ページの種類と担当する行の範囲を決める
-export const planPages = (layouts: ReportDef["layouts"], rowCount: number): PagePlan[] => {
-    const L = layouts || {};
-    if (!L.only && !L.first && !L.rest && !L.last) throw new Error("帳票のレイアウト（only/first/rest/last）が1つもありません");
-    const n = Math.max(0, Math.floor(rowCount));
-    const hasLast = !!L.last;
-    const capOnly = capacity(resolveLayout(L, "only"));
-    // 1ページで終わる
-    if (n <= capOnly) return [{ kind: "only", from: 0, to: n }];
+// 帳票定義の形を検査する（描画前）。表の名前の必須・重複、一覧ページの表が1つ、列名の重複を調べる。
+// デザイナーでも入力時に防ぐが、手書きの定義やAIの出力に備えて、描画の前にも確かめる
+export const checkReportDef = (def: ReportDef): string[] => {
+    const errs: string[] = [];
+    if (!Array.isArray(def.pages) || def.pages.length === 0) return ["帳票のページ定義(pages)が1つもありません"];
+    const names = new Set<string>();
+    def.pages.forEach((p, pi) => {
+        const ts = tablesOf(p);
+        if (p.kind !== "doc" && p.kind !== "list") errs.push(`ページ${pi + 1}の種類(kind)が不正です（doc/list）`);
+        if (p.kind === "list" && ts.length !== 1) errs.push(`ページ${pi + 1}は一覧ページなので、表は1つだけ置けます（いまは${ts.length}個）`);
+        ts.forEach((t) => {
+            if (!t.name) errs.push(`ページ${pi + 1}の表に名前がありません`);
+            else if (names.has(t.name)) errs.push(`表の名前「${t.name}」が重複しています（帳票全体でユニークにしてください）`);
+            else names.add(t.name);
+            const cn = new Set<string>();
+            (t.columns || []).forEach((c) => {
+                if (cn.has(c.key)) errs.push(`表「${t.name}」の列名「${c.key}」が重複しています`);
+                cn.add(c.key);
+            });
+        });
+    });
+    return errs;
+};
 
-    const capFirst = capacity(resolveLayout(L, "first"));
-    const capRest = capacity(resolveLayout(L, "rest"));
-    const capLast = capacity(resolveLayout(L, "last"));
-    const pages: PagePlan[] = [];
-    let pos = 0;
-    // 1ページ目
-    const t1 = Math.min(capFirst, n);
-    pages.push({ kind: "first", from: 0, to: t1 });
-    pos = t1;
-    if (hasLast) {
-        // 残りが最終ページに入り切るまで、途中のページを重ねる（最終ページは行0でもよい＝集計欄だけのページ）
-        while (n - pos > capLast) {
-            if (capRest <= 0) throw new Error("明細の行数が足りません（途中のページ(rest)の明細行数が0です）");
-            const t = Math.min(capRest, n - pos);
-            pages.push({ kind: "rest", from: pos, to: pos + t });
-            pos += t;
-        }
-        pages.push({ kind: "last", from: pos, to: n });
-    } else {
-        // 最終ページの指定が無い: 残りがある限り途中のページを重ねる
-        while (pos < n) {
-            if (capRest <= 0) throw new Error("明細の行数が足りません（途中のページ(rest)の明細行数が0です）");
-            const t = Math.min(capRest, n - pos);
-            pages.push({ kind: "rest", from: pos, to: pos + t });
-            pos += t;
+// 帳票が持つ名前の一覧（vja.report.begin が取得する）。limit は、書類ページの表=行数(固定)、一覧ページの表=-1(上限なし)
+export interface ReportSchema {
+    fields: string[];
+    tables: { name: string; columns: string[]; limit: number; kind: ReportPageKind }[];
+}
+export const buildReportSchema = (def: ReportDef): ReportSchema => {
+    const fields: string[] = [];
+    const tables: ReportSchema["tables"] = [];
+    for (const p of def.pages || []) {
+        for (const it of p.items || []) if (it.type === "field" && it.key && !fields.includes(it.key)) fields.push(it.key);
+        for (const t of tablesOf(p)) {
+            if (!t.name) continue;
+            tables.push({ name: t.name, columns: (t.columns || []).map((c) => c.key), limit: p.kind === "list" ? -1 : Math.max(0, Math.floor(Number(t.rows) || 0)), kind: p.kind });
         }
     }
-    return pages;
+    return { fields, tables };
+};
+
+// データ（head・tables）を、定義の名前一覧と照合する。誤りは全部まとめて返す（正しい名前の一覧を添える）
+export const checkReportData = (schema: ReportSchema, head: Record<string, any> | undefined, tables: Record<string, any> | undefined): string[] => {
+    const errs: string[] = [];
+    for (const k of Object.keys(head || {})) {
+        if (!schema.fields.includes(k)) errs.push(`差し込み「${k}」はありません（ある名前: ${schema.fields.join(", ") || "なし"}）`);
+    }
+    for (const [tn, rows] of Object.entries(tables || {})) {
+        const t = schema.tables.find((x) => x.name === tn);
+        if (!t) { errs.push(`表「${tn}」はありません（ある表: ${schema.tables.map((x) => x.name).join(", ") || "なし"}）`); continue; }
+        if (!Array.isArray(rows)) { errs.push(`表「${tn}」の行は配列で指定してください`); continue; }
+        if (t.limit >= 0 && rows.length > t.limit) errs.push(`表「${tn}」は${t.limit}行までです（${rows.length}行渡されました）`);
+        rows.forEach((r, ri) => {
+            if (!r || typeof r !== "object") { errs.push(`表「${tn}」の${ri}行目がオブジェクトではありません`); return; }
+            for (const k of Object.keys(r)) {
+                if (!t.columns.includes(k)) errs.push(`表「${tn}」に列「${k}」はありません（ある列: ${t.columns.join(", ")}）`);
+            }
+        });
+    }
+    return Array.from(new Set(errs));
+};
+
+// ページ割り当て。書類ページ=1ページ、一覧ページ=ceil(行数/1ページの件数)ページ（行が0でも1ページ）。
+// rowCountOf は、一覧ページの表のデータの行数を返す
+export const planPages = (pages: ReportPage[], rowCountOf: (t: ReportTable) => number): PagePlan[] => {
+    if (!Array.isArray(pages) || pages.length === 0) throw new Error("帳票のページ定義(pages)が1つもありません");
+    const out: PagePlan[] = [];
+    pages.forEach((p, pageIndex) => {
+        if (p.kind !== "list") { out.push({ pageIndex, from: 0, to: 0 }); return; }
+        const t = tablesOf(p)[0];
+        if (!t) { out.push({ pageIndex, from: 0, to: 0 }); return; }
+        const cap = Math.max(0, Math.floor(Number(t.rows) || 0));
+        if (cap <= 0) throw new Error(`一覧ページ${pageIndex + 1}の表の1ページの件数(rows)が0です`);
+        const n = Math.max(0, Math.floor(rowCountOf(t)));
+        const count = Math.max(1, Math.ceil(n / cap));
+        for (let k = 0; k < count; k++) out.push({ pageIndex, from: Math.min(k * cap, n), to: Math.min((k + 1) * cap, n) });
+    });
+    return out;
 };
 
 // 桁区切り("comma")等の書式を適用する。書式が無い・数値でない値はそのまま文字列にする

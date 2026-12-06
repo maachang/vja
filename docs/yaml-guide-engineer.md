@@ -442,7 +442,8 @@ try {
 | `await vja.file.exists/delete/copy(...)` | ファイル存在確認・削除・コピー |
 | `await vja.dir.create/delete/list/exists(...)` | ディレクトリ操作 |
 | `await vja.os.open(対象)` / `await vja.os.run(コマンド, 引数配列)` | 外部プログラム（関連付けで開く／起動して結果を得る） |
-| `await vja.report.pdf(帳票名, {head, rows}, 保存先?)` | 帳票定義とデータからPDFを作り、`{ok, path, error}`を返す（保存先を省略すると一時ファイル。開く・印刷は`vja.os.open`）。合計・税額は帳票側では計算しない（`head`に入れて渡す） |
+| `await vja.report.begin(帳票名)` | 帳票への入力用オブジェクト`doc`を返す。`doc.field(差し込み名, 値)`／`doc.cell(表名, 行番号, 列名, 値)`／`doc.row(表名, 行番号, {列名: 値})`（行番号は0始まり）／`doc.size(表名)`（-1=上限なし）／`doc.isLimited(表名)`／`await doc.pdf(保存先?)`。名前や行番号の誤りは入力の時点で例外 |
+| `await vja.report.pdf(帳票名, {head, tables}, 保存先?)` | 帳票定義とデータから一度にPDFを作り、`{ok, path, error}`を返す（`tables`=表名→行の配列。保存先を省略すると一時ファイル、同名は上書き。開く・印刷は`vja.os.open`）。合計・税額は帳票側では計算しない（`head`に入れて渡す） |
 
 ### UI・通知
 
