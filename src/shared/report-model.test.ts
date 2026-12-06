@@ -155,3 +155,35 @@ describe("テキスト部品の本文の差し込み", () => {
         expect(checkReportData(sch, { 税: 1 }, {})[0]).toContain("「税」はありません");
     });
 });
+
+// 全ページ共通のページ番号（ヘッダ/フッタ）
+import { commonPageNoItem, PAGENO_FORMATS, PAGENO_SIZES, checkReportDef as _chk, type ReportDef as _RD } from "./report-model";
+describe("全ページ共通のページ番号", () => {
+    const base = (pn?: any, margin?: any): _RD => ({ name: "x", page: { size: "A4", margin }, pageNumber: pn, pages: [{ kind: "doc", items: [] }] });
+    test("設定が無ければ出さない", () => { expect(commonPageNoItem(base(), base().pages[0])).toBeNull(); });
+    test("フッタ: 下の余白の真ん中に中心。余白が小さい時は端から5mm", () => {
+        const d = base({ where: "footer", align: "center", size: "medium", format: "{page} / {pages}" }, { t: 10, r: 15, b: 20, l: 15 });
+        const it = commonPageNoItem(d, d.pages[0])!;
+        expect(it).toMatchObject({ type: "pageno", x: 15, w: 180, h: 6, align: "center", size: 10, format: "{page} / {pages}" });
+        expect(it.y).toBeCloseTo(297 - 6 - 7); // 余白20の真ん中=10mm、枠の中心がそこ→下端から7mm
+        const small = base({ where: "footer", align: "right", size: "small", format: "{page}" }, { b: 4 });
+        expect(commonPageNoItem(small, small.pages[0])!.y).toBeCloseTo(297 - 6 - 5);
+        expect(commonPageNoItem(small, small.pages[0])!.size).toBe(PAGENO_SIZES.small);
+    });
+    test("ヘッダ: 上の余白の中。ページごとの用紙の向きに従う", () => {
+        const d = base({ where: "header", align: "left", size: "large", format: "{page}" }, { t: 30, l: 10, r: 10 });
+        const it = commonPageNoItem(d, d.pages[0])!;
+        expect(it.y).toBeCloseTo(12); // 30/2-3
+        const land = commonPageNoItem(d, { kind: "doc", orient: "landscape", items: [] })!;
+        expect(land.w).toBe(297 - 20);
+    });
+    test("検査: 不正な場所・揃え・大きさ・書式はエラー", () => {
+        expect(_chk(base({ where: "footer", align: "center", size: "medium", format: "{page}" }))).toEqual([]);
+        expect(_chk(base({ where: "side", align: "center", size: "medium", format: "{page}" })).join()).toContain("場所");
+        expect(_chk(base({ where: "footer", align: "mid", size: "huge", format: "x" })).join()).toMatch(/揃え.*大きさ.*format|揃え/s);
+        expect(_chk(base({ where: "footer", align: "left", size: "huge", format: "x" })).length).toBe(2);
+    });
+    test("表示の種類は4つ（現在のページだけ／現在/全ページ数、それぞれ「ページ」付き）", () => {
+        expect(PAGENO_FORMATS.map((f) => f.value)).toEqual(["{page}", "{page} / {pages}", "{page}ページ", "{page} / {pages} ページ"]);
+    });
+});

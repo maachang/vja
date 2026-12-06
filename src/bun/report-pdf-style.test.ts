@@ -246,3 +246,39 @@ describe("テキスト部品の記法（Markdown＋BBCode＋差し込み）", ()
         expect(bottomOf(big)).toBeGreaterThan(bottomOf(small) + 5);
     });
 });
+
+describe("全ページ共通のページ番号", () => {
+    // 1ページ目の画像で、帯(y0〜y1mm)・横(x0〜x1mm)に暗い画素があるか
+    const darkIn = (img: Img, x0: number, x1: number, y0: number, y1: number) => { let n = 0; for (let y = y0; y < y1; y += 0.5) for (let x = x0; x < x1; x += 0.5) if (isDark(...img.px(x, y))) n++; return n; };
+    const withPn = (pn: any): ReportDef => ({ name: "x", page: { size: "A4", margin: { t: 20, r: 20, b: 20, l: 20 } }, pageNumber: pn, pages: [{ kind: "doc", items: [] }] });
+    t("フッタ中央: 下の余白に出て、上には出ない。左端・右端には出ない", async () => {
+        const img = await raster(withPn({ where: "footer", align: "center", size: "large", format: "{page} / {pages}" }));
+        expect(darkIn(img, 80, 130, 270, 290)).toBeGreaterThan(5);
+        expect(darkIn(img, 80, 130, 5, 25)).toBe(0);
+        expect(darkIn(img, 20, 60, 270, 290)).toBe(0);
+        expect(darkIn(img, 150, 190, 270, 290)).toBe(0);
+    });
+    t("ヘッダ右: 上の余白の右に出る", async () => {
+        const img = await raster(withPn({ where: "header", align: "right", size: "large", format: "{page}ページ" }));
+        expect(darkIn(img, 150, 190, 5, 20)).toBeGreaterThan(5);
+        expect(darkIn(img, 20, 100, 5, 20)).toBe(0);
+        expect(darkIn(img, 150, 190, 270, 290)).toBe(0);
+    });
+    t("設定が無ければ何も出ない／大は小より大きい", async () => {
+        expect(darkIn(await raster(withPn(undefined)), 0, 210, 0, 297)).toBe(0);
+        const big = darkIn(await raster(withPn({ where: "footer", align: "center", size: "large", format: "{page}" })), 80, 130, 265, 295);
+        const small = darkIn(await raster(withPn({ where: "footer", align: "center", size: "small", format: "{page}" })), 80, 130, 265, 295);
+        expect(big).toBeGreaterThan(small * 1.4);
+    });
+    t("全ページに出る（2ページ目にも）", async () => {
+        const def: ReportDef = { ...withPn({ where: "footer", align: "center", size: "large", format: "{page}" }), pages: [{ kind: "doc", items: [] }, { kind: "doc", items: [] }] };
+        const dir = mkdtempSync(join(tmpdir(), "vja-pn-"));
+        try {
+            writeFileSync(join(dir, "a.pdf"), await renderReportPdf(def, {}, {}));
+            spawnSync("pdftoppm", ["-r", "50", "-f", "2", "-l", "2", "-singlefile", join(dir, "a.pdf"), join(dir, "o")]);
+            expect(readFileSync(join(dir, "o.ppm")).length).toBeGreaterThan(100);
+            const txt = spawnSync("pdftotext", ["-f", "2", "-l", "2", join(dir, "a.pdf"), "-"]).stdout?.toString() ?? "";
+            expect(txt.replace(/\s/g, "")).toContain("2");
+        } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+});

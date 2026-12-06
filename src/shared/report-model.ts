@@ -105,8 +105,42 @@ export interface ReportDef {
         margin?: { t?: number; r?: number; b?: number; l?: number };
     };
     style?: { font?: ReportFontKind; size?: number }; // 帳票全体の既定の文字（部品・表で未指定の時に使う）
+    pageNumber?: ReportCommonPageNo; // 全ページ共通のページ番号（ヘッダ/フッタ。未指定=出さない）
     pages: ReportPage[];
 }
+
+// 全ページ共通のページ番号の設定（ツールボックスで置く「ページ番号」部品とは別に、全ページへ自動で出す）
+export interface ReportCommonPageNo {
+    where: "header" | "footer";
+    align: "left" | "center" | "right";
+    size: "large" | "medium" | "small";
+    format: string; // 表示の種類（PAGENO_FORMATS のどれか。{page}=現在のページ、{pages}=全ページ数）
+}
+// ページ番号の表示の種類（「何ページ」と「現在ページ/全ページ数」）。部品の書式欄とヘッダ・フッタの設定が共通で使う
+export const PAGENO_FORMATS: { value: string; label: string }[] = [
+    { value: "{page}", label: "1（現在のページ）" },
+    { value: "{page} / {pages}", label: "1 / 3（現在 / 全ページ数）" },
+    { value: "{page}ページ", label: "1ページ" },
+    { value: "{page} / {pages} ページ", label: "1 / 3 ページ" },
+];
+// 大・中・小の文字の大きさ(pt)
+export const PAGENO_SIZES: Record<ReportCommonPageNo["size"], number> = { large: 12, medium: 10, small: 8 };
+const PAGENO_BOX_H = 6;        // ページ番号の枠の高さ(mm)
+const PAGENO_MIN_EDGE = 5;     // 端から枠の上端（ヘッダ）/下端（フッタ）までの最小の距離(mm)
+
+// 全ページ共通のページ番号を、そのページの1つの部品（pageno）として返す。設定が無ければnull。
+// 位置は上端（ヘッダ）または下端（フッタ）の余白の中。余白の真ん中に枠の中心を置き、余白が小さい時は端から5mm。
+// 横は左右の余白を除いた幅（揃えで左・中央・右）。余白は帳票全体の def.page.margin（PDFには効かないが、この位置の基準には使う）
+export const commonPageNoItem = (def: ReportDef, p: ReportPage): ReportItem | null => {
+    const c = def.pageNumber;
+    if (!c) return null;
+    const { w: pw, h: ph } = pageDimsMm(def, p);
+    const m = def.page?.margin || {};
+    const ml = Math.max(0, Number(m.l) || 0), mr = Math.max(0, Number(m.r) || 0);
+    const edge = (mm: number) => Math.max(PAGENO_MIN_EDGE, mm / 2 - PAGENO_BOX_H / 2);
+    const y = c.where === "header" ? edge(Number(m.t) || 0) : ph - PAGENO_BOX_H - edge(Number(m.b) || 0);
+    return { type: "pageno", x: ml, y, w: Math.max(10, pw - ml - mr), h: PAGENO_BOX_H, align: c.align, size: PAGENO_SIZES[c.size], format: c.format };
+};
 
 // 出力する1ページ分の計画: pages[pageIndex]を、表の行 from〜to（一覧ページ用。書類ページは0〜0）で描く
 export interface PagePlan {
@@ -184,6 +218,16 @@ export const checkReportDef = (def: ReportDef): string[] => {
     const chkColor = (where: string, c: any) => { if (c !== undefined && !parseHexColor(c)) errs.push(`${where}の色「${c}」が不正です（#RRGGBB の形式）`); };
     const chkStyle = (where: string, st: ReportTextStyle | undefined) => { if (st) chkColor(where, st.color); };
     chkStyle("帳票全体の既定", def.style as any);
+    // 全ページ共通のページ番号
+    if (def.pageNumber !== undefined) {
+        const c: any = def.pageNumber;
+        if (!c || typeof c !== "object" || !["header", "footer"].includes(c.where)) errs.push("ページ番号（全ページ共通）の場所(where)が不正です（header/footer）");
+        else {
+            if (!["left", "center", "right"].includes(c.align)) errs.push("ページ番号（全ページ共通）の揃え(align)が不正です（left/center/right）");
+            if (!(c.size in PAGENO_SIZES)) errs.push("ページ番号（全ページ共通）の大きさ(size)が不正です（large/medium/small）");
+            if (typeof c.format !== "string" || !c.format.includes("{page}")) errs.push("ページ番号（全ページ共通）の表示の種類(format)に{page}が要ります");
+        }
+    }
     def.pages.forEach((p, pi) => {
         const ts = tablesOf(p);
         (p.items || []).forEach((it, ii) => {

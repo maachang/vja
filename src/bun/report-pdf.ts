@@ -21,7 +21,7 @@ import { join } from "path";
 import { makeQrMatrix } from "../shared/qr-matrix";
 import { parseMarkup, HEADING_SCALE, TEXTAREA_LINE_HEIGHT, BULLET_INDENT_MM } from "../shared/report-markup";
 import {
-    planPages, formatValue, normalizeReportDef, checkReportDef, checkReportData, buildReportSchema, parseHexColor, pageDimsMm, pageTextDefault, fillPlain,
+    planPages, formatValue, normalizeReportDef, commonPageNoItem, checkReportDef, checkReportData, buildReportSchema, parseHexColor, pageDimsMm, pageTextDefault, fillPlain,
     type ReportDef, type ReportItem, type ReportTable, type ReportTextStyle,
 } from "../shared/report-model";
 
@@ -363,7 +363,9 @@ export const renderReportPdf = async (defIn: ReportDef, head: Record<string, any
         const { w: pw, h: ph } = pageDimsMm(def, layout);
         const pdef = pageTextDefault(def, layout);
         const page = doc.addPage([pw * MM, ph * MM]);
-        for (const it of layout.items || []) {
+        // 全ページ共通のページ番号（設定があれば、ページ番号の部品を1つ足して同じ描き方で描く）
+        const common = commonPageNoItem(def, layout);
+        for (const it of common ? [...(layout.items || []), common] : layout.items || []) {
             if (it.type === "line") {
                 drawLine(page, ph, it.x, it.y, it.x + (it.w || 0), it.y + (it.h || 0), it.weight || 0.2, it.color);
             } else if (it.type === "rect") {

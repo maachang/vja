@@ -246,6 +246,7 @@ function _rptRenderCanvas(rep) {
     };
     tbls.forEach((t, ti) => page.appendChild(_rptTableEl(t, ti, k, place)));
     items.forEach((it, i) => page.appendChild(_rptItemEl(it, i, k)));
+    if (exists) _rptCommonPageNoEl(page, rep, pageDef, k);
     // テキスト部品を二回クリックで本文の編集を開く。クリックのたびに画面が作り直されるため、要素ではなく
     // 「選択中のテキスト部品の矩形の中か」で判定する（開けない時は、プロパティの「本文を編集…」から開く）
     page.addEventListener("dblclick", (e) => {
@@ -263,6 +264,29 @@ function _rptRenderCanvas(rep) {
     scroll.appendChild(page);
     wrap.appendChild(scroll);
     if (keep) { scroll.scrollTop = keep.top; scroll.scrollLeft = keep.left; }
+}
+
+// 全ページ共通のページ番号の表示（選べない薄い文字。位置はPDFと同じ計算 window.REPORT_PAGENO.commonPageNoItem）。
+// 全ページ数は、定義のページ数（一覧ページが何ページに増えるかはデータ次第なので、目安）
+function _rptCommonPageNoEl(page, rep, pageDef, k) {
+    const cp = window.REPORT_PAGENO && window.REPORT_PAGENO.commonPageNoItem(rep, pageDef);
+    if (!cp) return;
+    const d = _rptEl("div", "rpt-commonpn");
+    d.style.left = cp.x * k + "px"; d.style.top = cp.y * k + "px"; d.style.width = cp.w * k + "px"; d.style.height = cp.h * k + "px";
+    _rptApplyText(d, { size: cp.size }, { font: "gothic", size: 10 }, k);
+    d.style.color = "#888"; d.style.textAlign = cp.align;
+    d.title = "ページ番号（全ページ共通。「何も選ばない」時の設定で変えられます）";
+    d.textContent = cp.format.replace("{page}", String((rep.pages || []).indexOf(pageDef) + 1)).replace("{pages}", String((rep.pages || []).length));
+    page.appendChild(d);
+}
+
+// ページ番号の表示の種類の選択肢（値は番号。書式の文字列には{ }が入るので、選択欄の値には使わない）。登録の無い書式は「カスタム」として足す
+function _rptPageNoFormatSelect(cur, onChange) {
+    const P = window.REPORT_PAGENO.PAGENO_FORMATS;
+    const idx = P.findIndex((f) => f.value === cur);
+    const opts = P.map((f, i) => [String(i), f.label]);
+    if (idx < 0) opts.push(["c", "カスタム: " + cur]);
+    return _rptSelect(opts, idx < 0 ? "c" : String(idx), (v) => { if (v !== "c") onChange(P[Number(v)].value); });
 }
 
 // 表の表示（見出し・行・列の罫線。サンプル行は出さず、列名だけ見出しに出す）
@@ -926,6 +950,20 @@ function _rptRenderProps(rep) {
             box.appendChild(_rptRow(label, _numInput(mg[key] ?? 0, (n) => _rptChange(() => { (rep.page.margin || (rep.page.margin = {}))[key] = Math.max(0, n); }), 0)));
         });
         box.appendChild(_rptEl("div", "rpt-note", "余白は、キャンバスの点線（目安）だけです。PDFには効きません。"));
+        // ページ番号（全ページ共通）: ツールボックスで置くページ番号とは別に、全ページへ自動で出す。場所「なし」で無効
+        box.appendChild(_rptEl("div", "psec", "ページ番号（全ページ共通）"));
+        const pn = rep.pageNumber;
+        const setPn = (fn) => _rptChange(() => { if (rep.pageNumber) fn(rep.pageNumber); });
+        box.appendChild(_rptRow("場所", _rptSelect([["", "なし"], ["header", "ヘッダ"], ["footer", "フッタ"]], pn ? pn.where : "", (v) => _rptChange(() => {
+            if (!v) delete rep.pageNumber;
+            else rep.pageNumber = Object.assign({ align: "center", size: "medium", format: "{page} / {pages}" }, rep.pageNumber || {}, { where: v });
+        }))));
+        if (pn) {
+            box.appendChild(_rptRow("揃え", _rptSelect([["left", "左"], ["center", "中央"], ["right", "右"]], pn.align || "center", (v) => setPn((o) => { o.align = v; }))));
+            box.appendChild(_rptRow("大きさ", _rptSelect([["large", "大"], ["medium", "中"], ["small", "小"]], pn.size || "medium", (v) => setPn((o) => { o.size = v; }))));
+            box.appendChild(_rptRow("表示", _rptPageNoFormatSelect(pn.format || "{page} / {pages}", (v) => setPn((o) => { o.format = v; }))));
+        }
+        box.appendChild(_rptEl("div", "rpt-note", "全ページに自動で出します（ツールボックスの「ページ番号」とは別。両方あれば両方出ます）。位置は上端・下端の余白の中、余白が小さい時は端から5mmです。大=12pt・中=10pt・小=8pt。"));
         // 帳票全体の既定の文字（ページで未指定の時に使う）
         box.appendChild(_rptEl("div", "psec", "文字の既定（帳票全体）"));
         const st = rep.style || {};
@@ -955,7 +993,7 @@ function _rptRenderProps(rep) {
         if (!v.trim()) { showToast("差し込み名は空にできません", 5000); rptRender(); return; }
         set("key", v.trim());
     })));
-    else if (it.type === "pageno") box.appendChild(_rptRow("書式", _txtInput(it.format || "{page} / {pages}", (v) => set("format", v))));
+    else if (it.type === "pageno") box.appendChild(_rptRow("表示", _rptPageNoFormatSelect(it.format || "{page} / {pages}", (v) => set("format", v))));
     else if (it.type === "image") {
         // 固定の画像は、画像管理に登録したものをポップアップ（サムネイル一覧）から選ぶ。差し込み名を入れると、データの値（画像管理の名前）の画像になる
         const pb = _rptEl("button", "rpt-act", it.src ? "画像: " + it.src : "画像を選ぶ…");
