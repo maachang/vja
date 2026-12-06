@@ -1128,10 +1128,13 @@ function _rptRenderProps(rep) {
         box.appendChild(_rptEl("div", "rpt-note", "{{名前}}と書くと、データの値に置き換わります。枠の短い辺に、読み取りに要る周囲の余白(4マス)つきで入ります。"));
         box.appendChild(_rptRow("背景色", _rptColorInput(it.fill, "#FFFFFF", (v) => set("fill", v))));
     }
+    if (it.type === "field" && _rptAllTaxNames(rep).length) box.appendChild(_rptEl("div", "rpt-note", "税の集計で使える名前: " + _rptAllTaxNames(rep).join(", ")));
     box.appendChild(_rptRow("X(mm)", _numInput(it.x, (n) => set("x", Math.max(0, n)), 0)));
     box.appendChild(_rptRow("Y(mm)", _numInput(it.y, (n) => set("y", Math.max(0, n)), 0)));
     box.appendChild(_rptRow(it.type === "line" ? "横の長さ(mm)" : "幅(mm)", _numInput(it.w, (n) => set("w", Math.max(minWH, n)), minWH)));
     box.appendChild(_rptRow(it.type === "line" ? "縦の長さ(mm)" : "高さ(mm)", _numInput(it.h, (n) => set("h", Math.max(minWH, n)), minWH)));
+    // 一覧ページは同じレイアウトが毎ページ繰り返されるので、最初・最後のページだけに出す部品を選べる（集計欄は「最後のページだけ」）
+    if ((_rptLayout(rep) || {}).kind === "list") box.appendChild(_rptRow("表示するページ", _rptSelect([["", "全ページ"], ["first", "最初のページだけ"], ["last", "最後のページだけ"]], it.showOn || "", (v) => set("showOn", v))));
     if (it.type === "line") box.appendChild(_rptRow("向き", _rptSelect([["0", "左上から右下 ↘"], ["1", "左下から右上 ↗"]], it.flip ? "1" : "0", (v) => set("flip", v === "1" ? true : ""))));
     if (isVec) {
         box.appendChild(_rptRow("線の太さ(mm)", _numInput(it.weight || 0.2, (n) => set("weight", Math.max(0.05, n)), 0.05, 0.1)));
@@ -1188,6 +1191,7 @@ function _rptRenderTableProps(box, rep) {
     _rptTextStyleRows(box, t.headerStyle || {}, styleSetter("headerStyle"), { font: "gothic", size: 9 });
     box.appendChild(_rptEl("div", "psec", "本文の文字"));
     _rptTextStyleRows(box, t.bodyStyle || {}, styleSetter("bodyStyle"), { font: "gothic", size: 9 });
+    _rptRenderTaxProps(box, t, tset);
     (t.columns || []).forEach((c, ci) => {
         const head = _rptEl("div", "psec rpt-colhead");
         head.appendChild(_rptEl("span", "", "列 " + (ci + 1)));
@@ -1229,6 +1233,57 @@ function _rptRenderTableProps(box, rep) {
     box.appendChild(del);
 }
 
+// 税の集計（表のプロパティ）。明細の行のamount（金額）・tax（税区分名）から、税率別の小計・税額・合計を自動計算する（計算・検査は src/shared/report-tax.ts）。
+// 「税の集計あり」にした時、表にamountの列が無ければ足す（無いと検査でエラーになるため）
+function _rptRenderTaxProps(box, t, tset) {
+    box.appendChild(_rptEl("div", "psec", "税の集計"));
+    box.appendChild(_rptRow("集計", _rptSelect([["0", "なし"], ["1", "税の集計あり"]], t.tax ? "1" : "0", (v) => tset((tt) => {
+        if (v === "1") {
+            if (!tt.tax) tt.tax = { classes: [{ name: "標準", rate: 10 }], mode: "exclusive", rounding: "floor" };
+            if (!tt.columns.some((c) => c.key === "amount")) tt.columns.push({ key: "amount", title: "amount", w: 30, align: "right", format: "comma" });
+        } else delete tt.tax;
+    }))));
+    const tx = t.tax;
+    if (!tx) return;
+    box.appendChild(_rptRow("金額", _rptSelect([["exclusive", "外税（amountは税抜）"], ["inclusive", "内税（amountは税込）"]], tx.mode || "exclusive", (v) => tset((tt) => { tt.tax.mode = v; }))));
+    box.appendChild(_rptRow("端数処理", _rptSelect([["floor", "切り捨て"], ["round", "四捨五入"], ["ceil", "切り上げ"]], tx.rounding || "floor", (v) => tset((tt) => { tt.tax.rounding = v; }))));
+    (tx.classes || []).forEach((c, ci) => {
+        const head = _rptEl("div", "psec rpt-colhead");
+        head.appendChild(_rptEl("span", "", "税区分 " + (ci + 1)));
+        if (tx.classes.length > 1) {
+            const b = _rptEl("button", "rpt-mini", "✕");
+            b.title = "この税区分を削除";
+            b.addEventListener("click", () => tset((tt) => { tt.tax.classes.splice(ci, 1); }));
+            head.appendChild(b);
+        }
+        box.appendChild(head);
+        box.appendChild(_rptRow("区分名", _txtInput(c.name, (v) => {
+            const name = v.trim();
+            if (!name || /[\s{}]/.test(name)) { showToast("区分名は、空・空白・{ }を含まない名前にしてください", 5000); rptRender(); return; }
+            if (tx.classes.some((x, xi) => xi !== ci && x.name === name)) { showToast("同じ名前の税区分があります: " + name, 5000); rptRender(); return; }
+            tset((tt) => { tt.tax.classes[ci].name = name; });
+        })));
+        box.appendChild(_rptRow("税率(%)", _numInput(c.rate, (n) => tset((tt) => { tt.tax.classes[ci].rate = Math.max(0, Math.min(100, n)); }), 0, 1)));
+    });
+    const add = _rptEl("button", "rpt-act", "税区分を追加");
+    add.style.margin = "8px 8px 0";
+    add.addEventListener("click", () => tset((tt) => {
+        const used = new Set(tt.tax.classes.map((c) => c.name));
+        let name = "軽減", n = 1;
+        while (used.has(name)) name = "区分" + (++n);
+        tt.tax.classes.push({ name, rate: 8 });
+    }));
+    box.appendChild(add);
+    const one = (tx.classes || []).length === 1;
+    box.appendChild(_rptEl("div", "rpt-note", "明細の行には amount（金額。円の整数）" + (one ? "だけ" : "と tax（税区分名: " + tx.classes.map((c) => c.name).join("／") + "）") + "を渡します。" + (one ? "税区分が1つ（一律）の時、tax は渡せません。" : "") + "税額・合計は自動計算なので渡しません。端数処理は、税区分ごとにデータ全体で1回です。"));
+    const names = _rptTaxNames(t);
+    if (names.length) box.appendChild(_rptEl("div", "rpt-note", "差し込み項目に使える名前: " + names.join(", ")));
+}
+
+// 税の集計がある表の、自動計算される差し込み名（shared/report-tax.ts の taxFieldNames と同じ）
+const _rptTaxNames = (t) => (window.REPORT_TAX && t && t.tax ? window.REPORT_TAX.taxFieldNames(t) : []);
+const _rptAllTaxNames = (rep) => (rep.pages || []).flatMap((p) => (p.tables || []).flatMap((t) => _rptTaxNames(t)));
+
 function _rptDeleteSel() {
     const rep = _rptRep(), l = _rptLayout(rep);
     if (!l) return;
@@ -1249,11 +1304,12 @@ async function rptPreviewPdf() {
     const rep = _rptRep();
     if (!rep) return;
     const head = {}, tables = {};
+    const taxNames = _rptAllTaxNames(rep); // 税の集計の自動計算の名前は、仮の値を入れない（入れるとエラー）
     (rep.pages || []).forEach((p) => {
         (p.items || []).forEach((it) => {
-            if (it.type === "field" && it.key && (!(it.key in head) || it.format === "comma")) head[it.key] = it.format === "comma" ? 1234567 : it.key + "の値";
-            if (it.type === "textarea" && window.REPORT_MARKUP) window.REPORT_MARKUP.markupFields(it.text || "").forEach((f) => { if (!(f in head)) head[f] = f + "の値"; });
-            if (it.type === "qrcode" && window.REPORT_QR) window.REPORT_QR.plainFields(it.text || "").forEach((f) => { if (!(f in head)) head[f] = f + "の値"; });
+            if (it.type === "field" && it.key && !taxNames.includes(it.key) && (!(it.key in head) || it.format === "comma")) head[it.key] = it.format === "comma" ? 1234567 : it.key + "の値";
+            if (it.type === "textarea" && window.REPORT_MARKUP) window.REPORT_MARKUP.markupFields(it.text || "").forEach((f) => { if (!(f in head) && !taxNames.includes(f)) head[f] = f + "の値"; });
+            if (it.type === "qrcode" && window.REPORT_QR) window.REPORT_QR.plainFields(it.text || "").forEach((f) => { if (!(f in head) && !taxNames.includes(f)) head[f] = f + "の値"; });
             // 画像の差し込みは、登録済みの最初の画像を仮の値にする（無ければ描かない）
             if (it.type === "image" && it.key && !(it.key in head)) { const im = (getProjectData().images || [])[0]; if (im) head[it.key] = im.name; }
         });
@@ -1264,6 +1320,8 @@ async function rptPreviewPdf() {
             tables[t.name] = Array.from({ length: n }, (_, i) => {
                 const r = {};
                 (t.columns || []).forEach((c) => { r[c.key] = c.format === "comma" ? (i + 1) * 1000 : c.key + (i + 1); });
+                // 税の集計がある表: amountは整数、taxは区分名を順に当てる（区分が1つの時はtaxを入れない）
+                if (t.tax) { r.amount = (i + 1) * 1000; if (t.tax.classes.length > 1) r.tax = t.tax.classes[i % t.tax.classes.length].name; else delete r.tax; }
                 return r;
             });
         });

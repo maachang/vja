@@ -15,6 +15,7 @@ import { HOTKEY_PREFIX, hotkeyOfEventName, normalizeHotkey, validateHotkey, hotk
 
 import { parseMarkup, markupFields, HEADING_SCALE, TEXTAREA_LINE_HEIGHT, BULLET_INDENT_MM } from "../shared/report-markup";
 import { makeQrMatrix, makeQrSvg } from "../shared/qr-matrix";
+import { taxFieldNames } from "../shared/report-tax";
 import { plainFields, fillPlain, commonPageNoItem, PAGENO_FORMATS, PAGENO_SIZES } from "../shared/report-model";
 import { getEventField, setEventField, deleteEventFields, isFormFieldKey, appEventNames } from "../shared/event-fields";
 // イベントのエディタ・保存処理（素の<script>のvja-editor-utils.js）から使うため、イベントの値の保存キーの共通処理をwindowへ公開する
@@ -1023,6 +1024,8 @@ w.REPORT_MARKUP = { parseMarkup, markupFields, HEADING_SCALE, TEXTAREA_LINE_HEIG
 w.REPORT_QR = { makeQrMatrix, makeQrSvg, plainFields, fillPlain };
 // 帳票のページ番号（表示の種類・全ページ共通のページ番号の位置。PDFと同じ計算をデザイナーのキャンバス表示とプロパティが使う）
 w.REPORT_PAGENO = { commonPageNoItem, PAGENO_FORMATS, PAGENO_SIZES };
+// 帳票の税の集計（自動計算される差し込み名。デザイナーの候補表示とプレビューが使う）
+w.REPORT_TAX = { taxFieldNames };
 // フォームのQRコードウィジェットのプレビューも同じ関数で描く（vja-defs.js）。ライブラリ(qrcode.js)の読み込みは要らない
 // 帳票デザイナーの「PDFを作って開く」用: 編集中の定義(def)を渡してPDFを作る（vja.report.pdfは名前で引く）
 w.bunReportPreview = (def: any, head: any, tables: any) => r.reportPdfRequest({ name: def?.name ?? "", def, head, tables, images: w.getProjectData?.()?.images });
