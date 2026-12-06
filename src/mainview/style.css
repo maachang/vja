@@ -2887,6 +2887,7 @@ select.pv-input option {
 .rpt-none-msg { position: absolute; left: 0; right: 0; top: 40%; text-align: center; color: #999; pointer-events: none; }
 .rpt-margin { position: absolute; border: 1px dotted #9ab; pointer-events: none; }
 .rpt-item { position: absolute; box-sizing: border-box; overflow: hidden; color: #000; border: 1px dashed #bbb; cursor: move; line-height: 1.2; }
+.rpt-band { position: absolute; border: 1px dashed var(--accent); background: rgba(91,123,250,0.12); pointer-events: none; z-index: 5; }
 .rpt-item.rpt-field { background: #eef6ff; border-color: #8ab; }
 .rpt-item.rpt-media-ph { background: #f4f4f4; border-color: #999; color: #666; font-size: 11px; display: flex; align-items: center; justify-content: center; text-align: center; word-break: break-all; }
 .rpt-item.rpt-sel { border: 1px solid var(--accent); overflow: visible; z-index: 2; }

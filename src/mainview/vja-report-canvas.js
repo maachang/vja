@@ -4,6 +4,8 @@
    設計は .claude/notes/report.md を参照。帳票は「ページ定義の並び」(pages)で、ここは選んだページ1つの編集。
    種類は 書類ページ(doc)=部品と表を何個でも置ける、一覧ページ(list)=表は1つだけ（その表は1ページの件数を超えたら繰り返す）。
    選択: _rptSel=部品の添字(-1=なし)、_rptSelT=表の添字(-1=なし)。どちらか一方だけが0以上になる。
+   複数選択（部品だけ。表は含めない）: _rptMulti=選んだ部品の添字の配列。2つ以上の時だけ有効で、その間 _rptSel・_rptSelT は-1。
+   選択の変更は _rptSetSel(添字の配列)で行う（1つ=単独選択、2つ以上=複数選択、0=解除）。
    【依存】vja-defs.js（getProjectData）, vja-modal.js（pushUndo）, vja-report-designer.js
    【提供するもの】rptApplyMode / rptRender / rptPick / rptPreviewPdf / rptEditText（テキスト部品の本文のポップアップ。仕組みは vja-markup-editor.js の openMarkupEditor）
 
@@ -27,6 +29,7 @@
 
 let _rptSel = -1;        // 選択中の部品（items の添字）
 let _rptSelT = -1;       // 選択中の表（tables の添字）
+let _rptMulti = [];      // 複数選択中の部品（items の添字。2つ以上の時だけ有効）
 let _rptScrollPage = ""; // スクロール位置を控えた時のページid（別のページへ切り替えたら位置を引き継がず先頭へ）
 let _rptLastPage = "";   // 前回描いたページのid（ページが変わったら選択を外す）
 let _rptTool = "pointer"; // "pointer" | "label" | "field"
@@ -85,7 +88,18 @@ const _rptRep = () => (typeof curReport === "function" ? curReport() : null);
 const _rptLayout = (rep) => (rep && typeof curReportPage === "function" ? curReportPage() : null);
 // 選択中の表
 const _rptTable = (rep) => { const l = _rptLayout(rep); return l && l.tables && l.tables[_rptSelT] ? l.tables[_rptSelT] : null; };
-const _rptClearSel = () => { _rptSel = -1; _rptSelT = -1; };
+const _rptClearSel = () => { _rptSel = -1; _rptSelT = -1; _rptMulti = []; };
+// 複数選択中の部品の添字（単独選択・表の選択・無選択の時は空）
+const _rptMultiIdx = () => (_rptSel < 0 && _rptSelT < 0 && _rptMulti.length >= 2 ? _rptMulti : []);
+// 選択中の部品の添字（単独なら1つ、複数選択ならその全部、表を選んでいる・無選択なら空）
+const _rptSelList = () => (_rptSel >= 0 ? [_rptSel] : _rptMultiIdx());
+const _rptIsSel = (i) => i === _rptSel || _rptMultiIdx().includes(i);
+// 部品の選択を添字の配列で設定する（表の選択は外れる）
+const _rptSetSel = (idx) => {
+    _rptSelT = -1;
+    const u = Array.from(new Set(idx)).sort((a, b) => a - b);
+    if (u.length >= 2) { _rptMulti = u; _rptSel = -1; } else { _rptMulti = []; _rptSel = u.length ? u[0] : -1; }
+};
 // 表の幅(mm)＝列の幅の合計、高さ＝見出し＋行数×行の高さ
 const _rptTableSize = (t) => ({
     w: (t.columns || []).reduce((a, c) => a + (Number(c.w) || 0), 0),
@@ -125,6 +139,8 @@ function rptRender() {
     if ((pg ? pg.id : "") !== _rptLastPage) { _rptLastPage = pg ? pg.id : ""; _rptClearSel(); }
     if (_rptSel >= 0 && !_rptItem(rep)) _rptSel = -1;
     if (_rptSelT >= 0 && !_rptTable(rep)) _rptSelT = -1;
+    // Undoなどで部品が減った時は、複数選択から範囲外の添字を外す
+    if (_rptMulti.length && _rptSel < 0 && _rptSelT < 0) _rptSetSel(_rptMulti.filter((i) => i < ((pg && pg.items) || []).length));
     _rptRenderTools();
     _rptRenderCanvas(rep);
     _rptRenderProps(rep);
@@ -240,7 +256,8 @@ function _rptRenderCanvas(rep) {
     });
     page.addEventListener("mousedown", (e) => {
         if (e.target !== page && e.target !== mg) return;
-        if (!exists || _rptTool === "pointer") { _rptClearSel(); rptRender(); return; }
+        if (!exists) { _rptClearSel(); rptRender(); return; }
+        if (_rptTool === "pointer") { _rptStartBand(e, page, k); return; }
         place(e);
     });
     scroll.appendChild(page);
@@ -256,7 +273,7 @@ function _rptTableEl(t, ti, k, place) {
         e.stopPropagation();
         if (_rptTool !== "pointer" && _rptTool !== "table") { place(e); return; }
         const wasSel = _rptSelT === ti;
-        _rptSelT = ti; _rptSel = -1; _rptTool = "pointer";
+        _rptSelT = ti; _rptSel = -1; _rptMulti = []; _rptTool = "pointer";
         if (!wasSel) rptRender();
         _rptStartDrag(e, -1, "move");
     });
@@ -417,7 +434,8 @@ function _rptFillMedia(d, it, k) {
 
 function _rptItemEl(it, i, k) {
     const isVec = it.type === "line" || it.type === "rect";
-    const d = _rptEl("div", "rpt-item" + (i === _rptSel ? " rpt-sel" : "") + (it.type === "field" ? " rpt-field" : "") + (isVec ? " rpt-vec" : ""));
+    const d = _rptEl("div", "rpt-item" + (_rptIsSel(i) ? " rpt-sel" : "") + (it.type === "field" ? " rpt-field" : "") + (isVec ? " rpt-vec" : ""));
+    d.dataset.i = String(i); // 複数選択のドラッグで、動かす要素を添字から引く
     d.style.left = (it.x || 0) * k + "px";
     d.style.top = (it.y || 0) * k + "px";
     d.style.width = (isVec ? it.w || 0 : it.w || 40) * k + "px";
@@ -455,7 +473,17 @@ function _rptItemEl(it, i, k) {
     d.addEventListener("mousedown", (e) => {
         e.stopPropagation();
         if (_rptTool !== "pointer") _rptTool = "pointer";
-        if (_rptSel !== i || _rptSelT >= 0) { _rptSel = i; _rptSelT = -1; rptRender(); _rptStartDrag(e, i, "move"); } else _rptStartDrag(e, i, "move");
+        // Shift+クリック: 選択に追加・解除（ドラッグはしない）。表を選んでいた時は、その部品だけの選択になる
+        if (e.shiftKey) {
+            const cur = _rptSelList();
+            _rptSetSel(cur.includes(i) ? cur.filter((x) => x !== i) : cur.concat(i));
+            rptRender();
+            return;
+        }
+        // 複数選択中の部品を押したら、全部をまとめて動かす
+        const multi = _rptMultiIdx();
+        if (multi.includes(i)) { _rptStartGroupDrag(e, multi, i); return; }
+        if (_rptSel !== i || _rptSelT >= 0) { _rptSetSel([i]); rptRender(); _rptStartDrag(e, i, "move"); } else _rptStartDrag(e, i, "move");
     });
     if (i === _rptSel) {
         const h = _rptEl("div", "rpt-handle");
@@ -480,7 +508,7 @@ function _rptAddItem(rep, type, x, y) {
     if (type === "table") {
         // 一覧ページの表は1つだけ。すでにあれば、置かずに既存の表を選ぶ
         if (l.kind === "list" && l.tables.length >= 1) {
-            _rptSelT = 0; _rptSel = -1;
+            _rptSelT = 0; _rptSel = -1; _rptMulti = [];
             showToast("一覧ページの表は1つだけです（件数を超えると、この表が次のページへ繰り返されます）", 5000);
             rptRender();
             return;
@@ -494,7 +522,7 @@ function _rptAddItem(rep, type, x, y) {
             // 列名は「見出し＝データのキー」の1つだけ（keyとtitleに同じ値を入れる）
             columns: [1, 2, 3].map((n) => ({ key: "列" + n, title: "列" + n, w: 30, align: "left" })),
         });
-        _rptSelT = l.tables.length - 1; _rptSel = -1;
+        _rptSelT = l.tables.length - 1; _rptSel = -1; _rptMulti = [];
         rptRender();
         return;
     }
@@ -516,7 +544,7 @@ function _rptAddItem(rep, type, x, y) {
         it.key = "項目" + n;
     }
     l.items.push(it);
-    _rptSel = l.items.length - 1; _rptSelT = -1;
+    _rptSel = l.items.length - 1; _rptSelT = -1; _rptMulti = [];
     rptRender();
 }
 
@@ -561,6 +589,87 @@ function _rptStartDrag(e, i, mode) {
     const onUp = () => {
         document.removeEventListener("mousemove", onMove);
         document.removeEventListener("mouseup", onUp);
+        rptRender();
+    };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+}
+
+// 複数の部品の外接枠が用紙からはみ出さないよう、動かす量(mm)を制限する。orig=[{x,y,w,h}]
+function _rptClampGroup(orig, ddx, ddy, pg) {
+    const minX = Math.min(...orig.map((o) => o.x)), minY = Math.min(...orig.map((o) => o.y));
+    const maxR = Math.max(...orig.map((o) => o.x + o.w)), maxB = Math.max(...orig.map((o) => o.y + o.h));
+    return [Math.max(-minX, Math.min(pg.w - maxR, ddx)), Math.max(-minY, Math.min(pg.h - maxB, ddy))];
+}
+
+// 複数選択した部品をまとめてドラッグで動かす（lead=押した部品の添字。その位置をグリッドに合わせ、残りは同じ量だけ動く）。
+// 動かさずに離した時は、押した部品だけの選択にする
+function _rptStartGroupDrag(e, idxs, lead) {
+    e.preventDefault();
+    const rep = _rptRep(), l = _rptLayout(rep);
+    if (!l) return;
+    const k = _pxmm(), sx = e.clientX, sy = e.clientY, pg = _rptPageMm(rep);
+    const orig = idxs.map((i) => { const it = l.items[i], sz = _rptSizeOf(it); return { i, x: it.x || 0, y: it.y || 0, w: sz.w, h: sz.h }; });
+    const lo = orig.find((o) => o.i === lead) || orig[0];
+    const els = {};
+    document.querySelectorAll(".rpt-item[data-i]").forEach((el) => { els[el.dataset.i] = el; });
+    let pushed = false;
+    const onMove = (me) => {
+        if (!pushed) {
+            if (Math.abs(me.clientX - sx) < 2 && Math.abs(me.clientY - sy) < 2) return;
+            pushUndo(); pushed = true;
+        }
+        const L = _rptLayout(_rptRep());
+        if (!L) return;
+        const [ddx, ddy] = _rptClampGroup(orig, _snapv(lo.x + (me.clientX - sx) / k) - lo.x, _snapv(lo.y + (me.clientY - sy) / k) - lo.y, pg);
+        orig.forEach((o) => {
+            const it = L.items[o.i];
+            if (!it) return;
+            it.x = o.x + ddx; it.y = o.y + ddy;
+            const el = els[o.i];
+            if (el) { el.style.left = it.x * k + "px"; el.style.top = it.y * k + "px"; }
+        });
+    };
+    const onUp = () => {
+        document.removeEventListener("mousemove", onMove);
+        document.removeEventListener("mouseup", onUp);
+        if (!pushed) _rptSetSel([lead]);
+        rptRender();
+    };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+}
+
+// 用紙の空きの場所からのドラッグで範囲（四角）を作り、触れた部品を選ぶ（表は対象外）。
+// 動かさずに離した時は選択を外す。Shiftを押して始めると、いまの選択に足す
+function _rptStartBand(e, page, k) {
+    e.preventDefault();
+    const r = page.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, add = e.shiftKey;
+    const base = add ? _rptSelList() : [];
+    let band = null;
+    const box = (me) => ({ x1: Math.min(sx, me.clientX) - r.left, y1: Math.min(sy, me.clientY) - r.top, x2: Math.max(sx, me.clientX) - r.left, y2: Math.max(sy, me.clientY) - r.top });
+    const onMove = (me) => {
+        if (!band) {
+            if (Math.abs(me.clientX - sx) < 3 && Math.abs(me.clientY - sy) < 3) return;
+            band = _rptEl("div", "rpt-band");
+            page.appendChild(band);
+        }
+        const b = box(me);
+        band.style.left = b.x1 + "px"; band.style.top = b.y1 + "px";
+        band.style.width = b.x2 - b.x1 + "px"; band.style.height = b.y2 - b.y1 + "px";
+    };
+    const onUp = (me) => {
+        document.removeEventListener("mousemove", onMove);
+        document.removeEventListener("mouseup", onUp);
+        if (!band) { if (!add) _rptClearSel(); rptRender(); return; }
+        band.remove();
+        const b = box(me), l = _rptLayout(_rptRep());
+        const hits = [];
+        ((l && l.items) || []).forEach((it, i) => {
+            const sz = _rptSizeOf(it), x = (it.x || 0) * k, y = (it.y || 0) * k;
+            if (x <= b.x2 && x + sz.w * k >= b.x1 && y <= b.y2 && y + sz.h * k >= b.y1) hits.push(i);
+        });
+        _rptSetSel(base.concat(hits));
         rptRender();
     };
     document.addEventListener("mousemove", onMove);
@@ -671,6 +780,17 @@ function _rptRenderProps(rep) {
     const box = $("rpt-props");
     box.innerHTML = "";
     if (!rep) return;
+    // 複数選択中: 個数と、まとめてできる操作の案内だけ（位置などの一括変更はしない）
+    const mi = _rptMultiIdx();
+    if (mi.length) {
+        box.appendChild(_rptEl("div", "psec", mi.length + "個の部品を選択中"));
+        box.appendChild(_rptEl("div", "rpt-note", "ドラッグ・矢印キーでまとめて動かせます。Deleteでまとめて削除します。Shift+クリックで選択に追加・解除、Escで解除。個別の設定は、1つだけ選んでください。"));
+        const delAll = _rptEl("button", "rpt-act", "選択した部品を削除");
+        delAll.style.margin = "8px";
+        delAll.addEventListener("click", () => _rptDeleteSel());
+        box.appendChild(delAll);
+        return;
+    }
     const it = _rptItem(rep), tbl = _rptSelT >= 0 ? _rptTable(rep) : null;
     const TYPE_NAME = { label: "ラベル", textarea: "テキスト", field: "差し込み項目", line: "線", rect: "枠", pageno: "ページ番号", image: "画像", qrcode: "QRコード" };
     box.appendChild(_rptEl("div", "psec", tbl ? "表" : it ? TYPE_NAME[it.type] || it.type : "設定"));
@@ -858,6 +978,9 @@ function _rptRenderTableProps(box, rep) {
 function _rptDeleteSel() {
     const rep = _rptRep(), l = _rptLayout(rep);
     if (!l) return;
+    // 複数選択: 全部まとめて削除（Undoは1回）。後ろから消して添字がずれないようにする
+    const mi = _rptMultiIdx();
+    if (mi.length) { pushUndo(); mi.slice().sort((a, b) => b - a).forEach((i) => l.items.splice(i, 1)); _rptClearSel(); rptRender(); return; }
     if (_rptSelT >= 0 && _rptTable(rep)) { pushUndo(); l.tables.splice(_rptSelT, 1); _rptClearSel(); rptRender(); return; }
     if (!_rptItem(rep)) return;
     pushUndo();
@@ -942,11 +1065,30 @@ document.addEventListener("keydown", (e) => {
     if (typeof isReportMode !== "function" || !isReportMode()) return;
     const tag = e.target.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-    const rep = _rptRep(), it = _rptTarget(rep);
+    const rep = _rptRep(), it = _rptTarget(rep), multi = _rptMultiIdx();
     if (e.key === "Escape") { _rptClearSel(); _rptTool = "pointer"; rptRender(); return; }
-    if (!it) return;
+    // Ctrl+A: このページの部品を全部選ぶ（表は含めない）
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+        const l = _rptLayout(rep);
+        if (l && (l.items || []).length) { e.preventDefault(); _rptSetSel(l.items.map((_, i) => i)); rptRender(); }
+        return;
+    }
+    if (!it && !multi.length) return;
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); _rptDeleteSel(); return; }
     const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (arrows[e.key] && multi.length) {
+        // 複数選択: 先頭の部品がグリッドの次の線へ動く量で、全部を動かす（外接枠が用紙からはみ出さない範囲）
+        e.preventDefault();
+        const l = _rptLayout(rep), pg = _rptPageMm(rep);
+        const d = (e.altKey ? 1 : _rptGrid) * (e.shiftKey ? 5 : 1);
+        const [ax, ay] = arrows[e.key];
+        const orig = multi.map((i) => { const t = l.items[i], sz = _rptSizeOf(t); return { i, x: t.x || 0, y: t.y || 0, w: sz.w, h: sz.h }; });
+        const [ddx, ddy] = _rptClampGroup(orig, ax ? _nudge(orig[0].x, ax, d) - orig[0].x : 0, ay ? _nudge(orig[0].y, ay, d) - orig[0].y : 0, pg);
+        pushUndo();
+        orig.forEach((o) => { l.items[o.i].x = o.x + ddx; l.items[o.i].y = o.y + ddy; });
+        rptRender();
+        return;
+    }
     if (arrows[e.key]) {
         e.preventDefault();
         // グリッドの刻みで動く。Altを押すと1mm刻み、Shiftで5倍
