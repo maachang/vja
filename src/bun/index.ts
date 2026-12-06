@@ -289,13 +289,21 @@ const vjaRPC = BrowserView.defineRPC<VjaRPCType>({
                 const ext = filter === "html" ? "html" : "vjaproj";
                 const startingFolder = lastPath ? dirname(lastPath) : _lastDir;
                 console.log("[open] startingFolder:", startingFolder, "ext:", ext);
-                const paths = await Utils.openFileDialog({
-                    startingFolder,
-                    allowedFileTypes: process.platform === "win32" || process.platform === "darwin" ? ext : `*.${ext}`,
-                    canChooseFiles: true,
-                    canChooseDirectory: false,
-                    allowsMultipleSelection: false,
-                });
+                // キャンセル時、Electrobunのダイアログ呼び出し(Linux)が例外を投げることがある（推定。
+                // .claude/notes/remaining-issues.md）。実行側(project-runner.ts)と同じく、キャンセル扱いにして
+                // 「ファイルを開けませんでした」を出さない。原因はログに残す
+                let paths: string[] | null = null;
+                try {
+                    paths = await Utils.openFileDialog({
+                        startingFolder,
+                        allowedFileTypes: process.platform === "win32" || process.platform === "darwin" ? ext : `*.${ext}`,
+                        canChooseFiles: true,
+                        canChooseDirectory: false,
+                        allowsMultipleSelection: false,
+                    });
+                } catch (e: any) {
+                    console.log("[open] ダイアログが例外（キャンセル扱い）:", e?.message);
+                }
                 const path = paths?.length ? paths[0] : null;
                 if (!path) return { content: null, path: null };
                 try {
