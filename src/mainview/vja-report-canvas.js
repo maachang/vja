@@ -5,7 +5,7 @@
    種類は 書類ページ(doc)=部品と表を何個でも置ける、一覧ページ(list)=表は1つだけ（その表は1ページの件数を超えたら繰り返す）。
    選択: _rptSel=部品の添字(-1=なし)、_rptSelT=表の添字(-1=なし)。どちらか一方だけが0以上になる。
    【依存】vja-defs.js（getProjectData）, vja-modal.js（pushUndo）, vja-report-designer.js
-   【提供するもの】rptApplyMode / rptRender / rptPick / rptPreviewPdf / rptEditText / rptEditTextOk（テキスト部品の本文のポップアップ）
+   【提供するもの】rptApplyMode / rptRender / rptPick / rptPreviewPdf / rptEditText（テキスト部品の本文のポップアップ。仕組みは vja-markup-editor.js の openMarkupEditor）
 
    【AIメモ】
    - 座標・サイズは全てmm（左上原点）。画面のpxへの変換は pxmm() だけで行う。
@@ -849,97 +849,43 @@ async function rptPreviewPdf() {
 }
 
 // ── テキスト部品の本文の編集ポップアップ ──
-// 左=入力欄、右=仕上がりのプレビュー。上の装飾ボタンは、選んだ範囲に記法（Markdown＋[color=…]等）を挿入する。
-// 入力欄を操作している間は画面全体(rptRender)を作り直さない（OKで反映する時に1回だけ）
+// ポップアップの仕組みは共通部品 openMarkupEditor（vja-markup-editor.js。フォームのマークダウンウィジェットと共通）。
+// ここでは帳票の記法（Markdown基本＋BBCode＋{{差し込み}}。解析は window.REPORT_MARKUP）のボタンと、プレビューを渡す
 function rptEditText() {
     const rep = _rptRep(), it = _rptItem(rep);
     if (!it || it.type !== "textarea") return;
     const M = window.REPORT_MARKUP;
-    showModal(mhdrHTML("テキストの編集") + '<div class="mbody" id="rpt-tx-body"></div>' + mfootHTML([{ label: "キャンセル", action: "closeModal()" }, { label: "OK", cls: "pri", action: "rptEditTextOk()" }]), "rpt-tx-modal");
-    const body = $("rpt-tx-body");
-    const ta = document.createElement("textarea");
-    ta.id = "rpt-tx-ta"; ta.className = "pv-input rpt-tx-ta"; ta.value = it.text || ""; ta.spellcheck = false;
-    const prev = _rptEl("div", "rpt-tx-prev");
-    const errBox = _rptEl("div", "rpt-tx-err");
-    const base = { font: _rptTextDefault(rep).font || "gothic", size: _rptTextDefault(rep).size || 10 };
-    const refresh = () => {
-        _rptApplyText(prev, it, { font: "gothic", size: 10 }, 96 / 25.4);
-        _rptFillMarkup(prev, ta.value, 96 / 25.4, it.size || base.size);
-        const errs = M ? M.parseMarkup(ta.value).errors : [];
-        errBox.textContent = errs.join(" / ");
-    };
-    ta.addEventListener("input", refresh);
-
-    // 入力欄の操作（ボタンはmousedownで動かし、入力欄の選択範囲を保つ）
-    const put = (v, s, e, selS, selE) => { ta.value = v; ta.focus(); ta.setSelectionRange(selS, selE); refresh(); };
-    const wrap = (open, close) => {
-        const s = ta.selectionStart, e = ta.selectionEnd, v = ta.value;
-        put(v.slice(0, s) + open + v.slice(s, e) + close + v.slice(e), s, e, s + open.length, e + open.length);
-    };
-    const insert = (txt) => {
-        const s = ta.selectionStart, e = ta.selectionEnd, v = ta.value;
-        put(v.slice(0, s) + txt + v.slice(e), s, e, s + txt.length, s + txt.length);
-    };
-    // 選択した行(複数可)の行頭を、見出し/箇条書きの印に置き換える（同じ印がすでにあれば外す）
-    const linePrefix = (prefix) => {
-        const v = ta.value, s = ta.selectionStart, e = ta.selectionEnd;
-        const a = v.lastIndexOf("\n", s - 1) + 1;
-        let b = v.indexOf("\n", e); if (b < 0) b = v.length;
-        const lines = v.slice(a, b).split("\n");
-        const allHave = lines.every((l) => l.startsWith(prefix));
-        const out = lines.map((l) => { const bare = l.replace(/^(#{1,3}\s+|-\s+)/, ""); return allHave ? bare : prefix + bare; }).join("\n");
-        put(v.slice(0, a) + out + v.slice(b), a, b, a, a + out.length);
-    };
-    const bar = _rptEl("div", "rpt-tx-bar");
-    const btn = (label, title, fn, css) => {
-        const b = _rptEl("button", "rpt-tg rpt-tx-btn", label);
-        b.title = title; if (css) b.style.cssText = css;
-        b.addEventListener("mousedown", (ev) => { ev.preventDefault(); fn(); });
-        bar.appendChild(b);
-    };
-    btn("H1", "見出し1", () => linePrefix("# ")); btn("H2", "見出し2", () => linePrefix("## ")); btn("H3", "見出し3", () => linePrefix("### "));
-    btn("・", "箇条書き", () => linePrefix("- "));
-    btn("B", "太字", () => wrap("**", "**"), "font-weight:bold"); btn("I", "斜体", () => wrap("*", "*"), "font-style:italic");
-    btn("U", "下線", () => wrap("[u]", "[/u]"), "text-decoration:underline"); btn("S", "取り消し線", () => wrap("~~", "~~"), "text-decoration:line-through");
-    // 選択欄はフォームと同じ makePvSel（_rptSelect）。ネイティブの<select>は白地に灰色文字になるため使わない。
-    // 選んだら記法を入れて、表示は見出し（「フォント」等）に戻す（pvSelPickが表示を選んだ値に変えた後に、このコールバックが呼ばれる）
-    const sel = (label, opts, fn) => {
-        const el = _rptSelect([["", label], ...opts], "", (v) => {
-            if (v) fn(v);
-            const sp = el.querySelector(".pv-sel-btn span:first-child");
-            if (sp) sp.textContent = label;
-        });
-        el.title = label;
-        bar.appendChild(el);
-    };
-    sel("フォント", _RPT_FONTS, (v) => wrap("[font=" + v + "]", "[/font]"));
-    sel("サイズ", [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 40].map((n) => [String(n), n + "pt"]), (v) => wrap("[size=" + v + "]", "[/size]"));
-    const col = document.createElement("input");
-    col.type = "color"; col.value = "#cc0000"; col.title = "文字の色（選んだ範囲に付ける）"; col.className = "rpt-tx-col";
-    col.addEventListener("change", () => wrap("[color=" + col.value + "]", "[/color]"));
-    bar.appendChild(col);
-    // 差し込み: 既存の名前から選ぶ、または新しい名前を入れる（帳票全体で1つのデータ。vja.report.begin の doc.field(名前, 値) で渡す）
-    const names = Array.from(new Set(_rptAllFieldNames(rep).filter(Boolean)));
-    if (names.length) sel("差し込み", names.map((n) => [n, n]), (v) => insert("{{" + v + "}}"));
-    const nn = document.createElement("input");
-    nn.type = "text"; nn.className = "pv-input rpt-tx-new"; nn.placeholder = "新しい差し込み名";
-    bar.appendChild(nn);
-    btn("挿入", "新しい差し込み名を本文に入れる", () => { const n = nn.value.trim(); if (!n) return; if (/[{}]/.test(n)) { showToast("差し込み名に { } は使えません", 5000); return; } insert("{{" + n + "}}"); nn.value = ""; }, "width:auto;padding:0 8px");
-
-    const split = _rptEl("div", "rpt-tx-split");
-    split.appendChild(ta); split.appendChild(prev);
-    body.appendChild(bar); body.appendChild(split); body.appendChild(errBox);
-    body.appendChild(_rptEl("div", "rpt-note", "見出し: # 大 / ## 中 / ### 小　箇条書き: - 項目　**太字** *斜体* ~~取り消し線~~ [u]下線[/u] [color=#FF0000]色[/color] [font=mincho]…[/font] [size=14]…[/size]　{{差し込み名}}　記号を文字にするには \\ を前に付けます"));
-    refresh(); ta.focus();
-}
-function rptEditTextOk() {
-    const ta = $("rpt-tx-ta");
-    if (!ta) return;
-    const errs = window.REPORT_MARKUP ? window.REPORT_MARKUP.parseMarkup(ta.value).errors : [];
-    if (errs.length) { showToast("記法に誤りがあります: " + errs[0], 5000); return; }
-    const v = ta.value;
-    closeModal();
-    _rptChange(() => { const t = _rptItem(_rptRep()); if (t) t.text = v; });
+    const base = { size: _rptTextDefault(rep).size || 10 };
+    openMarkupEditor({
+        title: "テキストの編集",
+        text: it.text || "",
+        help: "見出し: # 大 / ## 中 / ### 小　箇条書き: - 項目　**太字** *斜体* ~~取り消し線~~ [u]下線[/u] [color=#FF0000]色[/color] [font=mincho]…[/font] [size=14]…[/size]　{{差し込み名}}　記号を文字にするには \\ を前に付けます",
+        render: (el, text) => {
+            _rptApplyText(el, it, { font: "gothic", size: 10 }, 96 / 25.4);
+            _rptFillMarkup(el, text, 96 / 25.4, it.size || base.size);
+        },
+        validate: (text) => (M ? M.parseMarkup(text).errors : []),
+        onOk: (v) => _rptChange(() => { const t = _rptItem(_rptRep()); if (t) t.text = v; }),
+        toolbar: (tb) => {
+            tb.btn("H1", "見出し1", () => tb.linePrefix("# ")); tb.btn("H2", "見出し2", () => tb.linePrefix("## ")); tb.btn("H3", "見出し3", () => tb.linePrefix("### "));
+            tb.btn("・", "箇条書き", () => tb.linePrefix("- "));
+            tb.btn("B", "太字", () => tb.wrap("**", "**"), "font-weight:bold"); tb.btn("I", "斜体", () => tb.wrap("*", "*"), "font-style:italic");
+            tb.btn("U", "下線", () => tb.wrap("[u]", "[/u]"), "text-decoration:underline"); tb.btn("S", "取り消し線", () => tb.wrap("~~", "~~"), "text-decoration:line-through");
+            tb.sel("フォント", _RPT_FONTS, (v) => tb.wrap("[font=" + v + "]", "[/font]"));
+            tb.sel("サイズ", [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 40].map((n) => [String(n), n + "pt"]), (v) => tb.wrap("[size=" + v + "]", "[/size]"));
+            tb.color("文字の色（選んだ範囲に付ける）", "#cc0000", (c) => tb.wrap("[color=" + c + "]", "[/color]"));
+            // 差し込み: 既存の名前から選ぶ、または新しい名前を入れる（帳票全体で1つのデータ。vja.report.begin の doc.field(名前, 値) で渡す）
+            const names = Array.from(new Set(_rptAllFieldNames(rep).filter(Boolean)));
+            if (names.length) tb.sel("差し込み", names.map((n) => [n, n]), (v) => tb.insert("{{" + v + "}}"));
+            const nn = tb.input("新しい差し込み名");
+            tb.btn("挿入", "新しい差し込み名を本文に入れる", () => {
+                const n = nn.value.trim();
+                if (!n) return;
+                if (/[{}]/.test(n)) { showToast("差し込み名に { } は使えません", 5000); return; }
+                tb.insert("{{" + n + "}}"); nn.value = "";
+            }, "width:auto;padding:0 8px");
+        },
+    });
 }
 
 // 帳票モード中のキー操作: Delete=削除、矢印=グリッドの刻みで移動（Altで1mm刻み、Shiftで5倍）、Esc=選択解除
@@ -965,4 +911,4 @@ document.addEventListener("keydown", (e) => {
     }
 });
 
-Object.assign(window, { rptApplyMode, rptRender, rptPick, rptPreviewPdf, rptEditText, rptEditTextOk });
+Object.assign(window, { rptApplyMode, rptRender, rptPick, rptPreviewPdf, rptEditText });

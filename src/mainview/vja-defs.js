@@ -710,7 +710,7 @@ const WIDGET_DEFS = {
         pdefs: [
             ...PP_POS,
             { sep: "内容" },
-            { k: "text", lb: "Markdown", t: "area" },
+            { k: "text", lb: "Markdown", t: "mdedit" },
             { k: "bg", lb: "BackColor", t: "color" },
             { k: "fg", lb: "ForeColor", t: "color" },
             { k: "fontSize", lb: "FontSize", t: "num" },

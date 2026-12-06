@@ -2907,17 +2907,17 @@ select.pv-input option {
 .rpt-tcell { box-sizing: border-box; overflow: hidden; white-space: nowrap; font-size: 11px; color: #333; padding: 0 3px; display: flex; align-items: center; }
 .rpt-colhead { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
 .rpt-colhead span { flex: 1; }
-/* テキスト部品の本文の編集ポップアップ */
-.rpt-tx-modal .mbody { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
-.rpt-tx-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.rpt-tx-btn { width: 32px; }
-.rpt-tx-bar .pv-sel { width: auto; min-width: 90px; }
-.rpt-tx-col { width: 36px; height: 24px; padding: 1px 2px; cursor: pointer; border: 1px solid var(--border); border-radius: 2px; background: var(--bg3); }
-.rpt-tx-new { width: 150px; }
-.rpt-tx-split { display: flex; gap: 8px; }
-.rpt-tx-ta { flex: 1; min-width: 0; height: 380px; resize: none; font-family: monospace; line-height: 1.5; box-sizing: border-box; }
-.rpt-tx-prev { flex: 1; min-width: 0; height: 380px; overflow: auto; background: #fff; color: #000; padding: 8px; box-sizing: border-box; word-break: break-all; }
-.rpt-tx-err { color: #e66; font-size: 12px; min-height: 16px; }
+/* 記法本文の編集ポップアップ（vja-markup-editor.js。帳票のテキスト部品・フォームのマークダウンで共通） */
+.mk-modal .mbody { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.mk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.mk-btn { width: 32px; }
+.mk-bar .pv-sel { width: auto; min-width: 90px; }
+.mk-col { width: 36px; height: 24px; padding: 1px 2px; cursor: pointer; border: 1px solid var(--border); border-radius: 2px; background: var(--bg3); }
+.mk-new { width: 150px; }
+.mk-split { display: flex; gap: 8px; }
+.mk-ta { flex: 1; min-width: 0; height: 380px; resize: none; font-family: monospace; line-height: 1.5; box-sizing: border-box; }
+.mk-prev { flex: 1; min-width: 0; height: 380px; overflow: auto; background: #fff; color: #000; padding: 8px; box-sizing: border-box; word-break: break-all; }
+.mk-err { color: #e66; font-size: 12px; min-height: 16px; }
 /* 数値入力（フォームの pv-tpl-num と同じ: 右寄せの入力欄＋▲▼） */
 .rpt-num { display: flex; align-items: center; gap: 2px; width: 100%; }
 .rpt-num-in { flex: 1; min-width: 0; height: 22px; text-align: right; -webkit-appearance: none; appearance: none; }

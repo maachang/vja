@@ -798,6 +798,12 @@ function pinput(d, val, wid) {
             return render("pv-tpl-form-ai-design", {
                 attr: evtAttr("onmousedown", "openFormDesignAi()"),
             });
+        case "mdedit":
+            // 本文はポップアップで編集する（装飾ボタン・プレビュー付き。vja-markup-editor.js）
+            return render("pv-tpl-mdedit", {
+                attr: evtAttr("onmousedown", "openWidgetMdEditor(" + w2 + ")"),
+                summary: String(val || "").replace(/\s+/g, " ").slice(0, 60) || "（空）",
+            });
         case "area":
             return render("pv-tpl-area", {
                 val: val || "",

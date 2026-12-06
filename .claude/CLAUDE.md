@@ -117,6 +117,7 @@ CLAUDE.mdは毎セッション全文が読み込まれるため、規約・全�
 | src/mainview/vja-save.js | 保存・開く・実行・マルチフォーム管理 |
 | src/mainview/vja-table-validation.js | 定数・テーブル・バリデーション編集 |
 | src/mainview/vja-app-config.js | フォーム定数・アプリイベント・クラウド設定等 |
+| src/mainview/vja-markup-editor.js | 記法（マークアップ）本文の編集ポップアップの共通部品`openMarkupEditor`（左=入力欄、右=プレビュー、上=装飾ボタン）。帳票のテキスト部品（BBCode系。`vja-report-canvas.js`の`rptEditText`）とフォームのマークダウンウィジェット（標準Markdown＋HTML。`openWidgetMdEditor`）が使う。詳細は`.claude/notes/report.md`（2026-12-06） |
 | src/mainview/vja-wizard.js | プロジェクト新規作成ウィザード |
 | src/mainview/vja-wizard-actions.js | ウィザード生成画面のアクション項目へ、画面種別ごとの必須ボタン（入力=登録/戻る、一覧=検索/新規登録、メニュー=各一覧への遷移）をコードで補完する純粋関数`ensureWizardFormActions`（2026-10-02） |
 | src/mainview/vja-ui.js | キーボード・ルーラー・INIT（最後に読み込む） |
