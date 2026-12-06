@@ -85,13 +85,18 @@
 
 ## 実装の状況（2026-12-06）
 - **段階0（完了）**: `reports`（空配列）を上の7か所へ通した。`testReportsRoundtrip`（開く/snapshot/実行用/Undo）と`project-runner.test.ts`で確認。コミット97b2488。
-- **段階1（実装済み・未コミット）**: 
+- **段階1（完了。caa63a9）**: 
   - `src/shared/report-model.ts`（型・用紙サイズ・`resolveLayout`・`planPages`・`formatValue`、テストあり）。
   - `src/bun/report-pdf.ts`（OSフォント候補`fontCandidates`/`resolveFontFile`、`.ttc`ラッパー、描画`renderReportPdf`、テストあり）。
   - `src/bun/report-handlers.ts`（`makeReportPdfHandler`。`index.ts`と`project-runner.ts`の両方へ`reportPdfRequest`を登録）。ラッパー`makeReportWrappers`（`bridge-common.ts`、`bridge.ts`/`project-bridge.ts`で`vja.report`へ）。
   - 任意API`report`（既定OFF）: `prompt-def.js`、`prompts/vja-front-api-optional.report.eng.md`、日本語全量版、検出パターン、モック2か所、ガイド2冊。
   - 実機確認済み: デザイナー側（`testVjaCall report.pdf`）と、実行ウィンドウの`Load`イベントからの呼び出しの両方でPDFが作れた（保存先指定・省略・未登録名のエラー）。Bun側の`reports`が実行で更新され、ハンドラから読めることも確認。
   - 描画の仕様（段階1）: 太字は0.2mmずらした重ね描き、はみ出しは切り詰め（`overflow:"shrink"`は最小60%まで縮めて、なお入らなければ切り詰め）、複数行`lines`は1文字ずつ数えて折り返し、書式は`comma`のみ、集計は帳票側で計算しない（`head`に入れて渡す）。最終ページの明細が0行になる場合は、集計欄だけのページになる。
+- **段階2（デザイナー。`vja-report-designer.js`=一覧、`vja-report-canvas.js`=キャンバス・ツール・プロパティ）**:
+  - 2-1（528a652）: 画面一覧パネルの「画面｜帳票」タブ、追加・名前変更・削除（名前は英数字規則・重複不可、pushUndo対応）。
+  - 2-2（a0742a2ほか）: 帳票モード（キャンバス/ツール/プロパティの切替）、mm実寸の用紙、ページ種類タブ、ラベル・差し込みの配置/移動/リサイズ/キー操作、用紙設定。セレクトはフォームと同じ`makePvSel`（ネイティブselectは白地に灰色文字になるため使わない）。ドラッグ中はDOMを作り直さず要素のstyleだけ更新（用紙が点滅した）。
+  - 2-3: 線・枠(SVG。線の上だけクリック可)・ページ番号・表（1レイアウトに1つ、列の追加/削除/並べ替え、行数はページ種類ごと）、上の帯「PDFを作って開く」（サンプル行数を指定可）。プレビューは編集中の定義`def`を`reportPdfRequest`へ渡して描く（Bun側`reports`は実行時まで更新されないため）。`vja.report.pdf`は`def`を渡さず名前で引く。`_rptSel`は-1=なし、-2=表、0以上=部品の添字。
+  - 未実装（次）: 複数選択・コピー貼り付け、表の列幅のドラッグ、集計（層2）、AI連携（段階3）。
 - **未確認**: Windows/Macでのフォント解決とPDF（候補は`fontCandidates`。Macは未確認）、**コンパイル後のアプリ**での実際のPDF生成。
 
 ## コンパイル後のアプリに含めるファイル（重要な落とし穴）

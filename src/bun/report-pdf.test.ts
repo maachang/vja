@@ -145,6 +145,16 @@ describe("makeReportPdfHandler", () => {
         const r = await makeReportPdfHandler(() => reports)({ name: "請求書", rows: "x" as any });
         expect(r.ok).toBe(false);
     });
+    t("defを渡すと、登録済みの帳票ではなくその定義で描く（デザイナーのプレビュー）", async () => {
+        const dir = mkdtempSync(join(tmpdir(), "vja-rpt-"));
+        try {
+            const p1 = join(dir, "d.pdf");
+            // reportsは空でも、defがあれば作れる
+            const r = await makeReportPdfHandler(() => [])({ name: "未保存", def: { ...def, name: "未保存" }, head: { to: "A" }, rows: rowsOf(2), savePath: p1 });
+            expect(r).toEqual({ ok: true, path: p1 });
+            expect(existsSync(p1)).toBe(true);
+        } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
     t("保存先を指定するとそこへ書き、省略すると一時ファイルへ書いてパスを返す", async () => {
         const dir = mkdtempSync(join(tmpdir(), "vja-rpt-"));
         try {

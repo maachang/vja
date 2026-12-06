@@ -1014,6 +1014,8 @@ const r = _ev.rpc.request;
 const w = window as any;
 
 w.bunOpenFile = (a: any) => r.openFileRequest(a);
+// 帳票デザイナーの「PDFを作って開く」用: 編集中の定義(def)を渡してPDFを作る（vja.report.pdfは名前で引く）
+w.bunReportPreview = (def: any, head: any, rows: any) => r.reportPdfRequest({ name: def?.name ?? "", def, head, rows });
 w.bunSaveProject = (a: any) => r.saveFileRequest(a);
 w.bunSaveGenericFile = (a: any) => r.saveGenericFileRequest(a);
 w.bunCloseApp = () => s.closeAppRequest({});

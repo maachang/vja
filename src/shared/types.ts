@@ -176,7 +176,7 @@ export type VjaRPCType = {
 
             // ── 帳票: 定義＋データからPDFを作る（ファイルへ書いてパスを返す） ──
             reportPdfRequest: {
-                params: { name: string; head?: Record<string, any>; rows?: Record<string, any>[]; savePath?: string };
+                params: { name: string; head?: Record<string, any>; rows?: Record<string, any>[]; savePath?: string; def?: any };
                 response: { ok: boolean; path?: string; error?: string };
             };
 

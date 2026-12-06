@@ -2893,3 +2893,16 @@ select.pv-input option {
 .rpt-tool { padding: 5px 8px; cursor: pointer; border-radius: 3px; border: 1px solid transparent; display: flex; align-items: center; gap: 6px; font-size: var(--ui-font-size); color: var(--text2); }
 .rpt-tool:hover { background: var(--bg3); border-color: var(--border); color: var(--text); }
 .rpt-tool.active-tool { background: var(--bg4); border-color: var(--accent); color: var(--accent); }
+
+/* 帳票: 線・枠(SVG。線の上だけクリックできる)・表 */
+.rpt-item.rpt-vec { border: none; overflow: visible; pointer-events: none; background: none; }
+.rpt-item.rpt-vec.rpt-sel { outline: 1px dashed var(--accent); }
+.rpt-item.rpt-vec .rpt-handle { pointer-events: auto; }
+.rpt-svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
+.rpt-item.rpt-table { border: none; border-top: 1px solid #444; border-left: 1px solid #444; background: #fff; overflow: hidden; cursor: move; }
+.rpt-item.rpt-table.rpt-sel { outline: 2px solid var(--accent); overflow: hidden; }
+.rpt-trow { display: flex; box-sizing: border-box; }
+.rpt-tcell { box-sizing: border-box; overflow: hidden; white-space: nowrap; font-size: 11px; color: #333; padding: 0 3px; display: flex; align-items: center; }
+.rpt-colhead { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
+.rpt-colhead span { flex: 1; }
+.rpt-mini { background: var(--bg4); color: var(--text2); border: 1px solid var(--border); border-radius: 2px; cursor: pointer; padding: 0 6px; }

@@ -5,6 +5,7 @@
 // 【AIメモ】
 // - 帳票定義は、project-runnerが保持するプロジェクトデータ（reports）から名前で引く。取得関数を受け取る形にして、
 //   project-runnerとの循環importを避ける。
+// - デザイナーのプレビューは、編集中の定義そのもの(def)を渡して描く（reportsはBun側へ未反映のことがある）。
 // - バイナリはRPCで運ばず、ファイルへ書いてパスだけを返す。保存先を省略すると一時ファイルへ書く。
 //   開く・印刷はvja.os.open（既存）で人が行う。
 import { tmpdir } from "os";
@@ -15,10 +16,12 @@ import { renderReportPdf, type RenderOptions } from "./report-pdf";
 const safeName = (s: string): string => s.replace(/[\\/:*?"<>|\s]+/g, "_").slice(0, 60) || "report";
 
 export const makeReportPdfHandler = (getReports: () => any[], opt: RenderOptions = {}) =>
-    async ({ name, head, rows, savePath }: { name: string; head?: Record<string, any>; rows?: Record<string, any>[]; savePath?: string }) => {
+    async ({ name, head, rows, savePath, def: givenDef }: { name: string; head?: Record<string, any>; rows?: Record<string, any>[]; savePath?: string; def?: any }) => {
         try {
             const reports = getReports() || [];
-            const def = reports.find((r: any) => r?.name === name);
+            // defが渡された時は、それを使う（デザイナーの「PDFを作って開く」。編集中の定義はBun側の
+            // プロジェクトデータにまだ無いため）。vja.report.pdfの呼び出しはdefを渡さない（名前で引く）
+            const def = givenDef ?? reports.find((r: any) => r?.name === name);
             if (!def) {
                 const names = reports.map((r: any) => r?.name).filter(Boolean);
                 return { ok: false, error: `帳票「${name}」が見つかりません（登録済み: ${names.join(", ") || "なし"}）` };
