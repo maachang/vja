@@ -58,6 +58,7 @@ export interface ReportTable {
     headerFill?: string;        // 見出しの背景色（未指定=塗らない）
     stripe?: "odd" | "even";    // 縞を付ける行（odd=1,3,5行目 / even=2,4,6行目。未指定=縞なし）
     stripeColor?: string;       // 縞の色（stripe指定時。未指定=#F0F0F0）
+    desc?: string;              // 表の説明（AIへ渡す。report-ai-ctx.ts）
     tax?: ReportTax;            // 税の集計（未指定=集計なし）。明細の行のamount(金額)・tax(税区分名)から、税率別の小計・税額・合計を自動計算する（report-tax.ts）
 }
 
@@ -93,6 +94,7 @@ export interface ReportItem {
     lines?: number;
     format?: string;
     weight?: number;
+    desc?: string;  // field/imageの差し込みの説明（AIへ渡す。report-ai-ctx.ts）
     showOn?: "first" | "last"; // 一覧ページで、この部品を出すページ（first=その一覧の最初のページだけ、last=最後のページだけ。未指定=全ページ）。書類ページは1ページだけなので常に出る
 }
 
@@ -111,6 +113,7 @@ export interface ReportPage {
 export interface ReportDef {
     id?: string;
     name: string;
+    description?: string; // 帳票の説明（AIへ渡す。report-ai-ctx.ts）
     page?: {
         size?: string | { w: number; h: number };
         orient?: "portrait" | "landscape";
@@ -230,6 +233,7 @@ export const checkReportDef = (def: ReportDef): string[] => {
     const chkColor = (where: string, c: any) => { if (c !== undefined && !parseHexColor(c)) errs.push(`${where}の色「${c}」が不正です（#RRGGBB の形式）`); };
     const chkStyle = (where: string, st: ReportTextStyle | undefined) => { if (st) chkColor(where, st.color); };
     chkStyle("帳票全体の既定", def.style as any);
+    if (def.description !== undefined && typeof def.description !== "string") errs.push("帳票の説明(description)は文字列で指定してください");
     // 全ページ共通のページ番号
     if (def.pageNumber !== undefined) {
         const c: any = def.pageNumber;
@@ -251,6 +255,7 @@ export const checkReportDef = (def: ReportDef): string[] => {
                 if (it.fit !== undefined && !["contain", "cover", "fill"].includes(it.fit)) errs.push(`ページ${pi + 1}の部品${ii + 1}（画像）: 収め方(fit)が不正です（contain/cover/fill）`);
             }
             if (it.showOn !== undefined && it.showOn !== "first" && it.showOn !== "last") errs.push(`ページ${pi + 1}の部品${ii + 1}: 表示するページ(showOn)が不正です（first/last）`);
+            if (it.desc !== undefined && typeof it.desc !== "string") errs.push(`ページ${pi + 1}の部品${ii + 1}: 説明(desc)は文字列で指定してください`);
             if (it.flip !== undefined && typeof it.flip !== "boolean") errs.push(`ページ${pi + 1}の部品${ii + 1}: 向き(flip)は true/false で指定してください`);
             if (it.type === "qrcode" && !(it.text ?? "").trim()) errs.push(`ページ${pi + 1}の部品${ii + 1}（QRコード）: 内容(text)が空です`);
             chkColor(`ページ${pi + 1}の部品${ii + 1}`, it.color); chkColor(`ページ${pi + 1}の部品${ii + 1}の塗りつぶし`, it.fill); });
@@ -264,6 +269,7 @@ export const checkReportDef = (def: ReportDef): string[] => {
             chkColor(w + "の罫線", t.gridColor); chkColor(w + "の見出しの背景", t.headerFill); chkColor(w + "の縞", t.stripeColor);
             chkStyle(w + "の見出しの文字", t.headerStyle); chkStyle(w + "の本文の文字", t.bodyStyle);
             if (t.stripe !== undefined && t.stripe !== "odd" && t.stripe !== "even") errs.push(`${w}の縞(stripe)が不正です（odd/even）`);
+            if (t.desc !== undefined && typeof t.desc !== "string") errs.push(`${w}の説明(desc)は文字列で指定してください`);
             if (t.tax !== undefined) errs.push(...checkTaxDef(t));
             const cn = new Set<string>();
             (t.columns || []).forEach((c) => {

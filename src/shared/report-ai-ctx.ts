@@ -1,0 +1,55 @@
+// 帳票の定義を、AI（イベントのJS生成）へ渡す文面にする（DBテーブルの tablesCtx と同じ位置づけ。DOM非依存の純粋関数）。
+// 渡す内容: 帳票名と説明、差し込みの名前と説明、表と列（名前・見出し）。税の集計がある表は、amount/tax の意味と、自動計算される名前（渡さない）を添える。
+// 税の集計が無い表には「合計は帳票が計算する」とは書かない（その場合の合計は、AIが自分で計算して渡すため）。
+// 【AIメモ】説明が無い項目は、「 // 説明」を付けずに名前だけ出す。差し込みの説明は、field/imageの部品の desc から取る
+// （テキスト部品の{{差し込み名}}・QRの本文の差し込みには説明の入れ場所が無い）。
+import { buildReportSchema } from "./report-model";
+import type { ReportDef, ReportTable } from "./report-model";
+import { taxFieldNames, TAX_AMOUNT_KEY, TAX_CLASS_KEY } from "./report-tax";
+
+const withDesc = (s: string, d?: string) => (d && d.trim() ? `${s} // ${d.trim().replace(/\s*\n\s*/g, " ")}` : s);
+
+const tableCtx = (t: ReportTable, limit: number): string[] => {
+    const lines: string[] = [];
+    const lim = limit >= 0 ? `${limit}行まで` : "行数の上限なし";
+    lines.push(withDesc(`    表 ${t.name}（${lim}）`, t.desc) + ":");
+    const keys = (t.columns || []).map((c) => c.key);
+    const classes = t.tax?.classes || [];
+    const useTaxKey = !!t.tax && classes.length >= 2;
+    if (useTaxKey && !keys.includes(TAX_CLASS_KEY)) keys.push(TAX_CLASS_KEY);
+    for (const k of keys) {
+        const col = (t.columns || []).find((c) => c.key === k);
+        const label = col && col.title && col.title !== k ? `（${col.title}）` : "";
+        let hint = "";
+        if (t.tax && k === TAX_AMOUNT_KEY) hint = `（金額。整数の円。${t.tax.mode === "inclusive" ? "税込" : "税抜"}）`;
+        else if (t.tax && k === TAX_CLASS_KEY) hint = `（税区分名: ${classes.map((c) => c.name).join(", ")}）`;
+        lines.push(`      - ${k}${label}${hint}`);
+    }
+    if (t.tax) {
+        lines.push(`      ※この表は、合計と税を帳票が自動計算する（金額と税区分の行を渡すだけ。合計・税は計算しない）`);
+        lines.push(`      ※自動計算される名前（渡さない）: ${taxFieldNames(t).join(", ")}`);
+    }
+    return lines;
+};
+
+// defs=文面にする帳票（利用する帳票だけを渡す）。0件なら空文字
+export const buildReportsCtxText = (defs: ReportDef[]): string => {
+    const out: string[] = [];
+    for (const def of defs) {
+        const schema = buildReportSchema(def);
+        const descOf = new Map<string, string>();
+        for (const p of def.pages || []) for (const it of p.items || []) if ((it.type === "field" || it.type === "image") && it.key && it.desc) descOf.set(it.key, it.desc);
+        out.push(withDesc(`  ${def.name}`, def.description) + ":");
+        out.push("    差し込み:");
+        if (schema.fields.length === 0) out.push("      （なし）");
+        for (const f of schema.fields) out.push("      - " + withDesc(f, descOf.get(f)));
+        for (const p of def.pages || []) {
+            for (const t of p.tables || []) {
+                if (!t.name) continue;
+                const sc = schema.tables.find((x) => x.name === t.name);
+                out.push(...tableCtx(t, sc ? sc.limit : -1));
+            }
+        }
+    }
+    return out.join("\n");
+};

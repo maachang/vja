@@ -1103,6 +1103,8 @@ function _rptRenderProps(rep) {
             box.appendChild(_rptEl("div", "rpt-note", "空欄・「帳票全体に合わせる」は、下の帳票全体の設定を使います。部品・表で指定した文字が最優先です。"));
         }
         box.appendChild(_rptEl("div", "psec", "帳票全体の設定 — " + rep.name));
+        // 説明はAIへ渡す（イベントで使う帳票を選ぶと、名前・説明・差し込み・表の一覧がAIに渡る）
+        box.appendChild(_rptRow("帳票の説明", _txtInput(rep.description || "", (v) => _rptChange(() => { if (v.trim()) rep.description = v.trim(); else delete rep.description; }))));
         const sizeIsObj = base.size && typeof base.size === "object";
         const opts = sizeOpts.slice();
         if (sizeIsObj) opts.push(["__custom", sizeLabel(base.size)]);
@@ -1154,11 +1156,14 @@ function _rptRenderProps(rep) {
         box.appendChild(_rptRow("本文", eb));
         box.appendChild(_rptEl("div", "rpt-note", (it.text || "").replace(/\s+/g, " ").slice(0, 80) || "（空）"));
     }
-    else if (it.type === "field") box.appendChild(_rptRow("差し込み名", _txtInput(it.key, (v) => {
-        // 差し込みの名称は帳票全体で1つのデータ。同じ名前を何か所に置いてもよいが、空は不可
-        if (!v.trim()) { showToast("差し込み名は空にできません", 5000); rptRender(); return; }
-        set("key", v.trim());
-    })));
+    else if (it.type === "field") {
+        box.appendChild(_rptRow("差し込み名", _txtInput(it.key, (v) => {
+            // 差し込みの名称は帳票全体で1つのデータ。同じ名前を何か所に置いてもよいが、空は不可
+            if (!v.trim()) { showToast("差し込み名は空にできません", 5000); rptRender(); return; }
+            set("key", v.trim());
+        })));
+        box.appendChild(_rptRow("説明", _txtInput(it.desc || "", (v) => set("desc", v.trim()))));
+    }
     else if (it.type === "pageno") box.appendChild(_rptRow("表示", _rptPageNoFormatSelect(it.format || "{page} / {pages}", (v) => set("format", v))));
     else if (it.type === "image") {
         // 固定の画像は、画像管理に登録したものをポップアップ（サムネイル一覧）から選ぶ。差し込み名を入れると、データの値（画像管理の名前）の画像になる
@@ -1166,6 +1171,7 @@ function _rptRenderProps(rep) {
         pb.addEventListener("click", () => openImagePickerCb((v) => set("src", v)));
         box.appendChild(_rptRow("画像", pb));
         box.appendChild(_rptRow("差し込み名", _txtInput(it.key || "", (v) => set("key", v.trim()))));
+        if (it.key) box.appendChild(_rptRow("説明", _txtInput(it.desc || "", (v) => set("desc", v.trim()))));
         box.appendChild(_rptEl("div", "rpt-note", "差し込み名を入れると、データの値（画像管理の名前）の画像を出します。空欄なら、上の固定の画像です。PNG・JPEGだけ使えます。"));
         box.appendChild(_rptRow("収め方", _rptSelect([["contain", "枠に収める"], ["cover", "枠いっぱい(はみ出しは切る)"], ["fill", "引き伸ばす"]], it.fit || "contain", (v) => set("fit", v))));
     } else if (it.type === "qrcode") {
@@ -1213,6 +1219,7 @@ function _rptRenderTableProps(box, rep) {
         if (dup) { showToast("同じ名前の表があります: " + name + "（表の名前は帳票全体でユニークにしてください）", 5000); rptRender(); return; }
         tset((tt) => { tt.name = name; });
     })));
+    box.appendChild(_rptRow("表の説明", _txtInput(t.desc || "", (v) => tset((tt) => { if (v.trim()) tt.desc = v.trim(); else delete tt.desc; }))));
     box.appendChild(_rptRow("X(mm)", _numInput(t.x, (n) => tset((tt) => { tt.x = Math.max(0, n); }), 0)));
     box.appendChild(_rptRow("Y(mm)", _numInput(t.y, (n) => tset((tt) => { tt.y = Math.max(0, n); }), 0)));
     box.appendChild(_rptRow("表の幅(mm)", _numInput(_rptTableSize(t).w, (n) => tset((tt) => { _rptScaleCols(tt.columns, tt.columns.map((c) => Number(c.w) || 0), Math.max(tt.columns.length, n)); }), 1)));
