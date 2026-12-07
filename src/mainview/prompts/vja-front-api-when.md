@@ -19,13 +19,15 @@ vja.crypto.sha1: 暗号|復号|ハッシュ|SHA|MD5|パスワード|encrypt|decr
 vja.notify.toast: トースト|toast
 
 # ── 任意APIのカテゴリ ──
-event: キー|イベント情報|Enter|Esc|Shift|Ctrl
+# 【AIメモ】広すぎる語は、無関係な依頼で誤ってONになり、7Bの出力を揺らす（実例: 「searchText が存在する場合」の「存在」で file がONになり、イベントYAMLのドラフトが「カラム名で」を落とした。2026-12-07）。
+# 「存在」「キー」（S3・DynamoDBのキーにも当たる）「JSON」（HTTPやSQSの本文にも当たる）のような、普通の言い回しに出る語は入れない。
+event: キーを押|キーが押|キー入力|キーボード|イベント情報|\bEnter\b|\bEsc|\bShift\b|\bCtrl\b
 form: 画面遷移|遷移|戻る|画面を開く|パラメータ
 session: セッション
 const: 定数
 util: 今日|日付|現在日時|クリップボード|桁区切り|書式
-file: ファイル|存在
-io: CSV|JSON|TSV|開くダイアログ|保存ダイアログ
+file: ファイル
+io: CSV|TSV|JSONファイル|開くダイアログ|保存ダイアログ|名前を付けて保存
 dir: フォルダ|ディレクトリ
 os: 外部プログラム|外部アプリ|コマンド|ブラウザ|既定のアプリ
 http: http|URL|\bAPI\b|\bGET\b|\bPOST\b
