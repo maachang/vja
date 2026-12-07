@@ -2315,7 +2315,8 @@ textarea.yaml:focus {
 }
 
 /* ── Context menu ── */
-#ctx {
+#ctx,
+#rpt-ctx {
     position: fixed;
     background: var(--bg2);
     border: 1px solid var(--border);
@@ -2349,6 +2350,13 @@ textarea.yaml:focus {
     stroke-width: 2;
     stroke-linecap: round;
     stroke-linejoin: round;
+}
+
+/* 押せない項目（貼り付けるものがない時など） */
+.ci.ci-off {
+    opacity: .4;
+    cursor: default;
+    pointer-events: none;
 }
 
 .csep {

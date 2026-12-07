@@ -255,7 +255,13 @@ function _rptRenderCanvas(rep) {
         const r = page.getBoundingClientRect(), mx = (e.clientX - r.left) / k, my = (e.clientY - r.top) / k;
         if (mx >= cur.x && mx <= cur.x + (cur.w || 0) && my >= cur.y && my <= cur.y + (cur.h || 0)) rptEditText();
     });
+    // 部品の上は部品側のlistenerが出す。表の上・何もない所は、貼り付けだけのメニュー（表はコピーの対象外）
+    page.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        if (exists) _rptShowCtx(e.clientX, e.clientY, false);
+    });
     page.addEventListener("mousedown", (e) => {
+        if (e.button === 2) return;
         if (e.target !== page && e.target !== mg) return;
         if (!exists) { _rptClearSel(); rptRender(); return; }
         if (_rptTool === "pointer") { _rptStartBand(e, page, k); return; }
@@ -295,6 +301,7 @@ function _rptTableEl(t, ti, k, place) {
     _rptFillTable(d, t, k);
     d.addEventListener("mousedown", (e) => {
         e.stopPropagation();
+        if (e.button === 2) return;
         if (_rptTool !== "pointer" && _rptTool !== "table") { place(e); return; }
         const wasSel = _rptSelT === ti;
         _rptSelT = ti; _rptSel = -1; _rptMulti = []; _rptTool = "pointer";
@@ -540,8 +547,16 @@ function _rptItemEl(it, i, k) {
         d.style.wordBreak = "break-all";
         _rptFillMarkup(d, it.text || "", k, it.size || _rptTextDefault(_rptRep()).size || 10);
     } else if (!isVec) d.textContent = it.type === "field" ? "{{" + (it.key || "") + "}}" : it.type === "pageno" ? it.format || "{page} / {pages}" : it.text || "";
+    d.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        // 選択に入っていない部品を右クリックしたら、その部品だけを選ぶ（複数選択の中なら、選択を保つ）
+        if (!_rptSelList().includes(i)) { _rptSetSel([i]); rptRender(); }
+        _rptShowCtx(e.clientX, e.clientY, true);
+    });
     d.addEventListener("mousedown", (e) => {
         e.stopPropagation();
+        if (e.button === 2) return;
         if (_rptTool !== "pointer") _rptTool = "pointer";
         // Shift+クリック: 選択に追加・解除（ドラッグはしない）。表を選んでいた時は、その部品だけの選択になる
         if (e.shiftKey) {
@@ -913,6 +928,36 @@ function _rptPasteItems(src, n) {
     src.forEach((it) => { const c = JSON.parse(JSON.stringify(it)); c.x = (it.x || 0) + dx; c.y = (it.y || 0) + dy; l.items.push(c); });
     _rptSetSel(src.map((_, i) => first + i));
     rptRender();
+}
+
+// 右クリックメニュー（フォームの#ctxと同じ見た目）。部品の上: コピー/貼り付け/複製/削除、何もない所: 貼り付けだけ。
+// 貼り付けは、コピーした部品がない時は押せない表示。メニューの外を押す・Escで閉じる
+function _rptShowCtx(x, y, onItem) {
+    _rptHideCtx();
+    const m = document.createElement("div");
+    m.id = "rpt-ctx";
+    const add = (label, fn, off, red) => {
+        const c = _rptEl("div", "ci" + (off ? " ci-off" : ""), label);
+        if (red) c.style.color = "#ff5f56";
+        c.addEventListener("mousedown", (ev) => { ev.stopPropagation(); _rptHideCtx(); fn(); });
+        m.appendChild(c);
+    };
+    const paste = () => { _rptPasteN++; _rptPasteItems(_rptClip, _rptPasteN); };
+    if (onItem) {
+        add("コピー", () => _rptCopySel());
+        add("貼り付け", paste, !_rptClip.length);
+        add("複製", () => { const l = _rptLayout(_rptRep()), idx = _rptSelList(); if (l && idx.length) _rptPasteItems(idx.map((i) => l.items[i]), 1); });
+        m.appendChild(_rptEl("div", "csep"));
+        add("削除", () => _rptDeleteSel(), false, true);
+    } else add("貼り付け", paste, !_rptClip.length);
+    m.style.cssText = `display:flex;left:${x}px;top:${y}px`;
+    document.body.appendChild(m);
+    // メニューの外を押したら閉じる（メニュー内のmousedownは上でstopPropagation済み）
+    setTimeout(() => document.addEventListener("mousedown", _rptHideCtx, { once: true }), 0);
+}
+function _rptHideCtx() {
+    const m = document.getElementById("rpt-ctx");
+    if (m) m.remove();
 }
 
 // 変更を1つ行う（Undoを積んでから反映し、描き直す）
@@ -1379,7 +1424,7 @@ document.addEventListener("keydown", (e) => {
     const tag = e.target.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
     const rep = _rptRep(), it = _rptTarget(rep), multi = _rptMultiIdx();
-    if (e.key === "Escape") { _rptClearSel(); _rptTool = "pointer"; rptRender(); return; }
+    if (e.key === "Escape") { _rptHideCtx(); _rptClearSel(); _rptTool = "pointer"; rptRender(); return; }
     // Ctrl+A: このページの部品を全部選ぶ（表は含めない）
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
         const l = _rptLayout(rep);

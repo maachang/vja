@@ -206,6 +206,14 @@ function initFormBodyEvents() {
     // Ctrl+A でフォーム内テキスト選択を無効化
     // Ctrl+A は統合keydownハンドラで処理
 
+    // 何もない場所の右クリック: 貼り付けだけのメニュー（ウィジェット上はウィジェット側のlistenerが出す）
+    body.addEventListener("contextmenu", (e) => {
+        if (e.target !== body && e.target.id !== "rubber") return;
+        e.preventDefault();
+        getDesignerState().ctxId = null;
+        showCtx(e.clientX, e.clientY, true);
+    });
+
     body.addEventListener("mousedown", (e) => {
         // ウィジェット・ハンドルは対象外
         if (e.target !== body && e.target.id !== "rubber") return;

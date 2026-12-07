@@ -192,6 +192,10 @@
 - 確認方法: `.claudeWork/dist-sim.ts`が、一覧どおりに一時ディレクトリへコピーして`bun build`する（`node_modules`は本体へのシンボリックリンク）。
 - 帳票の依存（`pdf-lib`・`@pdf-lib/fontkit`）は、`REPORT_PDF_DEPENDENCIES`（`copy-compile-assets.ts`）として、コンパイル時に生成する`package.json`へ足す。バージョンは本体の`package.json`とあわせる。
 
+## 右クリックメニュー（コピー・貼り付け、2026-12-07）
+- フォーム: 既存の`#ctx`へ「コピー」「貼り付け」を追加。何もない場所の右クリックは「貼り付け」だけ（`showCtx(x,y,empty)`。ウィジェット専用の項目は`.ctx-w`）。コピーしたものがない時は`ci-off`（押せない表示）。処理は`actCopy`/`actPaste`をそのまま使う。
+- 帳票: `_rptShowCtx`（`#rpt-ctx`、見た目は`#ctx`と同じ）。部品の上=コピー/貼り付け/複製/削除、表の上・何もない所=貼り付けだけ（表はコピーの対象外）。貼り付け位置はCtrl+Vと同じ（続けて5mmずつずらす）。右ボタンのmousedownでは選択・ドラッグを始めない。
+
 ## 進め方の注意
 - 実験・検証用のコード、スクリプト、出力は`.claudeWork/`に置く（Gitに入れない）。相談中の詳細メモは`.claudeWork/2026-12-06-report-design-memo.md`。
 - 7Bで成立させる（AIの精度の基準）。7Bで出ない時は「モデルの限界」で終わらせず、別モデルで切り分け、7Bに易しい聞き方へ変える。

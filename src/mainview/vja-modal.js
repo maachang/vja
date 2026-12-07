@@ -253,8 +253,11 @@ async function runAiGenerate(options) {
 /* ═══════════════════════════════════════════
   CONTEXT MENU
 ═══════════════════════════════════════════ */
-function showCtx(x, y) {
+// empty=true: 何もない場所での右クリック（貼り付けだけを出す）。貼り付けは、コピーしたものがない時は押せない表示にする
+function showCtx(x, y, empty) {
     const m = $("ctx");
+    m.querySelectorAll(".ctx-w").forEach((el) => { el.style.display = empty ? "none" : ""; });
+    $("ctx-paste").classList.toggle("ci-off", !_widgetClip.length);
     m.style.cssText = `display:flex;left:${x}px;top:${y}px`;
 }
 function hideCtx() {
@@ -267,6 +270,17 @@ function ctxYaml() {
     const w = getWidget(cid);
     if (!w) return;
     openYaml(w.id, (WIDGET_DEFS[w.tag]?.events || ["Click"])[0]);
+}
+// 右クリックメニューのコピー・貼り付け（右クリックしたウィジェットがselect済みなので、actCopy/actPasteをそのまま使う）
+function ctxCopy() {
+    hideCtx();
+    getDesignerState().ctxId = null;
+    actCopy();
+}
+function ctxPaste() {
+    hideCtx();
+    getDesignerState().ctxId = null;
+    actPaste();
 }
 function ctxFront() {
     hideCtx();
@@ -520,7 +534,7 @@ function actPaste() {
 ═══════════════════════════════════════════ */
 Object.assign(window, {
     showModal, closeModal, mhdrHTML, mfootHTML, showLoadingModal, cancelAiGenerate, runAiGenerate, aiChatOnce,
-    showCtx, hideCtx, ctxYaml, ctxFront, ctxBack,
+    showCtx, hideCtx, ctxYaml, ctxCopy, ctxPaste, ctxFront, ctxBack,
     deepEqual, snapshot, pushUndo, commitAndPush, renderEventsAndPush,
     applyProjectData, restoreSnap, actUndo, actRedo, actDelete, actDuplicate, actCopy, actPaste,
 });
