@@ -943,6 +943,7 @@ var CTX = {
         mockOverrides: {},
         apiOptOverrides: {},
         tableOptOverrides: {},
+        reportOptOverrides: {}, // イベントごとの利用帳票（"wid_evName" → 帳票名の配列）
         validationOverrides: {},
         mockCheckOverrides: {},
         learnedFixes: {},

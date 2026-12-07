@@ -300,6 +300,34 @@ function _rpBuildTableSection(wid, evName, curYaml) {
     }).join("") + "</div>";
 }
 
+// ── 右パネル: 帳票一覧セクション ──
+// 帳票ごとにON/OFF（そのイベントで使う帳票）。展開すると、差し込みの名前と、表・列の名前を見られる。
+function _rpBuildReportSection(wid, evName, curYaml) {
+    const reports = getProjectData().reports || [];
+    if (reports.length === 0) {
+        return "<div style='padding:8px 10px;font-size:11px;color:var(--text3)'>帳票なし</div>";
+    }
+    const hasCtx = !!(wid && evName);
+    const enabledSet = hasCtx ? new Set(ensureReportOptInitialized(wid, evName, curYaml || "")) : new Set();
+    return "<div>" + reports.map((r) => {
+        const sc = window.REPORT_AI ? window.REPORT_AI.buildReportSchema(r) : { fields: [], tables: [] };
+        const rows = sc.fields.map((f) => render("ye-tpl-rp-tr", { insert: f, cls1: "col-name", col1: f, cls2: "col-type", col2: "差し込み", cls3: "col-flag", col3: "" }))
+            .concat(sc.tables.flatMap((t) => t.columns.map((c) => render("ye-tpl-rp-tr", { insert: c, cls1: "col-name", col1: t.name + "." + c, cls2: "col-type", col2: t.limit >= 0 ? t.limit + "行" : "一覧", cls3: "col-flag", col3: "" })))).join("");
+        const toggleHtml = hasCtx
+            ? render("ye-tpl-rp-table-toggle-wrap", {
+                sel: makePvSel(
+                    "rptopt-" + _sanitizeIdPart(wid) + "-" + _sanitizeIdPart(evName) + "-" + _sanitizeIdPart(r.name),
+                    ["ON", "OFF"],
+                    enabledSet.has(r.name) ? "ON" : "OFF",
+                    "yamlSetReportOpt('" + wid + "','" + evName + "','" + r.name + "',{value})"
+                ),
+            })
+            : "";
+        const headerInner = render("ye-tpl-rp-table-header-inner", { toggleHtml, tn: r.name });
+        return _rpRowWrap(headerInner, rows, "display:flex;align-items:center");
+    }).join("") + "</div>";
+}
+
 // ── 右パネル: 検証（バリデーション定義）一覧セクション ──
 // 単一選択（プルダウン）方式。選択内容はYAML本文には書かず、
 // getProjectData().validationOverrides["wid_evName"]に保存する。
@@ -510,16 +538,17 @@ function ensureTableOptInitialized(wid, evName, yamlText) {
 }
 // 有効化されたテーブル名配列から「利用テーブル:」ブロックのテキストを生成する。
 // 0件の場合は空文字（＝ブロック無し）。
-function _buildTableYamlBlock(enabledTableNames) {
+function _buildTableYamlBlock(enabledTableNames, label = "利用テーブル") {
     if (!enabledTableNames || enabledTableNames.length === 0) return "";
-    return "利用テーブル:\n" + enabledTableNames.map((n) => "  - " + n).join("\n");
+    return label + ":\n" + enabledTableNames.map((n) => "  - " + n).join("\n");
 }
 // YAML本文中の既存「利用テーブル:」ブロック（#付きコメントアウトも含む）を
 // 検出して置き換える。ブロックが存在しない場合は新規挿入する。
 // 挿入位置: 1行目がコメント行なら2行目、空行なら1行目。
-function _syncTableYamlBlock(yamlText, enabledTableNames) {
+// label: ブロックの見出し（既定は「利用テーブル」。「利用帳票」の同期にも同じ処理を使う）
+function _syncTableYamlBlock(yamlText, enabledTableNames, label = "利用テーブル") {
     const lines = yamlText.split("\n");
-    const headerRe = /^\s*#?\s*利用テーブル\s*:/;
+    const headerRe = new RegExp("^\\s*#?\\s*" + label + "\\s*:");
     let headerIdx = -1;
     for (let i = 0; i < lines.length; i++) {
         if (headerRe.test(lines[i])) { headerIdx = i; break; }
@@ -530,11 +559,11 @@ function _syncTableYamlBlock(yamlText, enabledTableNames) {
         while (endIdx < lines.length && /^\s+-\s/.test(lines[endIdx])) endIdx++;
         lines.splice(headerIdx, endIdx - headerIdx);
     }
-    const newBlock = _buildTableYamlBlock(enabledTableNames);
+    const newBlock = _buildTableYamlBlock(enabledTableNames, label);
     if (!newBlock) return lines.join("\n");
     let insertAt;
     if (headerIdx === 0) {
-        insertAt = 0; // 元々1行目が「利用テーブル:」ブロックだった
+        insertAt = 0; // 元々1行目が「利用テーブル:」（label）ブロックだった
     } else {
         insertAt = originalFirstLine.trim().startsWith("#") ? 1 : 0;
     }
@@ -556,6 +585,54 @@ function applyTableYamlSync(wid, evName) {
     if (!ta) return;
     const enabled = _getTableOptState(wid, evName) || [];
     const updated = _syncTableYamlBlock(ta.value, enabled);
+    if (updated !== ta.value) {
+        ta.value = updated;
+        yamlHlUpdate();
+        editorUpdateGutter("yaml-ta", "yaml-gutter");
+    }
+}
+
+/* ── 利用帳票（イベント単位のON/OFF。「利用テーブル」と同じ作り） ──
+   保存先: getProjectData().reportOptOverrides["wid_evName"] = ["請求書", ...]
+   ONの帳票は、YAML本文の「利用帳票:」ブロックへ自動で書き込まれ、AIへ帳票の定義（名前・説明・差し込み・表と列）が渡される。 */
+function _getReportOptState(wid, evName) {
+    return (getProjectData().reportOptOverrides || {})[wid + "_" + evName];
+}
+function _setReportOptState(wid, evName, arr) {
+    if (!getProjectData().reportOptOverrides) getProjectData().reportOptOverrides = {};
+    getProjectData().reportOptOverrides[wid + "_" + evName] = arr;
+}
+// 未初期化の場合、既存のYAML本文の「利用帳票:」ブロックを解析して初期状態とする。
+function ensureReportOptInitialized(wid, evName, yamlText) {
+    let state = _getReportOptState(wid, evName);
+    if (state === undefined) {
+        const detected = [];
+        const m = (yamlText || "").match(/^[ \t]*利用帳票[ \t]*:[ \t]*\r?\n((?:[ \t]*-[^\n]*\r?\n?)*)/m);
+        if (m) {
+            m[1].split("\n").forEach((l) => {
+                const name = l.replace(/^\s*-\s*/, "").replace(/#.*$/, "").trim();
+                if (name) detected.push(name);
+            });
+        }
+        state = detected;
+        _setReportOptState(wid, evName, state);
+    }
+    return state;
+}
+function yamlSetReportOpt(wid, evName, reportName, value) {
+    const state = new Set(_getReportOptState(wid, evName) || []);
+    if (value === "ON") state.add(reportName); else state.delete(reportName);
+    // プロジェクト内の帳票の並び順に整列して保存（表示・出力の安定化のため）
+    const ordered = (getProjectData().reports || []).map((r) => r.name).filter((n) => state.has(n));
+    _setReportOptState(wid, evName, ordered);
+    applyReportYamlSync(wid, evName);
+}
+// 現在の有効化状態を、YAMLエディタ本文（yaml-ta）に即時反映する。
+function applyReportYamlSync(wid, evName) {
+    const ta = $("yaml-ta");
+    if (!ta) return;
+    const enabled = _getReportOptState(wid, evName) || [];
+    const updated = _syncTableYamlBlock(ta.value, enabled, "利用帳票");
     if (updated !== ta.value) {
         ta.value = updated;
         yamlHlUpdate();
@@ -676,6 +753,8 @@ function yamlBuildRightPanel(showWidgets = true, wid = null, evName = null, isAp
         showWidgets ? yamlRpSection("🔲 現在フォームのウィジェット", _rpBuildWidgetSection(), true) : "",
         yamlRpSection("✅ 検証", _rpBuildValidationSection(wid, evName), true),
         yamlRpSection("🗄 テーブル一覧", _rpBuildTableSection(wid, evName, curYaml), true),
+        // 帳票はフロントのイベントだけ（アプリイベントでは vja.report を使えない）
+        (!isAppEvent && wid && evName) ? yamlRpSection("📄 帳票一覧", _rpBuildReportSection(wid, evName, curYaml), true) : "",
     ].join("");
 }
 
@@ -1009,7 +1088,7 @@ Object.assign(window, {
     yamlInitRpanelEvents, yamlInitResize, yamlInsert,
     buildYamlEditorHTML, initYamlEditorModal,
     yamlSetApiOpt,
-    yamlSetTableOpt, yamlSetValidationOpt, applyTableYamlSync,
+    yamlSetTableOpt, yamlSetValidationOpt, applyTableYamlSync, ensureReportOptInitialized, yamlSetReportOpt, applyReportYamlSync,
     yamlSetMockCheckOpt,
     // vja-mock-check.js（検証・モック実行エンジン）から呼び出すため、
     // CLAUDE.mdの規約に従い`_`無しの名前でグローバル展開する。

@@ -472,6 +472,11 @@ function buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, narrowConte
         return arr;
     })();
     const enabledApiOptSet = new Set(enabledApiOpts);
+    // ── ⑤-2b 利用帳票（イベントごとにONにした帳票の定義をAIへ渡す。テーブルと同じ作り） ──
+    // 帳票の名前・説明・差し込み・表と列。ONの帳票があれば、帳票API(vja.report.*)の説明も自動で付く
+    const enabledReportNames = isAppEvent ? [] : ensureReportOptInitialized(wid, evName, yamlCur);
+    const targetReports = (getProjectData().reports || []).filter(r => enabledReportNames.includes(r.name));
+    const reportsCtx = (targetReports.length > 0 && window.REPORT_AI) ? window.REPORT_AI.buildReportsCtxText(targetReports) : "";
     // DynamoDBが有効なイベントだけ、「テーブル未定義」にクラウドのテーブル名の扱いを添える（無関係な依頼のプロンプトを変えない。RP1の悪化対策、2026-10-26）
     const tablesCtx = buildTablesCtxText(targetTables, false, enabledApiOptSet.has("aws_dynamodb"));
     // vja.constが無効なら、定数一覧そのものを見せる意味が無いため空にする
@@ -495,6 +500,12 @@ function buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, narrowConte
                 optionalApiLabels.push(label.replace(/\s*\(.*\)\s*$/, "").trim());
             }
         });
+        // 利用帳票があるのに「帳票」の任意APIがOFFでも、帳票APIの説明は付ける（重複させない）
+        if (targetReports.length > 0 && !enabledApiOpts.includes("report")) {
+            const rlabel = _PROMPT_DEF.VJA_FRONT_API_OPTIONAL_LABELS?.report;
+            const rdoc = _PROMPT_DEF.VJA_FRONT_API_OPTIONAL_ENG?.report;
+            if (rlabel && rdoc) blocks.push("## " + rlabel + "\n" + rdoc);
+        }
         if (targetTables.length > 0 && _PROMPT_DEF.VJA_FRONT_API_DB_ENG) {
             blocks.push("## データベース (vja.db.*)\n" + _PROMPT_DEF.VJA_FRONT_API_DB_ENG);
         }
@@ -535,6 +546,7 @@ function buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, narrowConte
             extRuntimeDoc: getProjectData().extRuntime.doc,
             isGlobalHotkey: isGlobalHk,
             optionalApiDocCtx: optionalApiDocCtx,
+            reportsCtx: reportsCtx,
             learnedFixesCtx: learnedFixesCtx,
             imagesCtx: imagesCtx,
         }

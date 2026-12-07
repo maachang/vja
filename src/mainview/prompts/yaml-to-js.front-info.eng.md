@@ -33,7 +33,7 @@
 ---
 {{tablesCtx}}
 ---
-{{imagesSection}}{{optionalApiSection}}
+{{imagesSection}}{{reportsSection}}{{optionalApiSection}}
 {{learnedFixesSection}}
 ### Extended Runtime(yaml)
 ---

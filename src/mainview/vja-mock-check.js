@@ -59,7 +59,7 @@ function _saveMockOverrideRows(wid, evName, rows) {
 // 二度と参照されないゴミデータとしてプロジェクトJSONに残り続けるため、
 // 削除処理側から呼び出す共通クリーンアップ関数をここにまとめる。
 const OVERRIDE_MAP_NAMES = [
-    "mockOverrides", "apiOptOverrides", "tableOptOverrides",
+    "mockOverrides", "apiOptOverrides", "tableOptOverrides", "reportOptOverrides",
     "validationOverrides", "mockCheckOverrides", "learnedFixes", "snapshotHistory",
 ];
 // 指定したwid・evNameの組み合わせに完全一致するキーだけを6マップから削除する
@@ -1041,6 +1041,9 @@ function _getDisabledApiCategories(wid, evName, isAppEvent) {
     const enabled = new Set(getApiOptState(wid, evName) || []);
     const disabled = new Set(allCategories.filter(c => !enabled.has(c)));
     if (isEventCategoryLocked(evName)) disabled.delete("event");
+    // 利用帳票を1つでもONにしたイベントは、帳票API(vja.report.*)を使える（DBテーブルをONにするとvja.dbが付くのと同じ）
+    const rs = (getProjectData().reportOptOverrides || {})[wid + "_" + evName];
+    if (Array.isArray(rs) && rs.length > 0) disabled.delete("report");
     return disabled;
 }
 

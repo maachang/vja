@@ -313,6 +313,7 @@ async function saveYamlData(wid, evName) {
     // 保存直前に、有効化されている「利用テーブル」の状態をYAML本文へ再同期する。
     // （手動でブロックを消してしまっていても、保存時に補完される）
     if (typeof applyTableYamlSync === "function") applyTableYamlSync(wid, evName);
+    if (typeof applyReportYamlSync === "function") applyReportYamlSync(wid, evName);
     const jsCode = await formatJsCode($("js-ta")?.value || "");
     if (!eventOwnerOf(wid, false)) return; // ウィジェットが無い
     saveEventFieldsFromEditor(wid, evName, jsCode);

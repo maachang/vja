@@ -346,6 +346,7 @@ function snapshot() {
         mockOverrides: p.mockOverrides || {},
         apiOptOverrides: p.apiOptOverrides || {},
         tableOptOverrides: p.tableOptOverrides || {},
+        reportOptOverrides: p.reportOptOverrides || {},
         validationOverrides: p.validationOverrides || {},
         mockCheckOverrides: p.mockCheckOverrides || {},
         learnedFixes: p.learnedFixes || {},
@@ -396,6 +397,7 @@ function applyProjectData(d) {
     getProjectData().mockOverrides = d.mockOverrides || {};
     getProjectData().apiOptOverrides = d.apiOptOverrides || {};
     getProjectData().tableOptOverrides = d.tableOptOverrides || {};
+    getProjectData().reportOptOverrides = d.reportOptOverrides || {};
     getProjectData().validationOverrides = d.validationOverrides || {};
     getProjectData().mockCheckOverrides = d.mockCheckOverrides || {};
     getProjectData().learnedFixes = d.learnedFixes || {};
