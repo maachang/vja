@@ -376,12 +376,25 @@ function _rpBuildWidgetTagSection() {
 }
 
 // ── 任意API有効化: データ管理 ──
-// getProjectData().apiOptOverrides["wid_evName"] = ["form","const",...]
-// （有効化された任意カテゴリのキー配列。未初期化＝undefined）
+// getProjectData().apiOptOverrides["wid_evName"] = ["form","const","-session",...]
+// （人が選んだ任意カテゴリの状態。"form"=ON、"-session"=OFF、どちらも無い=自動（YAMLと追加指示に語があればON）。未初期化＝undefined）
+// 自動/ON/OFFの判定は src/shared/api-auto.ts（window.API_AUTO）。語の表は prompts/vja-front-api-when.md（_PROMPT_DEF.API_WHEN）
 function _apiOptStorageKey(wid, evName) { return wid + "_" + evName; }
 function getApiOptState(wid, evName) {
     const store = getProjectData().apiOptOverrides || (getProjectData().apiOptOverrides = {});
     return store[_apiOptStorageKey(wid, evName)];
+}
+// このイベントで有効な任意カテゴリのキー配列。hintText=YAML本文＋追加指示（undefinedなら自動は全てONとして扱う）
+function resolveApiOptEnabledList(wid, evName, hintText) {
+    const labels = _PROMPT_DEF.VJA_FRONT_API_OPTIONAL_LABELS || {};
+    return Array.from(window.API_AUTO.resolveApiOptEnabled({
+        state: getApiOptState(wid, evName),
+        when: _PROMPT_DEF.API_WHEN || {},
+        hint: hintText,
+        keys: Object.keys(labels),
+        locked: (key) => key === "event" && isEventCategoryLocked(evName),
+        available: _isCloudApiCategoryAvailable,
+    }));
 }
 function _setApiOptState(wid, evName, enabledArr) {
     const store = getProjectData().apiOptOverrides || (getProjectData().apiOptOverrides = {});
@@ -465,14 +478,12 @@ function _ensureApiOptInitialized(wid, evName, code) {
 // 「event」カテゴリがロック対象のイベントの場合は、OFFへの変更を無視する
 // （UI側でもプルダウン自体を出さないが、念のため二重に防御する）。
 function yamlSetApiOpt(wid, evName, key, value) {
-    if (key === "event" && value === "OFF" && isEventCategoryLocked(evName)) {
-        window.vja?.log?.debug?.("[利用API] event はこのイベント(" + evName + ")では常時有効のためOFFにできません");
+    if (key === "event" && value !== "ON" && isEventCategoryLocked(evName)) {
+        window.vja?.log?.debug?.("[利用API] event はこのイベント(" + evName + ")では常時有効のため" + value + "にできません");
         return;
     }
-    const state = getApiOptState(wid, evName) || [];
-    const set = new Set(state);
-    if (value === "ON") set.add(key); else set.delete(key);
-    const newState = Array.from(set);
+    // value は "自動" / "ON" / "OFF"
+    const newState = window.API_AUTO.setApiOptMode(getApiOptState(wid, evName), key, value);
     _setApiOptState(wid, evName, newState);
     window.vja?.log?.debug?.(
         "[利用API] 切替: wid=" + wid + " evName=" + evName + " key=" + key
@@ -499,7 +510,7 @@ function _hasEnabledApiOpts(wid, evName, ext = false) {
     const enabled = _ensureApiOptInitialized(wid, evName, code);
     const locked = isEventCategoryLocked(evName);
     const extKeys = new Set(_PROMPT_DEF.VJA_FRONT_API_EXTENSION_KEYS || []);
-    const meaningful = (enabled || []).filter(key => !(key === "event" && locked) && extKeys.has(key) === ext);
+    const meaningful = (enabled || []).filter(key => !key.startsWith("-") && !(key === "event" && locked) && extKeys.has(key) === ext);
     return meaningful.length > 0;
 }
 
@@ -713,7 +724,7 @@ function _rpBuildLearnedFixesSection(wid, evName) {
 function _rpBuildApiOptSection(wid, evName, ext = false) {
     const code = getEventField(wid, evName, "js");
     const enabledArr = _ensureApiOptInitialized(wid, evName, code);
-    const enabled = new Set(enabledArr);
+    const sp = window.API_AUTO.splitApiOptState(enabledArr);
     const locked = isEventCategoryLocked(evName);
     const labels = _PROMPT_DEF.VJA_FRONT_API_OPTIONAL_LABELS || {};
     const extKeys = new Set(_PROMPT_DEF.VJA_FRONT_API_EXTENSION_KEYS || []);
@@ -724,10 +735,10 @@ function _rpBuildApiOptSection(wid, evName, ext = false) {
             return render("ye-tpl-apiopt-locked", { label: labels[key] });
         }
         const selId = "apiopt-" + String(wid).replace(/[^a-zA-Z0-9_-]/g, "_") + "-" + String(evName).replace(/[^a-zA-Z0-9_-]/g, "_") + "-" + key;
-        const curVal = enabled.has(key) ? "ON" : "OFF";
+        const curVal = sp.on.has(key) ? "ON" : sp.off.has(key) ? "OFF" : "自動";
         const onPickCode = "yamlSetApiOpt('" + wid + "','" + evName + "','" + key + "',{value})";
         return render("ye-tpl-apiopt-row", {
-            sel: makePvSel(selId, ["ON", "OFF"], curVal, onPickCode),
+            sel: makePvSel(selId, ["自動", "ON", "OFF"], curVal, onPickCode),
             label: labels[key],
         });
     }).join("");
@@ -1092,7 +1103,7 @@ Object.assign(window, {
     yamlSetMockCheckOpt,
     // vja-mock-check.js（検証・モック実行エンジン）から呼び出すため、
     // CLAUDE.mdの規約に従い`_`無しの名前でグローバル展開する。
-    getApiOptState, apiOptCategoryOfApiName,
+    getApiOptState, resolveApiOptEnabledList, apiOptCategoryOfApiName,
     isEventCategoryLocked,
     // vja-ai-gen-core.js（AI生成コアロジック）から呼び出すため、
     // CLAUDE.mdの規約に従い`_`無しの名前でグローバル展開する。

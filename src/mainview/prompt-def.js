@@ -114,34 +114,31 @@
         webhook: _loadPromptTpl("vja-front-api-optional.webhook.eng.md").trim(),
     };
 
-    // [フロントエンド] 必須APIのうち、YAMLの依頼文に語が出た時だけAIへ見せるもの（プロンプトの縮小）。
-    // キー=必須API説明の行頭のAPI名、値=その行を見せる語（YAMLと追加指示の本文に当たれば見せる）。
-    // 載せていない行（widget.get/set、app.showDialog、console.*）は常に見せる。
+    // [フロントエンド] APIの説明を、YAMLと追加指示の本文に語が出た時だけAIへ見せるための「語の表」。
+    // 本体は prompts/vja-front-api-when.md（書式は「名前: 語1|語2」。名前は任意APIのカテゴリ名か、必須API説明の行頭のAPI名）。
+    // 必須APIのうち表に載せていない行（widget.get/set、app.showDialog、console.*）は常に見せる。
     // 【AIメモ】ホワイトリスト・await必須の判定は日本語の全量説明（VJA_USE_FRONT_JS_INFO）から作るため、ここで見せない行があっても検証は変わらない。
-    // ローディングの語は、規則側（loadingRule）と同じ判定を使う（_LOADING_WORD_RE）。
-    const _LOADING_WORD_RE = /ローディング/;
-    const _FRONT_MANDATORY_COND = {
-        "vja.app.showConfirm": /確認|キャンセル|\bYES\b|\bNO\b/i,
-        "vja.app.showPrompt": /入力ダイアログ|入力させ|入力を求め|プロンプト/,
-        "vja.app.closeWindow": /閉じ|終了|クローズ/,
-        "vja.widget.setVisible": /非表示|隠|表示にする|表示状態|有効|無効|活性|入力不可|押せな|visible|enable|disable/i,
-        "vja.widget.show": /非表示|隠|表示にする|表示状態|有効|無効|活性|入力不可|押せな|visible|enable|disable/i,
-        "vja.widget.getAllInputs": /(すべて|全て|全)(の)?(入力|項目)|getAllInputs/,
-        "vja.widget.setSuggestions": /候補|サジェスト|オートコンプリート|予測変換/,
-        "vja.trigger.click": /クリック|フォーカス|押す|押した|押下|トリガ|カーソル/,
-        "vja.trigger.focus": /クリック|フォーカス|押す|押した|押下|トリガ|カーソル/,
-        "vja.ui.loading": _LOADING_WORD_RE,
-        "vja.crypto.encrypt": /暗号|復号|ハッシュ|SHA|MD5|パスワード|encrypt|decrypt|hash/i,
-        "vja.crypto.sha1": /暗号|復号|ハッシュ|SHA|MD5|パスワード|encrypt|decrypt|hash/i,
-        "vja.notify.toast": /トースト|toast/i,
-    };
+    // 任意カテゴリの自動/ON/OFFの判定は src/shared/api-auto.ts（この表を渡して使う）。
+    const API_WHEN = (function () {
+        const out = {};
+        _loadPromptTpl("vja-front-api-when.md").split("\n").forEach((line) => {
+            const t = line.trim();
+            if (!t || t.startsWith("#")) return;
+            const i = t.indexOf(":");
+            if (i <= 0) return;
+            out[t.slice(0, i).trim()] = new RegExp(t.slice(i + 1).trim(), "i");
+        });
+        return out;
+    })();
+    // ローディングの語は、規則側（loadingRule）と同じ判定を使う
+    const _LOADING_WORD_RE = API_WHEN["vja.ui.loading"];
     // hintText（YAML本文＋追加指示）に応じて、必須API説明から見せない行を除く。hintTextがundefinedなら全行（従来どおり）
     const _frontMandatoryDoc = function (hintText) {
         if (hintText === undefined) return VJA_FRONT_API_MANDATORY_ENG;
         const text = String(hintText || "");
         return VJA_FRONT_API_MANDATORY_ENG.split("\n").filter((line) => {
             const m = /^(?:await\s+)?([\w.]+):/.exec(line);
-            const re = m && _FRONT_MANDATORY_COND[m[1]];
+            const re = m && API_WHEN[m[1]];
             return !re || re.test(text);
         }).join("\n").replace(/\n{3,}/g, "\n\n").trim();
     };
@@ -561,6 +558,7 @@ ${_safeYamlFence(yamlDef)}
     o.VJA_FRONT_API_DB_ENG = VJA_FRONT_API_DB_ENG;
     o.VJA_FRONT_API_OPTIONAL_ENG = VJA_FRONT_API_OPTIONAL_ENG;
     o.VJA_FRONT_API_OPTIONAL_LABELS = VJA_FRONT_API_OPTIONAL_LABELS;
+    o.API_WHEN = API_WHEN;
     o.VJA_FRONT_API_EXTENSION_KEYS = VJA_FRONT_API_EXTENSION_KEYS;
 
     // [プロンプト]yamlから js AI生成依頼.

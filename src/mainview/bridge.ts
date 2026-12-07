@@ -17,6 +17,7 @@ import { parseMarkup, markupFields, HEADING_SCALE, TEXTAREA_LINE_HEIGHT, BULLET_
 import { makeQrMatrix, makeQrSvg } from "../shared/qr-matrix";
 import { taxFieldNames } from "../shared/report-tax";
 import { plainFields, fillPlain, commonPageNoItem, buildReportSchema, PAGENO_FORMATS, PAGENO_SIZES } from "../shared/report-model";
+import { resolveApiOptEnabled, setApiOptMode, splitApiOptState } from "../shared/api-auto";
 import { findReportCodeIssues } from "../shared/report-code-check";
 import { buildReportsCtxText } from "../shared/report-ai-ctx";
 import { getEventField, setEventField, deleteEventFields, isFormFieldKey, appEventNames } from "../shared/event-fields";
@@ -1029,6 +1030,8 @@ w.REPORT_PAGENO = { commonPageNoItem, PAGENO_FORMATS, PAGENO_SIZES };
 // 帳票の税の集計（自動計算される差し込み名。デザイナーの候補表示とプレビューが使う）
 w.REPORT_TAX = { taxFieldNames };
 // AIへ渡す帳票の定義の文面（イベントで使う帳票）と、右パネルの帳票一覧用の名前一覧
+// イベントJS生成の任意APIの自動/ON/OFFの判定（利用API。右パネルとプロンプト組み立て、検証が使う）
+w.API_AUTO = { resolveApiOptEnabled, setApiOptMode, splitApiOptState };
 w.REPORT_AI = { buildReportsCtxText, buildReportSchema, findReportCodeIssues };
 // フォームのQRコードウィジェットのプレビューも同じ関数で描く（vja-defs.js）。ライブラリ(qrcode.js)の読み込みは要らない
 // 帳票デザイナーの「PDFを作って開く」用: 編集中の定義(def)を渡してPDFを作る（vja.report.pdfは名前で引く）

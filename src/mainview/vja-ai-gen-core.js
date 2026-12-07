@@ -39,7 +39,7 @@
      formatValidationIssuesForLog/buildAiFixPrompt/trackLearnedFixRecurrence/
      buildLearnedFixesCtx/annotateUnknownApis
    - vja-yaml-editor.js: $/openYaml/openFormYaml/openAppEvents/saveYamlData/
-     applyTableYamlSync/isEventCategoryLocked/getApiOptState/
+     applyTableYamlSync/isEventCategoryLocked/getApiOptState/resolveApiOptEnabledList/
      apiOptCategoryOfApiName/yamlTabSwitch/editorUpdateGutter
 
    【切り出し時の検証方法】
@@ -464,13 +464,8 @@ function buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, narrowConte
 
     // ── ⑤-2 任意API有効化: 有効カテゴリの判定・連動コンテキストのゲーティング ──
     // フロントエンドイベントのみ対象（バックエンドは全カテゴリ常時利用可能のため対象外）。
-    const enabledApiOpts = isAppEvent ? [] : (() => {
-        const arr = getApiOptState(wid, evName) || [];
-        // 保険: 右パネルを一度も開かず生成した場合でも、ロック対象イベントでは
-        // 必ずeventカテゴリを有効に含める。
-        if (isEventCategoryLocked(evName) && !arr.includes("event")) return [...arr, "event"];
-        return arr;
-    })();
+    // 自動/ON/OFFの判定（YAMLと追加指示に語が出たカテゴリは、人がOFFにしていなければ有効）。ロック対象イベントのeventは常に有効
+    const enabledApiOpts = isAppEvent ? [] : resolveApiOptEnabledList(wid, evName, String(yamlForAi || "") + "\n" + String(addPrompt || ""));
     const enabledApiOptSet = new Set(enabledApiOpts);
     // ── ⑤-2b 利用帳票（イベントごとにONにした帳票の定義をAIへ渡す。テーブルと同じ作り） ──
     // 帳票の名前・説明・差し込み・表と列。ONの帳票があれば、帳票API(vja.report.*)の説明も自動で付く

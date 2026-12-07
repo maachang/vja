@@ -1038,7 +1038,8 @@ function _getDisabledApiCategories(wid, evName, isAppEvent) {
     if (isAppEvent || !wid || !evName) return new Set();
     const labels = _PROMPT_DEF.VJA_FRONT_API_OPTIONAL_LABELS || {};
     const allCategories = Object.keys(labels);
-    const enabled = new Set(getApiOptState(wid, evName) || []);
+    // 人がOFFにしたカテゴリだけを「無効」とする（自動のカテゴリは、本文が無い呼び出しでも無効と誤判定しない）
+    const enabled = new Set(resolveApiOptEnabledList(wid, evName, undefined));
     const disabled = new Set(allCategories.filter(c => !enabled.has(c)));
     if (isEventCategoryLocked(evName)) disabled.delete("event");
     // 利用帳票を1つでもONにしたイベントは、帳票API(vja.report.*)を使える（DBテーブルをONにするとvja.dbが付くのと同じ）
