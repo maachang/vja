@@ -212,7 +212,8 @@
 - **帳票APIの説明は自動で付く**: 利用帳票が1つでもONなら、「利用API」の帳票がOFFでも、`vja.report.*`の説明を付け、生成コードの検証でも帳票APIを有効扱いにする（DBテーブルをONにするとvja.dbが付くのと同じ。`_getDisabledApiCategories`）。
 - **説明を持たせる場所**: `ReportDef.description`（帳票）、`ReportItem.desc`（field/imageの差し込み）、`ReportTable.desc`（表）。デザイナーの入力欄あり。列は説明の欄を作らず、見出し(title)を渡す。テキスト部品の{{差し込み名}}・QRの本文の差し込みには、説明の入れ場所が無い。
 - **実LLM確認**（`qwen2.5-coder-7b`、8回）: YAMLに表名・列名を書かず、「利用帳票」だけONにした依頼で、8/8が帳票・表・列・差し込みの名前を正しく使い、合計は自分で計算せず、検証も通った。
-- **未対応**: 利用帳票を使わずに`vja.report`を呼んだコードの検査（DBの「利用テーブルなしでDB」と同じ位置づけ）、生成コードの表名・列名が定義と合っているかの機械検査、画面デザイン/YAMLドラフト生成（text-to-yaml）への帳票の受け渡し。
+- **生成コードの機械検査（2026-12-07）**: `validateGeneratedJs`が`_findReportCodeIssues`（vja-mock-check.js）を呼び、結果を禁止パターンと同じ`{line,message}`で返す（行コメントの指摘・AIへの再生成の指摘・ログに、既存の仕組みでそのまま流れる）。AI生成・修正の経路（`checkNoTableDb`指定時）のフロントのみ。①利用帳票がすべてOFFで`vja.report.*`を呼んだらNG（利用API「帳票」自体がOFFの時は既存の「無効化されたAPI」が指摘するので重ねない）。②ONの帳票について、`begin('名')`の帳票名、`doc.field('名')`、`doc.cell('表',行,'列')`の名前が定義に無ければNG（`src/shared/report-code-check.ts`、`findReportCodeIssues`。`const doc = await vja.report.begin('名')`の形でdoc変数を拾う。変数で渡された名前は調べない。自動計算の名前をfieldへ渡してもNG）。単体テストあり。
+- **未対応**: 画面デザイン/YAMLドラフト生成（text-to-yaml）への帳票の受け渡し。
 
 ## 進め方の注意
 - 実験・検証用のコード、スクリプト、出力は`.claudeWork/`に置く（Gitに入れない）。相談中の詳細メモは`.claudeWork/2026-12-06-report-design-memo.md`。

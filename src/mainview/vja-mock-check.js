@@ -1047,6 +1047,26 @@ function _getDisabledApiCategories(wid, evName, isAppEvent) {
     return disabled;
 }
 
+// 帳票の使い方の検査（フロントのみ）。利用帳票がすべてOFFなのにvja.report.*を呼んでいる／帳票・差し込み・表・列の名前が
+// 利用帳票の定義に無い、を {line, message} で返す（禁止パターンと同じ形で、再生成の指摘に流れる）。
+// AI生成・AI修正の経路でのみ（opts.checkNoTableDbと同じ指定）検査する。利用帳票の状態が未初期化（undefined）の場合は判定しない。
+// 利用API「帳票」自体がOFFの場合は、_findUnknownApisが「無効化されたAPI」として指摘するため、ここでは重ねて指摘しない。
+function _findReportCodeIssues(code, isAppEvent, evName, wid, opts) {
+    if (isAppEvent || !(opts && opts.checkNoTableDb) || !window.REPORT_AI) return [];
+    const names = (getProjectData().reportOptOverrides || {})[wid + "_" + evName];
+    if (!Array.isArray(names)) return [];
+    if (names.length === 0) {
+        if (_getDisabledApiCategories(wid, evName, isAppEvent).has("report")) return [];
+        const found = [];
+        code.split("\n").forEach((line, idx) => {
+            if (/\bvja\.report\./.test(line)) found.push({ line: idx + 1, message: "利用帳票が未指定のため、vja.report.* は使えません（右パネルの「帳票一覧」で使う帳票をONにしてください）" });
+        });
+        return found;
+    }
+    const defs = (getProjectData().reports || []).filter(r => names.includes(r.name));
+    return window.REPORT_AI.findReportCodeIssues(code, defs);
+}
+
 // 生成コードを検証する。戻り値: { ok, syntaxError, unknownApis, forbiddenPatterns, ... }
 // opts.checkNoTableDb: trueの場合、利用テーブルが0件なのにvja.db.*を使っているコードをNGにする。
 //   AI生成・AI修正の経路でのみ指定する（人が書いたコードのモック実行等では、利用テーブルを
@@ -1060,7 +1080,7 @@ function validateGeneratedJs(code, isAppEvent, evName, wtag, wid, opts) {
     const noTableDb = !!(opts && opts.checkNoTableDb) && Array.isArray(tableState) && tableState.length === 0;
     const unknownApis = _findUnknownApis(code, isAppEvent, disabledCategories, noTableDb);
     const forbiddenPatterns = _findForbiddenPatterns(code).concat(_findSelfTriggerRecursion(code, wid, evName)).concat(_findMisusedSetSuggestions(code, wid, evName))
-        .concat(_findMissingConfirm(code, opts && opts.yamlText));
+        .concat(_findMissingConfirm(code, opts && opts.yamlText)).concat(_findReportCodeIssues(code, isAppEvent, evName, wid, opts));
     const missingAwaits = findMissingAwaits(code, isAppEvent);
     const unknownWidgets = findUnknownWidgetNames(code);
     const eventTypeMismatches = _findEventTypeMismatch(code, evName, wtag);
