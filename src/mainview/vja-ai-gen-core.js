@@ -532,6 +532,9 @@ function buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, narrowConte
             formConstCtx: formConstCtxGated, tablesCtx: tablesCtx,
             extRuntimeDoc: getProjectData().extRuntime.doc,
             yamlDef: yamlForAi,
+            // フロントのSQL規則は、利用テーブルがある時だけ。必須APIは、YAMLと追加指示に語が出たものだけを見せる
+            useDb: targetTables.length > 0,
+            apiHintText: String(yamlForAi || "") + "\n" + String(addPrompt || ""),
         });
 
     // ── ⑦ ユーザープロンプト ──

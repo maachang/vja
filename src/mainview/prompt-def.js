@@ -114,6 +114,38 @@
         webhook: _loadPromptTpl("vja-front-api-optional.webhook.eng.md").trim(),
     };
 
+    // [フロントエンド] 必須APIのうち、YAMLの依頼文に語が出た時だけAIへ見せるもの（プロンプトの縮小）。
+    // キー=必須API説明の行頭のAPI名、値=その行を見せる語（YAMLと追加指示の本文に当たれば見せる）。
+    // 載せていない行（widget.get/set、app.showDialog、console.*）は常に見せる。
+    // 【AIメモ】ホワイトリスト・await必須の判定は日本語の全量説明（VJA_USE_FRONT_JS_INFO）から作るため、ここで見せない行があっても検証は変わらない。
+    // ローディングの語は、規則側（loadingRule）と同じ判定を使う（_LOADING_WORD_RE）。
+    const _LOADING_WORD_RE = /ローディング/;
+    const _FRONT_MANDATORY_COND = {
+        "vja.app.showConfirm": /確認|キャンセル|\bYES\b|\bNO\b/i,
+        "vja.app.showPrompt": /入力ダイアログ|入力させ|入力を求め|プロンプト/,
+        "vja.app.closeWindow": /閉じ|終了|クローズ/,
+        "vja.widget.setVisible": /非表示|隠|表示にする|表示状態|有効|無効|活性|入力不可|押せな|visible|enable|disable/i,
+        "vja.widget.show": /非表示|隠|表示にする|表示状態|有効|無効|活性|入力不可|押せな|visible|enable|disable/i,
+        "vja.widget.getAllInputs": /(すべて|全て|全)(の)?(入力|項目)|getAllInputs/,
+        "vja.widget.setSuggestions": /候補|サジェスト|オートコンプリート|予測変換/,
+        "vja.trigger.click": /クリック|フォーカス|押す|押した|押下|トリガ|カーソル/,
+        "vja.trigger.focus": /クリック|フォーカス|押す|押した|押下|トリガ|カーソル/,
+        "vja.ui.loading": _LOADING_WORD_RE,
+        "vja.crypto.encrypt": /暗号|復号|ハッシュ|SHA|MD5|パスワード|encrypt|decrypt|hash/i,
+        "vja.crypto.sha1": /暗号|復号|ハッシュ|SHA|MD5|パスワード|encrypt|decrypt|hash/i,
+        "vja.notify.toast": /トースト|toast/i,
+    };
+    // hintText（YAML本文＋追加指示）に応じて、必須API説明から見せない行を除く。hintTextがundefinedなら全行（従来どおり）
+    const _frontMandatoryDoc = function (hintText) {
+        if (hintText === undefined) return VJA_FRONT_API_MANDATORY_ENG;
+        const text = String(hintText || "");
+        return VJA_FRONT_API_MANDATORY_ENG.split("\n").filter((line) => {
+            const m = /^(?:await\s+)?([\w.]+):/.exec(line);
+            const re = m && _FRONT_MANDATORY_COND[m[1]];
+            return !re || re.test(text);
+        }).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+    };
+
     // 任意カテゴリの表示名（チェックボックスUI用）
     const VJA_FRONT_API_OPTIONAL_LABELS = {
         event: "イベント情報 (vja.event.*)",
@@ -255,11 +287,14 @@
             tablesCtx,
             extRuntimeDoc,
             yamlDef,
+            useDb,
+            apiHintText,
         },
     ) {
+        // フロントのみ、依頼文に語が出た必須APIだけを見せる（apiHintText未指定なら全部）
         const vjaUseJsInfo = isAppEvent
             ? VJA_USE_BACK_JS_INFO_ENG
-            : VJA_FRONT_API_MANDATORY_ENG;
+            : _frontMandatoryDoc(apiHintText);
 
         const codeType = "JavaScript";
 
@@ -273,8 +308,12 @@
         // loadingRule: frontのみの追加行（vja.ui.loadingのfinally指定。backはvja.uiが無いため空）
         // YAMLに「ローディング」の語がある場合だけ差し込む。常時入れると、YAMLにloadingの指示が無い
         // イベントでもvja.ui.loadingを勝手に追加する頻度が上がった（実測 1/12→9/12）ため。
-        if (rulePart.loadingRule && /ローディング/.test(String(yamlDef || ""))) rulePart.loadingRule = "\n- " + rulePart.loadingRule;
+        if (rulePart.loadingRule && _LOADING_WORD_RE.test(String(yamlDef || ""))) rulePart.loadingRule = "\n- " + rulePart.loadingRule;
         else rulePart.loadingRule = "";
+        // SQLの規則: フロントは、このイベントで使うテーブル(利用テーブル)がある時だけ付ける（useDb未指定・バックは常に付ける）
+        rulePart.sqlSection = (isAppEvent || useDb !== false)
+            ? _fillTpl(_loadPromptTpl("yaml-to-js.rule-sql.eng.md"), rulePart)
+            : "";
         const rule = _fillTpl(_loadPromptTpl("yaml-to-js.rule.eng.md"), rulePart).trim();
 
         return _fillTpl(_loadPromptTpl("yaml-to-js.sys.eng.md"), {
