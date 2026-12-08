@@ -6,7 +6,7 @@
 # ── 必須APIの行 ──
 vja.app.showConfirm: 確認|キャンセル|\bYES\b|\bNO\b
 vja.app.showPrompt: 入力ダイアログ|入力させ|入力を求め|プロンプト
-vja.app.closeWindow: 閉じ|終了|クローズ
+vja.app.closeWindow: 閉じ|アプリ.{0,4}終了|画面.{0,3}終了|ウィンドウ.{0,3}終了|クローズ
 vja.widget.setVisible: 非表示|隠|表示にする|表示状態|有効|無効|活性|入力不可|押せな|visible|enable|disable
 vja.widget.show: 非表示|隠|表示にする|表示状態|有効|無効|活性|入力不可|押せな|visible|enable|disable
 vja.widget.getAllInputs: (すべて|全て|全)(の)?(入力|項目)|getAllInputs
@@ -20,6 +20,7 @@ vja.notify.toast: トースト|toast
 
 # ── 任意APIのカテゴリ ──
 # 【AIメモ】広すぎる語は、無関係な依頼で誤ってONになり、7Bの出力を揺らす（実例: 「searchText が存在する場合」の「存在」で file がONになり、イベントYAMLのドラフトが「カラム名で」を落とした。2026-12-07）。
+# 「終了」単独も入れない（イベントYAMLの見出し「正常終了:」「エラー終了:」に毎回当たり、87依頼中47件でcloseWindowの説明が出ていた。2026-12-08）。語の表は、YAMLの見出し・定型句にも当たらないかを確かめる。
 # 「存在」「キー」（S3・DynamoDBのキーにも当たる）「JSON」（HTTPやSQSの本文にも当たる）のような、普通の言い回しに出る語は入れない。
 event: キーを押|キーが押|キー入力|キーボード|イベント情報|\bEnter\b|\bEsc|\bShift\b|\bCtrl\b
 form: 画面遷移|遷移|戻る|画面を開く|パラメータ
