@@ -586,7 +586,7 @@ async function generateEventJs(wid, evName, isAppEvent, isFormEvent, temperature
         userPrompt: userPrompt,
         temperatureOverride: temperatureOverride,
         onSuccess: async (clean) => {
-            let unwrapped = fixMissingAwaits(stripWidgetValueAccess(stripTsTypeAnnotations(_unwrapAiFunctionWrapper(clean))), isAppEvent);
+            let unwrapped = fixMissingAwaits(guardHttpJsonParse(stripWidgetValueAccess(stripTsTypeAnnotations(_unwrapAiFunctionWrapper(clean)))), isAppEvent);
             // 1行べた書き・インデント不揃いを、検証（行番号ベース）の前に整形しておく
             unwrapped = await formatJsCode(unwrapped);
 
@@ -616,7 +616,7 @@ async function generateEventJs(wid, evName, isAppEvent, isFormEvent, temperature
                     loadingMsg: "検出した問題を自動修正中…",
                     temperatureOverride: temperatureOverride,
                     onSuccess: async (fixed) => {
-                        retryCode = await formatJsCode(fixMissingAwaits(stripWidgetValueAccess(stripTsTypeAnnotations(_unwrapAiFunctionWrapper(fixed))), isAppEvent));
+                        retryCode = await formatJsCode(fixMissingAwaits(guardHttpJsonParse(stripWidgetValueAccess(stripTsTypeAnnotations(_unwrapAiFunctionWrapper(fixed)))), isAppEvent));
                     },
                     onCancel: async () => { },
                     onError: async () => { },

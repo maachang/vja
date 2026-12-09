@@ -993,6 +993,25 @@ function stripWidgetValueAccess(code) {
     return result;
 }
 
+// vja.http.get/post等の戻り値を代入した変数への JSON.parse(変数) を、型を見て安全に包む。
+// vja.http.*はJSONなら「解析済みのオブジェクト/配列」、そうでなければ文字列を返す設計のため、
+// 解析済みの値にJSON.parseを呼ぶと落ちる。小型ローカルLLMは、YAMLドラフトの「JSONデータを解析する」
+// の手順に従ってJSON.parseを書いてしまう（実例: H1-HTTP取得で3/4が失敗。説明文を肯定形に直しても、
+// 手順に書かれていると手順が優先される）。意味は変えず（文字列なら従来どおり解析する）、型で分岐させる。
+// 対象は「await vja.http.(get|post|put|delete)(...)の戻り値を代入した変数」への直接の JSON.parse(変数)のみ。
+function guardHttpJsonParse(code) {
+    const declRe = /\b(?:var|let|const)\s+(\w+)\s*=\s*await\s+vja\.http\.(?:get|post|put|delete)\s*\(/g;
+    const names = new Set();
+    let m;
+    while ((m = declRe.exec(code)) !== null) names.add(m[1]);
+    let result = code;
+    names.forEach((name) => {
+        const parseRe = new RegExp("\\bJSON\\.parse\\(\\s*" + escapeRegExp(name) + "\\s*\\)", "g");
+        result = result.replace(parseRe, "(typeof " + name + ' === "string" ? JSON.parse(' + name + ") : " + name + ")");
+    });
+    return result;
+}
+
 // このイベント(evName/wtag)で vja.event.get().type に入り得る「正しい値」を
 // 機械的に算出する。不明な場合はnullを返す（チェック対象外）。
 function _expectedEventTypes(evName, wtag) {
@@ -1459,7 +1478,7 @@ async function manualMockCheck(isAppEvent, evName, wtag, wid) {
     let code = jsTa?.value || "";
     if (!code.trim()) { showToast("JavaScriptが入力されていません"); return; }
     if (!(await vja.app.showConfirm("モックの実行を行います。よろしいですか？"))) return;
-    const strippedCode = fixMissingAwaits(stripWidgetValueAccess(code), isAppEvent);
+    const strippedCode = fixMissingAwaits(guardHttpJsonParse(stripWidgetValueAccess(code)), isAppEvent);
     if (strippedCode !== code && jsTa) {
         code = strippedCode;
         jsTa.value = code;
@@ -1501,7 +1520,7 @@ async function manualMockCheck(isAppEvent, evName, wtag, wid) {
 async function retryAiFix(wid, evName, isAppEvent, isFormEvent, currentCode, runtimeError) {
     const { sysPrompt, userPrompt, validationName, wtag } = buildGenPromptContext(wid, evName, isAppEvent, isFormEvent);
     let code = _stripValidationWrapper(currentCode || "", validationName);
-    code = fixMissingAwaits(stripWidgetValueAccess(code), isAppEvent);
+    code = fixMissingAwaits(guardHttpJsonParse(stripWidgetValueAccess(code)), isAppEvent);
 
     let validation = validateGeneratedJs(code, isAppEvent, evName, wtag, wid, { checkNoTableDb: true });
     validation = await augmentWithMockCheck(validation, code, isAppEvent, evName, wtag, wid, { checkNoTableDb: true });
@@ -1522,7 +1541,7 @@ async function retryAiFix(wid, evName, isAppEvent, isFormEvent, currentCode, run
         userPrompt: fixUserPrompt,
         loadingMsg: "検出した問題を自動修正中…",
         onSuccess: async (fixed) => {
-            fixed = await formatJsCode(fixMissingAwaits(stripWidgetValueAccess(stripTsTypeAnnotations(fixed)), isAppEvent));
+            fixed = await formatJsCode(fixMissingAwaits(guardHttpJsonParse(stripWidgetValueAccess(stripTsTypeAnnotations(fixed))), isAppEvent));
             let revalidated = validateGeneratedJs(fixed, isAppEvent, evName, wtag, wid, { checkNoTableDb: true });
             revalidated = await augmentWithMockCheck(revalidated, fixed, isAppEvent, evName, wtag, wid, { checkNoTableDb: true });
             const fixedCode = revalidated.code || fixed;
@@ -1633,6 +1652,6 @@ Object.assign(window, {
     yamlRecordSnapshot, doRecordSnapshot, openSnapshotHistoryModal, restoreSnapshotHistory, deleteSnapshotHistory,
     // vja-yaml-editor.js（YAML/JSエディタ本体）から呼び出すため、
     // CLAUDE.mdの規約に従い`_`無しの名前でグローバル展開する。
-    getBoostedTemperature, trackLearnedFixRecurrence, buildLearnedFixesCtx, stripWidgetValueAccess,
+    getBoostedTemperature, trackLearnedFixRecurrence, buildLearnedFixesCtx, stripWidgetValueAccess, guardHttpJsonParse,
     augmentWithMockCheck, formatValidationIssuesForLog, buildAiFixPrompt,
 });
