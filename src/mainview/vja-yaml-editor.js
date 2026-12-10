@@ -396,6 +396,10 @@ function resolveApiOptEnabledList(wid, evName, hintText) {
         available: _isCloudApiCategoryAvailable,
     }));
 }
+// 「自動」の行に添える見込み表示のDOM ID
+function _apiOptHintId(wid, evName, key) {
+    return "apiopt-hint-" + _sanitizeIdPart(wid) + "-" + _sanitizeIdPart(evName) + "-" + key;
+}
 function _setApiOptState(wid, evName, enabledArr) {
     const store = getProjectData().apiOptOverrides || (getProjectData().apiOptOverrides = {});
     store[_apiOptStorageKey(wid, evName)] = enabledArr;
@@ -489,6 +493,13 @@ function yamlSetApiOpt(wid, evName, key, value) {
         "[利用API] 切替: wid=" + wid + " evName=" + evName + " key=" + key
         + " value=" + value + " → 保存後の状態=" + JSON.stringify(newState)
     );
+    // 見込み表示の更新（自動のときだけ表示。YAML本文＋追加指示は現在のエディタの値）
+    const hintEl = $(_apiOptHintId(wid, evName, key));
+    if (hintEl) {
+        if (value !== "自動") { hintEl.textContent = ""; return; }
+        const hint = String($("yaml-ta")?.value || "") + "\n" + String($("ai-prompt-in")?.value || "");
+        hintEl.textContent = resolveApiOptEnabledList(wid, evName, hint).includes(key) ? "→ ON見込み" : "→ OFF見込み";
+    }
 }
 
 // vja.xxx.yyy 形式のAPI名から、任意カテゴリのキーを判定する。
@@ -721,13 +732,15 @@ function _rpBuildLearnedFixesSection(wid, evName) {
 // ── 右パネル: 利用API（任意カテゴリ）セクション ──
 // フロントエンドイベントのみ表示。バックエンド（isAppEvent）では表示しない。
 // ext=false: 「利用API」（vja本体のAPI）、ext=true: 「拡張API」（クラウド設定のサービス用）
-function _rpBuildApiOptSection(wid, evName, ext = false) {
+function _rpBuildApiOptSection(wid, evName, ext = false, curYaml = "") {
     const code = getEventField(wid, evName, "js");
     const enabledArr = _ensureApiOptInitialized(wid, evName, code);
     const sp = window.API_AUTO.splitApiOptState(enabledArr);
     const locked = isEventCategoryLocked(evName);
     const labels = _PROMPT_DEF.VJA_FRONT_API_OPTIONAL_LABELS || {};
     const extKeys = new Set(_PROMPT_DEF.VJA_FRONT_API_EXTENSION_KEYS || []);
+    // 「自動」の行に添える見込み（生成時と同じ判定。YAML本文＋追加指示）。パネル組み立て時とプルダウン変更時だけ更新する
+    const autoEnabled = new Set(resolveApiOptEnabledList(wid, evName, String(curYaml || "") + "\n" + String($("ai-prompt-in")?.value || "")));
     const rows = Object.keys(labels).filter(k => extKeys.has(k) === ext).filter(_isCloudApiCategoryAvailable).map(key => {
         // 「event」カテゴリは、ロック対象イベント（KeyDown/KeyUp/RowClick/HeaderClick）
         // では常時有効固定とし、ON/OFF切り替え自体を出さない（vja.dbの注記と同じ扱い）。
@@ -740,6 +753,8 @@ function _rpBuildApiOptSection(wid, evName, ext = false) {
         return render("ye-tpl-apiopt-row", {
             sel: makePvSel(selId, ["自動", "ON", "OFF"], curVal, onPickCode),
             label: labels[key],
+            hintId: _apiOptHintId(wid, evName, key),
+            hint: curVal === "自動" ? (autoEnabled.has(key) ? "→ ON見込み" : "→ OFF見込み") : "",
         });
     }).join("");
     // vja.dbの注記は「利用API」側だけに出す
@@ -754,8 +769,8 @@ function _rpHasExtApiRows() {
 
 function yamlBuildRightPanel(showWidgets = true, wid = null, evName = null, isAppEvent = false, curYaml = "") {
     return [
-        (!isAppEvent && wid && evName) ? yamlRpSection("🔌 利用API（任意）", _rpBuildApiOptSection(wid, evName, false), _hasEnabledApiOpts(wid, evName, false)) : "",
-        (!isAppEvent && wid && evName && _rpHasExtApiRows()) ? yamlRpSection("🧩 拡張API（任意）", _rpBuildApiOptSection(wid, evName, true), _hasEnabledApiOpts(wid, evName, true)) : "",
+        (!isAppEvent && wid && evName) ? yamlRpSection("🔌 利用API（任意）", _rpBuildApiOptSection(wid, evName, false, curYaml), _hasEnabledApiOpts(wid, evName, false)) : "",
+        (!isAppEvent && wid && evName && _rpHasExtApiRows()) ? yamlRpSection("🧩 拡張API（任意）", _rpBuildApiOptSection(wid, evName, true, curYaml), _hasEnabledApiOpts(wid, evName, true)) : "",
         (!isAppEvent && wid && evName) ? yamlRpSection("🧪 自動モック検証", _rpBuildMockCheckSection(wid, evName), false) : "",
         (wid && evName) ? yamlRpSection("🧠 学習履歴", _rpBuildLearnedFixesSection(wid, evName), false) : "",
         yamlRpSection("📌 定数", _rpBuildConstSection(), false),
