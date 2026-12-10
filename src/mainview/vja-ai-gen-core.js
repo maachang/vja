@@ -550,7 +550,7 @@ function buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, narrowConte
         }
     );
 
-    return { sysPrompt, userPrompt, validationName, wtag: w?.tag, allWidgetsCtx, tablesCtx, imagesCtx, optionalApiLabels, yamlCur };
+    return { sysPrompt, userPrompt, validationName, wtag: w?.tag, allWidgetsCtx, tablesCtx, imagesCtx, reportsCtx, optionalApiLabels, yamlCur };
 }
 
 // async function handleXxx() { ... } のラッパーを自動除去
@@ -831,10 +831,10 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
     const isFormEvent = isFormLikeEvent(wid, evName);
     // YAMLドラフト生成時は依頼文にウィジェット名が出てこないケースが多いため、
     // 絞り込みを行わず常にフォーム全体のウィジェット一覧をAIへ渡す
-    const { allWidgetsCtx, tablesCtx, imagesCtx, optionalApiLabels } = buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, false, domOverride);
+    const { allWidgetsCtx, tablesCtx, imagesCtx, reportsCtx, optionalApiLabels } = buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, false, domOverride);
 
     // アプリイベントには画面が無いため、ウィジェット一覧は渡さず、環境の制約をプロンプトで伝える
-    const sysPrompt = _PROMPT_DEF.TEXT_TO_YAML_SYS_PROMPT({ widgetsCtx: isAppEvent ? "" : allWidgetsCtx, tablesCtx: tablesCtx, extRuntimeDoc: getProjectData().extRuntime?.doc, imagesCtx: imagesCtx, isAppEvent: isAppEvent, optionalApiServices: optionalApiLabels });
+    const sysPrompt = _PROMPT_DEF.TEXT_TO_YAML_SYS_PROMPT({ widgetsCtx: isAppEvent ? "" : allWidgetsCtx, tablesCtx: tablesCtx, extRuntimeDoc: getProjectData().extRuntime?.doc, imagesCtx: imagesCtx, reportsCtx: reportsCtx, isAppEvent: isAppEvent, optionalApiServices: optionalApiLabels });
     const userPrompt = _PROMPT_DEF.TEXT_TO_YAML_USER_PROMPT(inputText);
 
     let result = null;

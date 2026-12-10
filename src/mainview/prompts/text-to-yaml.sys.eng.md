@@ -67,4 +67,4 @@ actions:
 
 {{imagesSection}}[Available Database Tables Context]
 {{tablesCtx}}
-{{extRuntimeSection}}
+{{reportsSection}}{{extRuntimeSection}}
