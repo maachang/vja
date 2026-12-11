@@ -363,8 +363,11 @@ export const plainFields = (text: string): string[] => {
     return out;
 };
 // {{差し込み名}}をデータの値に置き換える（無い名前は空）
+// 差し込みの値の改行は空白にする（値で行が増えない。2026-12-11。複数行はテキスト部品の本文に書く改行で作る）
+export const oneLineValue = (s: string): string => s.replace(/\r\n|\r|\n/g, " ");
+
 export const fillPlain = (text: string, head: Record<string, any>): string =>
-    text.replace(/\{\{([^{}]*?)\}\}/g, (all, n) => (n.trim() ? formatValue(head?.[n.trim()]) : all));
+    text.replace(/\{\{([^{}]*?)\}\}/g, (all, n) => (n.trim() ? oneLineValue(formatValue(head?.[n.trim()])) : all));
 
 // 桁区切り("comma")等の書式を適用する。書式が無い・数値でない値はそのまま文字列にする
 export const formatValue = (v: any, format?: string): string => {

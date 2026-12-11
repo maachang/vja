@@ -21,7 +21,7 @@ import { join } from "path";
 import { makeQrMatrix } from "../shared/qr-matrix";
 import { parseMarkup, HEADING_SCALE, TEXTAREA_LINE_HEIGHT, BULLET_INDENT_MM } from "../shared/report-markup";
 import {
-    planPages, formatValue, normalizeReportDef, commonPageNoItem, checkReportDef, checkReportData, buildReportSchema, pageRole, parseHexColor, pageDimsMm, pageTextDefault, fillPlain,
+    planPages, formatValue, normalizeReportDef, commonPageNoItem, checkReportDef, checkReportData, buildReportSchema, pageRole, parseHexColor, pageDimsMm, pageTextDefault, fillPlain, oneLineValue,
     type ReportDef, type ReportItem, type ReportTable, type ReportTextStyle,
 } from "../shared/report-model";
 import { calcTaxSummary, checkTaxData } from "../shared/report-tax";
@@ -218,7 +218,7 @@ const drawTextArea = async (
                     size, bold: rs.bold || heading || o.bold, italic: rs.italic || o.italic, underline: rs.underline || o.underline,
                     strike: rs.strike || o.strike, color: rs.color || o.color,
                 };
-                const str = r.field !== undefined ? formatValue(head?.[r.field]) : r.text || "";
+                const str = r.field !== undefined ? oneLineValue(formatValue(head?.[r.field])) : r.text || "";
                 for (const ch of Array.from(str)) {
                     const cw = font.widthOfTextAtSize(ch, size);
                     if (cur.segs.length && cur.w + cw > avail + EPS) push();

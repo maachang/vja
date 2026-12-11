@@ -133,6 +133,14 @@ describe("renderReportPdf: 文字の収まり", () => {
         expect(out).not.toContain("あいうえおかきくけこさしすせそ"); // 切り詰められる
         expect(out).toContain("あいうえお");                       // 縮小で収まる
     });
+    t("差し込みの値の改行は空白になる（テキスト部品でも。値で行は増えない）", async () => {
+        const d: ReportDef = { name: "x", pages: [{ kind: "doc", items: [
+            { type: "textarea", text: "備考:{{n}}", x: 20, y: 20, w: 100, h: 30, size: 10 },
+        ] }] };
+        const out = await textOf(d, { n: "あいう\nえおか\r\nきくけ" });
+        if (out === null) return;
+        expect(out).toContain("備考:あいう えおか きくけ");
+    });
     t("複数行(lines)は、枠の幅で折り返し、行数の上限を超えた分は切り詰める", async () => {
         const d: ReportDef = { name: "x", pages: [{ kind: "doc", items: [
             { type: "field", key: "n", x: 20, y: 20, w: 20, h: 30, size: 10, lines: 2 },

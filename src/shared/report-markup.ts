@@ -7,7 +7,7 @@
 //   行頭: `# `/`## `/`### ` = 見出し1〜3、`- ` = 箇条書き、`1. ` = 番号付き（番号はそのまま表示）。それ以外は段落。空行は空の1行。
 //   行内: `**太字**` `*斜体*` `~~取り消し線~~`（同じ記号でオン・オフ）、`[u]下線[/u]`、`[color=#FF0000]色[/color]`、
 //         `[font=gothic|mincho|mono]…[/font]`、`[size=14]…[/size]`、`{{差し込み名}}`（実行時のデータに置き換わる）。
-//   `\` の次の1文字は、記号ではなく文字そのものとして扱う（`\*` `\[` `\{` `\#` `\-`）。
+//   `\` の次が記法の記号か数字のとき、その1文字を文字そのものとして扱う（`\*` `\[` `\{` `\#` `\-`）。それ以外（`\n`等）は`\`も文字として残す。
 //
 // 【AIメモ】
 // - 閉じ忘れは、その行の終わりまで効く（エラーにしない）。値が不正なタグ（色が#RRGGBBでない・フォントが3種以外・サイズが1〜200でない）は、
@@ -36,6 +36,8 @@ export const BULLET_INDENT_MM = 5;
 
 const FONTS = ["gothic", "mincho", "mono"];
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+// `\`の直後がこの文字のときだけエスケープ（次の1文字を文字そのものにする）。`\n`のように英字などが続くときは、`\`も文字として残す
+const ESCAPABLE = /[\\*~\[\]{}#\-0-9]/;
 const TAG_RE = /^\[(\/?)(u|color|font|size)(?:=([^\]]*))?\]/;
 
 const parseInline = (s: string, errors: string[]): MarkupRun[] => {
@@ -64,7 +66,8 @@ const parseInline = (s: string, errors: string[]): MarkupRun[] => {
     };
     for (let i = 0; i < s.length;) {
         const ch = s[i];
-        if (ch === "\\" && i + 1 < s.length) { buf += s[i + 1]; i += 2; continue; }
+        // `\`の次が記法の記号（と数字）のときだけエスケープ。それ以外（`\n`等）は`\`を文字として残す（2026-12-11）
+        if (ch === "\\" && i + 1 < s.length && ESCAPABLE.test(s[i + 1])) { buf += s[i + 1]; i += 2; continue; }
         if (ch === "{" && s[i + 1] === "{") {
             const end = s.indexOf("}}", i + 2);
             const name = end > 0 ? s.slice(i + 2, end).trim() : "";

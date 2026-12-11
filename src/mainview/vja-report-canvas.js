@@ -1195,8 +1195,7 @@ function _rptRenderProps(rep) {
         _rptTextStyleRows(box, it, set, { font: "gothic", size: 10 });
         box.appendChild(_rptRow("揃え", _rptSelect([["left", "左"], ["center", "中央"], ["right", "右"]], it.align || "left", (v) => set("align", v))));
         box.appendChild(_rptRow("はみ出し", _rptSelect([["", "指定なし"], ["clip", "切り詰め"], ["shrink", "縮小"]], it.overflow || "", (v) => set("overflow", v))));
-        // 行数は差し込み項目だけ（ラベルは1行用、複数行はテキスト部品。テキスト部品の行数は枠の高さと行間で決まる）
-        if (it.type === "field" || it.type === "pageno") box.appendChild(_rptRow("行数", _numInput(it.lines || 1, (n) => set("lines", Math.max(1, Math.floor(n))), 1)));
+        // 行数の設定は無い（ラベル・差し込み・ページ番号は1行用。複数行はテキスト部品。旧データのlinesはPDFで描く）
         if (it.type === "field") box.appendChild(_rptRow("書式", _rptSelect([["", "なし"], ["comma", "桁区切り"]], it.format || "", (v) => set("format", v))));
     }
     const del = _rptEl("button", "rpt-act", "この部品を削除");

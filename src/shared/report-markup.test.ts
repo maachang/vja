@@ -41,6 +41,11 @@ describe("行内の装飾", () => {
     test("バックスラッシュで記号を文字にする", () => {
         expect(runsOf("\\*星\\* \\[u] \\{{x}}")[0].text).toBe("*星* [u] {{x}}");
     });
+    test("記号でも数字でもない文字が続く`\\`は、文字として残す（`\\n`は`\\n`のまま）", () => {
+        expect(runsOf("a\\nb")[0].text).toBe("a\\nb");
+        expect(runsOf("\\\\n")[0].text).toBe("\\n"); // `\\`はエスケープ（`\`1文字になる）
+        expect(runsOf("\\1.")[0].text).toBe("1.");
+    });
 });
 
 describe("差し込み", () => {
