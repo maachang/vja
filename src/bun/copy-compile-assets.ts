@@ -59,6 +59,11 @@ export const COPY_BUILD_FILES: [string, string][] = [
     ["shared/csv-utils.ts", "shared/csv-utils.ts"],
     ["mainview/project-bridge.ts", "mainview/project-bridge.ts"],
     ["mainview/bridge-common.ts", "mainview/bridge-common.ts"],
+    // project-bridge.tsが読み込む（ここに無いと、コンパイル後のアプリのビルドが「Could not resolve」で失敗する）
+    ["mainview/aws-runtime.ts", "mainview/aws-runtime.ts"],
+    ["mainview/slack-runtime.ts", "mainview/slack-runtime.ts"],
+    ["mainview/chatwork-runtime.ts", "mainview/chatwork-runtime.ts"],
+    ["mainview/webhook-runtime.ts", "mainview/webhook-runtime.ts"],
     ["mainview/form-design-templates.js", "mainview/form-design-templates.js"],
     // 実行時ライブラリのうちvja-runtime.jsだけは、ここ（src/mainview/）に置く。qrcode.js等は下のresolveWebviewLibPathで別扱い
     ["mainview/vja-runtime.js", "mainview/vja-runtime.js"],
