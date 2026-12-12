@@ -1,0 +1,23 @@
+<!--
+    templates/report-ai.html
+    vja-report-ai.js の「AIで帳票を作成」ダイアログ用テンプレート定義。
+    詳細は templates/pinput.html のAIメモを参照。
+-->
+<script type="text/vja-tpl" id="rai-tpl-req">
+<div class="mbody" style="gap:8px;min-width:520px">
+    <div class="infobox">作りたい帳票を日本語で書いてください。AIが載せる項目の下書きを作り、次の画面で人が直せます（座標・列幅はVJAが自動で決めます）。</div>
+    <textarea id="rai-req" class="pv-input pv-textarea" style="height:160px;resize:vertical" placeholder="例: 請求書を作りたい。請求先と請求日があり、品名・数量・単価・金額の明細表と、消費税の集計が必要。下に「お支払い期限は月末です」と入れる"><%= req %></textarea>
+</div>
+</script>
+
+<script type="text/vja-tpl" id="rai-tpl-edit">
+<div class="mbody" style="gap:8px;min-width:560px">
+    <div style="display:flex;align-items:center;gap:8px">
+        <span style="font-size:12px;color:var(--text2);white-space:nowrap">帳票名</span>
+        <input id="rai-name" class="pv-input" style="flex:1" value="<%= name %>" placeholder="英数字・_・-・. （例: invoice）">
+    </div>
+    <div style="font-size:11px;color:var(--text3)">AIの帳票名（参考）: <%= aiName %>　／　帳票名は <code>vja.report.pdf("名前")</code> で呼ぶ名前です。</div>
+    <div style="font-size:11px;color:var(--text3)">下書き（直して構いません。座標は「作成」の時にVJAが決めます）</div>
+    <textarea id="rai-yaml" class="pv-input pv-textarea" style="height:260px;resize:vertical;font-family:monospace;white-space:pre"><%= yaml %></textarea>
+</div>
+</script>

@@ -241,6 +241,26 @@ function reportNew() {
     });
 }
 
+// 帳票名の検査。問題なければ空文字、あれば理由を返す（AIで作成のダイアログが使う。reportNew/reportRenameは従来の検査のまま）
+function reportNameError(name) {
+    if (!name) return "帳票名を入力してください";
+    if (!_REPORT_NAME_RE.test(name)) return "帳票名は英数字・アンダースコア・ハイフン・ドットのみ使用できます";
+    if (_reports().some((r) => r.name === name)) return "同じ名前の帳票があります: " + name;
+    return "";
+}
+
+// 作成済みの帳票定義（AIで作成した下書き。layoutReportDraftの結果）を新しい帳票として追加して選ぶ。Undoは1回で戻せる
+function reportAddFromDef(def) {
+    commitCurrentInput();
+    pushUndo();
+    def.id = _makeReportData(def.name).id;
+    def.pages.forEach((p) => { if (!p.id) p.id = _newPageId(); if (!p.items) p.items = []; if (!p.tables) p.tables = []; });
+    _reports().push(def);
+    _curReportId = def.id;
+    _curPageId = def.pages[0].id;
+    buildReportList();
+}
+
 function reportRename() {
     const cur = _reports().find((r) => r.id === _curReportId);
     if (!cur) return;
@@ -273,4 +293,4 @@ async function reportDelete() {
     buildReportList();
 }
 
-Object.assign(window, { isReportMode, curReport, curReportPage, pageSelect, pageAdd, pageDelete, pageMove, setListTab, buildReportList, reportSelect, reportNew, reportRename, reportDelete });
+Object.assign(window, { isReportMode, curReport, curReportPage, pageSelect, pageAdd, pageDelete, pageMove, setListTab, buildReportList, reportSelect, reportNew, reportRename, reportDelete, reportNameError, reportAddFromDef });

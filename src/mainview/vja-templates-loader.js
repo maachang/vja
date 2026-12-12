@@ -33,6 +33,7 @@
         "templates/runtime-errors.html",
         "templates/help.html",
         "templates/form-list.html",
+        "templates/report-ai.html",
     ];
 
     function loadTemplateFileSync(path) {

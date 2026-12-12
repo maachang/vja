@@ -19,6 +19,7 @@ import { taxFieldNames } from "../shared/report-tax";
 import { plainFields, fillPlain, commonPageNoItem, buildReportSchema, PAGENO_FORMATS, PAGENO_SIZES } from "../shared/report-model";
 import { resolveApiOptEnabled, setApiOptMode, splitApiOptState } from "../shared/api-auto";
 import { findReportCodeIssues } from "../shared/report-code-check";
+import { parseReportDraft, layoutReportDraft, suggestReportName } from "../shared/report-ai-layout";
 import { buildReportsCtxText } from "../shared/report-ai-ctx";
 import { getEventField, setEventField, deleteEventFields, isFormFieldKey, appEventNames } from "../shared/event-fields";
 // イベントのエディタ・保存処理（素の<script>のvja-editor-utils.js）から使うため、イベントの値の保存キーの共通処理をwindowへ公開する
@@ -1038,6 +1039,8 @@ w.bunOpenFile = (a: any) => r.openFileRequest(a);
 w.REPORT_MARKUP = { parseMarkup, markupFields, HEADING_SCALE, TEXTAREA_LINE_HEIGHT, BULLET_INDENT_MM };
 // 帳票のQRコード部品（PDFと同じ行列。デザイナーのキャンバス表示と差し込み名の収集に使う）
 w.REPORT_QR = { makeQrMatrix, makeQrSvg, plainFields, fillPlain };
+// 帳票のAI生成（YAMLドラフト→下書き→帳票定義。vja-report-ai.jsが使う）
+w.REPORT_AI = { parseReportDraft, layoutReportDraft, suggestReportName };
 // 帳票のページ番号（表示の種類・全ページ共通のページ番号の位置。PDFと同じ計算をデザイナーのキャンバス表示とプロパティが使う）
 w.REPORT_PAGENO = { commonPageNoItem, PAGENO_FORMATS, PAGENO_SIZES };
 // 帳票の税の集計（自動計算される差し込み名。デザイナーの候補表示とプレビューが使う）
