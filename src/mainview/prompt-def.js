@@ -774,6 +774,17 @@ ${_safeYamlFence(yamlDef)}
     o.FORM_DESIGN_TEXT_TO_YAML_SYS_PROMPT = ENG_FORM_DESIGN_TEXT_TO_YAML_SYS_PROMPT;
     o.FORM_DESIGN_TEXT_TO_YAML_USER_PROMPT = ENG_FORM_DESIGN_TEXT_TO_YAML_USER_PROMPT;
 
+    // [日本語対訳メモ]（AIには送られない）帳票の依頼文から、帳票YAMLドラフト（英語キー）を作らせる（2026-12-12）。
+    // 出すのは「何を載せるか」だけ（座標・大きさは出さない。配置はコードが決める）。.claude/notes/report.md
+    const ENG_REPORT_TEXT_TO_YAML_SYS_PROMPT = function () {
+        return _loadPromptTpl("report-text-to-yaml.sys.eng.md").trim() + "\n";
+    };
+    const ENG_REPORT_TEXT_TO_YAML_USER_PROMPT = function (userReq) {
+        return _fillTpl(_loadPromptTpl("report-text-to-yaml.user.eng.md"), { userReq: userReq.trim() });
+    };
+    o.REPORT_TEXT_TO_YAML_SYS_PROMPT = ENG_REPORT_TEXT_TO_YAML_SYS_PROMPT;
+    o.REPORT_TEXT_TO_YAML_USER_PROMPT = ENG_REPORT_TEXT_TO_YAML_USER_PROMPT;
+
     // 2026-09-13（続報3）: 以前ここには「Q&A履歴から次の1問を動的に生成するプロンプト」
     // (ENG_WIZARD_NEXT_QUESTION_SYS_PROMPT/USER_PROMPT) があったが、実機で「4段階完了後は
     // 新規話題を発明するな」「業務ロジック・処理手順は聞くな」という禁止文言があるにも

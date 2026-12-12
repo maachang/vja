@@ -930,6 +930,18 @@ const _testTextToYamlGenerate = async (p: { wid: string | number; evName: string
     }
 };
 
+// 帳票YAMLドラフト生成（vja-report-ai.jsのgenerateReportYaml）の自動テスト用
+const _testReportYamlGenerate = async (p: { inputText: string }) => {
+    const g = window as any;
+    try {
+        const r = await g.generateReportYaml(p.inputText || "");
+        if (r === null) return { ok: false, error: "生成に失敗しました" };
+        return { ok: true, yaml: r.yaml, raw: r.raw };
+    } catch (e: any) {
+        return { ok: false, error: e.message };
+    }
+};
+
 const rpc = Electroview.defineRPC({
     maxRequestTime: Infinity,
     handlers: {
@@ -977,6 +989,7 @@ const rpc = Electroview.defineRPC({
             testValidAiGenerateRules: _testValidAiGenerateRules,
             testExtRtGenDoc: _testExtRtGenDoc,
             testTextToYamlGenerate: _testTextToYamlGenerate,
+            testReportYamlGenerate: _testReportYamlGenerate,
             testManualRetryAiFix: _testManualRetryAiFix,
             testFormDesignTextToYamlGenerate: _testFormDesignTextToYamlGenerate,
             testYamlAiGenerate: _testYamlAiGenerate,

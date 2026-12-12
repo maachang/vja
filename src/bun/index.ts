@@ -1418,7 +1418,7 @@ if (process.env.VJA_TEST_MODE === "1") {
         "testGetValidations", "testSaveValidation", "testDeleteValidation",
         "testGetTables", "testSaveTable", "testDeleteTable", "testGenerateDdl",
         "testApplyProjectData", "testReportsRoundtrip", "testSetAiMockQueue", "testSetAiConfig", "testWizardDecomposeForms", "testWizardGenerateFormYaml", "testWizardGenerateFormLayout",
-        "testTblAiGenerateSchema", "testValidAiGenerateRules", "testExtRtGenDoc", "testTextToYamlGenerate", "testJsToYamlGenerateFull", "testExplainFull", "testHotkeyKey", "testHotkeyAdd", "testManualRetryAiFix", "testFormDesignTextToYamlGenerate", "testYamlAiGenerate", "testMockRunRecord", "testValidateJs", "testSetAutoConfirm", "testGetLastPrompt", "testYamlAiGenerateFull", "testVerifyPromptIntegrity", "testFormDesignAiGenerate", "testReportRuntimeError", "testGetRuntimeErrors",
+        "testTblAiGenerateSchema", "testValidAiGenerateRules", "testExtRtGenDoc", "testTextToYamlGenerate", "testReportYamlGenerate", "testJsToYamlGenerateFull", "testExplainFull", "testHotkeyKey", "testHotkeyAdd", "testManualRetryAiFix", "testFormDesignTextToYamlGenerate", "testYamlAiGenerate", "testMockRunRecord", "testValidateJs", "testSetAutoConfirm", "testGetLastPrompt", "testYamlAiGenerateFull", "testVerifyPromptIntegrity", "testFormDesignAiGenerate", "testReportRuntimeError", "testGetRuntimeErrors",
     ] as const;
     const testPort = Number(process.env.VJA_TEST_PORT || "4570");
     Bun.serve({
