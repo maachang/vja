@@ -161,9 +161,11 @@ export const layoutReportDraft = (draft: ReportDraft, reportName: string): Repor
     if (draft.table) {
         const seen = new Set<string>(); let cols = draft.table.columns.map((c) => c.trim()).filter((c) => c && !seen.has(c) && (seen.add(c), true));
         if (!cols.length) cols = ["品名", "数量", "単価", "金額"];
-        if (draft.table.tax && !cols.includes("amount")) cols.push("amount");
+        // 税あり: 列名が「金額」の列は、キーだけamountにして見出しは「金額」のまま（同じ意味の列が2つ並ぶのを防ぐ）。無ければamountを末尾に足す
+        const taxKey = (c: string): string => (draft.table!.tax && c === "金額" && !cols.includes("amount") ? "amount" : c);
+        if (draft.table.tax && !cols.includes("amount") && !cols.includes("金額")) cols.push("amount");
         const colDefs: ReportColumn[] = cols.map((c) => ({
-            key: c, title: c, w: cw / cols.length,
+            key: taxKey(c), title: c, w: cw / cols.length,
             ...(isNumericColumn(c) ? { align: "right" as const, format: "comma" as const } : {}),
         }));
         table = { name: draft.table.name.trim() || "明細", x: MARGIN, y: afterHeader, headerH: TABLE_HEAD_H, rowH: TABLE_ROW_H, rows: 1, columns: colDefs, grid: true };

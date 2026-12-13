@@ -100,6 +100,16 @@ describe("layoutReportDraft", () => {
         expect(layoutReportDraft(parseReportDraft(Q7), "a").pages[0].kind).toBe("list");
         expect(layoutReportDraft(parseReportDraft(Q4), "a").pages[0].kind).toBe("doc");
     });
+    test("税あり: 「金額」列はキーだけamountにして見出しは「金額」のまま。税なしは変えない", () => {
+        const mk = (tax: boolean) => layoutReportDraft({
+            description: "x", name: "x", size: "A4", orient: "portrait", header: [], footer: [], note: "",
+            table: { name: "明細", columns: ["品名", "数量", "単価", "金額"], tax },
+        }, "x").pages[0].tables![0].columns;
+        expect(mk(true).map((c) => c.key)).toEqual(["品名", "数量", "単価", "amount"]);
+        expect(mk(true).map((c) => c.title)).toEqual(["品名", "数量", "単価", "金額"]);
+        expect(mk(true)[3].format).toBe("comma");
+        expect(mk(false).map((c) => c.key)).toEqual(["品名", "数量", "単価", "金額"]);
+    });
     test("税あり: tax設定・amount列・小計/消費税/合計の差し込み", () => {
         const def = layoutReportDraft(parseReportDraft(Q1), "invoice");
         const t = def.pages[0].tables![0];
