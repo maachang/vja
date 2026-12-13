@@ -943,6 +943,43 @@ const _testReportYamlGenerate = async (p: { inputText: string }) => {
     }
 };
 
+// 「AIで帳票を作成」ダイアログ（vja-report-ai.js）を、実機のウィンドウ内で本物の関数を順に呼んで通す自動テスト用
+// （実マウス・キーを使わず、DOMへ値を入れて関数を直接呼ぶ）。①依頼 → 生成（実AI）→ ②確認画面 → 日本語名の拒否 → 作成
+const _testReportAiCreate = async (p: { inputText: string; name: string }) => {
+    const g = window as any;
+    const $ = (id: string) => document.getElementById(id) as any;
+    const out: any = {};
+    try {
+        g.setListTab("report");
+        const before = (g.getProjectData().reports || []).length;
+        await g.reportAiNew();
+        out.reqOpen = !!$("rai-req");
+        if (!out.reqOpen) return { ok: false, error: "依頼ダイアログが開きません（AI設定が無効の可能性）", out };
+        $("rai-req").value = p.inputText;
+        await g.reportAiGenerate();
+        out.editOpen = !!$("rai-yaml");
+        if (!out.editOpen) return { ok: false, error: "確認画面に進めません（生成失敗）", out };
+        out.yaml = $("rai-yaml").value;
+        out.nameInit = $("rai-name").value;
+        out.refText = (document.getElementById("modal-root")?.textContent || "").match(/AIの帳票名（参考）: [^\s　]*/)?.[0] || "";
+        $("rai-name").value = "請求書";
+        g.reportAiApply();
+        out.openAfterJpName = !!$("rai-yaml");
+        $("rai-name").value = p.name;
+        g.reportAiApply();
+        out.closedAfterApply = !$("rai-yaml") && !$("rai-req");
+        const reports = g.getProjectData().reports || [];
+        out.added = reports.length - before;
+        const def = reports.find((r: any) => r.name === p.name);
+        out.def = def || null;
+        out.inListDom = (document.body.textContent || "").includes(p.name);
+        out.curPage = g.curReportPage?.()?.kind || "";
+        return { ok: true, ...out };
+    } catch (e: any) {
+        return { ok: false, error: e.message, out };
+    }
+};
+
 const rpc = Electroview.defineRPC({
     maxRequestTime: Infinity,
     handlers: {
@@ -991,6 +1028,7 @@ const rpc = Electroview.defineRPC({
             testExtRtGenDoc: _testExtRtGenDoc,
             testTextToYamlGenerate: _testTextToYamlGenerate,
             testReportYamlGenerate: _testReportYamlGenerate,
+            testReportAiCreate: _testReportAiCreate,
             testManualRetryAiFix: _testManualRetryAiFix,
             testFormDesignTextToYamlGenerate: _testFormDesignTextToYamlGenerate,
             testYamlAiGenerate: _testYamlAiGenerate,
@@ -1039,8 +1077,8 @@ w.bunOpenFile = (a: any) => r.openFileRequest(a);
 w.REPORT_MARKUP = { parseMarkup, markupFields, HEADING_SCALE, TEXTAREA_LINE_HEIGHT, BULLET_INDENT_MM };
 // 帳票のQRコード部品（PDFと同じ行列。デザイナーのキャンバス表示と差し込み名の収集に使う）
 w.REPORT_QR = { makeQrMatrix, makeQrSvg, plainFields, fillPlain };
-// 帳票のAI生成（YAMLドラフト→下書き→帳票定義。vja-report-ai.jsが使う）
-w.REPORT_AI = { parseReportDraft, layoutReportDraft, suggestReportName };
+// 帳票のAI作成（YAMLドラフト→下書き→帳票定義。vja-report-ai.jsが使う。REPORT_AIは別物（利用帳票の文面・検査）なので名前を分ける）
+w.REPORT_DRAFT = { parseReportDraft, layoutReportDraft, suggestReportName };
 // 帳票のページ番号（表示の種類・全ページ共通のページ番号の位置。PDFと同じ計算をデザイナーのキャンバス表示とプロパティが使う）
 w.REPORT_PAGENO = { commonPageNoItem, PAGENO_FORMATS, PAGENO_SIZES };
 // 帳票の税の集計（自動計算される差し込み名。デザイナーの候補表示とプレビューが使う）

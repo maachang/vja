@@ -90,10 +90,10 @@ async function reportAiGenerate() {
 }
 
 function _raiOpenEdit(yaml) {
-    const draft = window.REPORT_AI.parseReportDraft(yaml);
+    const draft = window.REPORT_DRAFT.parseReportDraft(yaml);
     showModal(
         mhdrHTML("✨ AIで帳票を作成（下書きの確認）") +
-        render("rai-tpl-edit", { name: window.REPORT_AI.suggestReportName(draft.name), aiName: draft.name || "（なし）", yaml }) +
+        render("rai-tpl-edit", { name: window.REPORT_DRAFT.suggestReportName(draft.name), aiName: draft.name || "（なし）", yaml }) +
         mfootHTML([
             { label: "作成", cls: "pri", action: "reportAiApply()" },
             { label: "戻る", action: "reportAiBack()" },
@@ -110,12 +110,12 @@ function reportAiApply() {
     const name = ($("rai-name")?.value || "").trim();
     const err = reportNameError(name);
     if (err) { showToast(err, 5000); return; }
-    const draft = window.REPORT_AI.parseReportDraft($("rai-yaml")?.value || "");
+    const draft = window.REPORT_DRAFT.parseReportDraft($("rai-yaml")?.value || "");
     if (!draft.header.length && !draft.footer.length && !draft.table && !draft.note) {
         showToast("載せる項目がありません。下書きを確認してください", 5000);
         return;
     }
-    const def = window.REPORT_AI.layoutReportDraft(draft, name);
+    const def = window.REPORT_DRAFT.layoutReportDraft(draft, name);
     closeModal();
     reportAddFromDef(def);
     showToast("✨ 帳票「" + name + "」を作成しました（配置は目安です。必要に応じて整えてください）", 6000);
