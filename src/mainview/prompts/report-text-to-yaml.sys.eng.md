@@ -19,7 +19,7 @@ note: <fixed text to print>
 
 [Rules]
 - name: copy the report name from the request exactly as written (e.g. 請求書). If the request gives no name, use the generic Japanese name of the form type.
-- paper: A4 portrait unless the request says otherwise (横向き = landscape).
+- paper: use A4 unless the request names another size (A5 or B5); never pick A5 or B5 yourself. Use portrait unless the request says 横向き (landscape).
 - header_fields: single values printed once near the top (customer, date, number, person...). Use the names written in the request.
 - table: only if the request mentions line items (明細, 品目, 一覧表, 表...). Otherwise omit "table" completely. Use the column names written in the request; if none are given, use 品名, 数量, 単価, 金額.
 - tax: "yes" only if the request mentions tax (消費税, 税込, 税抜, インボイス). Otherwise "no". Do NOT list tax totals in footer_fields (the system computes them when tax is yes).

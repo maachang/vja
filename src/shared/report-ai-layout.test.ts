@@ -108,6 +108,10 @@ describe("layoutReportDraft", () => {
         const keys = def.pages[0].items!.filter((i) => i.type === "field").map((i) => i.key);
         expect(keys).toContain("明細_sum_all");
         expect(keys).toContain("備考");
+        const fmt = (k: string) => def.pages[0].items!.find((i) => i.type === "field" && i.key === k)!.format;
+        expect(fmt("明細_sum_notax")).toBe("comma");
+        expect(fmt("明細_sum_all")).toBe("comma");
+        expect(fmt("備考")).toBeUndefined();
     });
     test("数量・金額系の列は右寄せ＋桁区切り", () => {
         const t = layoutReportDraft(parseReportDraft(Q5), "a").pages[0].tables![0];

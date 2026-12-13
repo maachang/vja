@@ -171,10 +171,11 @@ export const layoutReportDraft = (draft: ReportDraft, reportName: string): Repor
     }
 
     // フッタ項目（税の集計の自動計算の名前を先頭に）
-    const foot: { label: string; key: string; desc?: string }[] = [];
+    // 税の集計の3つ（小計・消費税・合計）は桁区切りにする（表の中の金額列と揃える）
+    const foot: { label: string; key: string; desc?: string; comma?: boolean }[] = [];
     if (table?.tax) {
         const [notax, tax, all] = taxFieldNames(table);
-        foot.push({ label: "小計", key: notax }, { label: "消費税", key: tax }, { label: "合計", key: all });
+        foot.push({ label: "小計", key: notax, comma: true }, { label: "消費税", key: tax, comma: true }, { label: "合計", key: all, comma: true });
     }
     const taken = new Set(foot.map((f) => f.key));
     for (const f of cleanFields(draft.footer)) if (!taken.has(f.name)) foot.push({ label: f.name, key: f.name, desc: f.desc || undefined });
@@ -196,7 +197,7 @@ export const layoutReportDraft = (draft: ReportDraft, reportName: string): Repor
     foot.forEach((f, i) => {
         const y = footY + i * ROW_MM;
         items.push({ type: "label", text: f.label, x: W - MARGIN - pairW, y, w: LABEL_W, h: ROW_MM - 1, align: "right", ...showOn });
-        items.push({ type: "field", key: f.key, x: W - MARGIN - FOOT_VAL_W, y, w: FOOT_VAL_W, h: ROW_MM - 1, align: "right", ...(f.desc ? { desc: f.desc } : {}), ...showOn });
+        items.push({ type: "field", key: f.key, x: W - MARGIN - FOOT_VAL_W, y, w: FOOT_VAL_W, h: ROW_MM - 1, align: "right", ...(f.comma ? { format: "comma" } : {}), ...(f.desc ? { desc: f.desc } : {}), ...showOn });
     });
     if (note) items.push({ type: "textarea", text: note, x: MARGIN, y: footY, w: foot.length ? cw - pairW - 4 : cw, h: NOTE_H, ...showOn });
 
