@@ -24,7 +24,7 @@ import {
     planPages, formatValue, normalizeReportDef, commonPageNoItem, checkReportDef, checkReportData, buildReportSchema, pageRole, parseHexColor, pageDimsMm, pageTextDefault, fillPlain, oneLineValue,
     type ReportDef, type ReportItem, type ReportTable, type ReportTextStyle,
 } from "../shared/report-model";
-import { calcTaxSummary, checkTaxData } from "../shared/report-tax";
+import { calcTaxSummary, calcTaxPage, checkTaxData } from "../shared/report-tax";
 
 const MM = 72 / 25.4; // 1mm = 2.8346pt
 
@@ -355,7 +355,7 @@ export const renderReportPdf = async (defIn: ReportDef, headIn: Record<string, a
         }
         return f;
     };
-    const itemText = (it: ReportItem, pageNo: number, pages: number): string => {
+    const itemText = (it: ReportItem, pageNo: number, pages: number, head: Record<string, any>): string => {
         if (it.type === "label" || it.type === "textarea") return it.text ?? "";
         if (it.type === "field") return formatValue(head?.[it.key || ""], it.format);
         if (it.type === "pageno") return (it.format || "{page} / {pages}").replace("{page}", String(pageNo)).replace("{pages}", String(pages));
@@ -372,6 +372,12 @@ export const renderReportPdf = async (defIn: ReportDef, headIn: Record<string, a
         // 全ページ共通のページ番号（設定があれば、ページ番号の部品を1つ足して同じ描き方で描く）
         const common = commonPageNoItem(def, layout);
         const role = pageRole(plan, pi);
+        // このページの表の頁計・累計を足した差し込み（税の集計がある表だけ。書類ページの表は全行が1ページ分）
+        const pageHead: Record<string, any> = { ...head };
+        for (const t of layout.tables || []) {
+            const all = tables?.[t.name || ""] || [];
+            Object.assign(pageHead, layout.kind === "list" ? calcTaxPage(t, all, pp.from, pp.to) : calcTaxPage(t, all, 0, all.length));
+        }
         for (const it of common ? [...(layout.items || []), common] : layout.items || []) {
             if ((it.showOn === "first" && !role.first) || (it.showOn === "last" && !role.last)) continue; // 一覧ページで、最初・最後のページだけに出す部品
             if (it.type === "line") {
@@ -385,16 +391,16 @@ export const renderReportPdf = async (defIn: ReportDef, headIn: Record<string, a
             } else if (it.type === "image") {
                 // 差し込み(key)があればその値、無ければ固定(src)。差し込みの値が空なら描かない
                 const where = `ページ${def.pages.indexOf(layout) + 1}の画像`;
-                const v = it.key ? formatValue(head?.[it.key]) : it.src || "";
+                const v = it.key ? formatValue(pageHead?.[it.key]) : it.src || "";
                 if (v) drawImage(page, ph, await embedImage(doc, imageCache, opt.images || [], v, where), it.x, it.y, it.w ?? 30, it.h ?? 30, it.fit || "contain");
             } else if (it.type === "qrcode") {
-                const text = fillPlain(it.text ?? "", head);
+                const text = fillPlain(it.text ?? "", pageHead);
                 if (!text) throw new Error(`ページ${def.pages.indexOf(layout) + 1}のQRコード: 内容が空です（差し込みの値が入っていません）`);
                 drawQr(page, ph, text, it.x, it.y, it.w ?? 30, it.h ?? 30, it.fill);
             } else {
                 const font = await getFont(it.font || pdef.font || "gothic");
                 const size = it.size || pdef.size || 10;
-                const text = itemText(it, pi + 1, plan.length);
+                const text = itemText(it, pi + 1, plan.length, pageHead);
                 // 幅・高さが無い部品（ラベル等）は、文字の大きさから決める
                 const w = it.w ?? (font.widthOfTextAtSize(text, size) / MM + 2);
                 const h = it.h ?? (size / MM) * 1.6;
@@ -403,7 +409,7 @@ export const renderReportPdf = async (defIn: ReportDef, headIn: Record<string, a
                     size, bold: it.bold, italic: it.italic, underline: it.underline, strike: it.strike, color: it.color,
                     align: it.align, overflow: it.overflow, lines: it.lines,
                 };
-                if (it.type === "textarea") await drawTextArea(page, ph, getFont, text, head, it.x, it.y, w, h, { ...opts, font: it.font || pdef.font || "gothic" });
+                if (it.type === "textarea") await drawTextArea(page, ph, getFont, text, pageHead, it.x, it.y, w, h, { ...opts, font: it.font || pdef.font || "gothic" });
                 else drawTextBox(page, ph, font, text, it.x, it.y, w, h, opts);
             }
         }

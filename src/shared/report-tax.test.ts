@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { calcTaxSummary, checkTaxData, checkTaxDef, taxFieldNames } from "./report-tax";
+import { calcTaxPage, calcTaxSummary, checkTaxData, checkTaxDef, taxFieldNames } from "./report-tax";
 import { checkReportDef } from "./report-model";
 import type { ReportTable } from "./report-model";
 
@@ -51,7 +51,7 @@ describe("税の集計: 計算", () => {
     });
     test("税の集計なしの表は空", () => { expect(calcTaxSummary(tbl(undefined), [{ amount: 1 }])).toEqual({}); });
     test("自動計算の名前の一覧", () => {
-        expect(taxFieldNames(tbl(two()))).toEqual(["meisai_sum_notax", "meisai_sum_tax", "meisai_sum_all", "meisai_sum_notax_標準", "meisai_sum_tax_標準", "meisai_sum_notax_軽減", "meisai_sum_tax_軽減"]);
+        expect(taxFieldNames(tbl(two()))).toEqual(["meisai_sum_notax", "meisai_sum_tax", "meisai_sum_all", "meisai_sum_notax_標準", "meisai_sum_tax_標準", "meisai_sum_notax_軽減", "meisai_sum_tax_軽減", "meisai_page_sum", "meisai_page_cum"]);
         expect(taxFieldNames(tbl(undefined))).toEqual([]);
     });
 });
@@ -91,5 +91,18 @@ describe("税の集計: 定義の検査", () => {
     test("checkReportDefから検査される", () => {
         const def: any = { name: "r", pages: [{ kind: "list", items: [], tables: [tbl(one({ mode: "x" }))] }] };
         expect(checkReportDef(def).join()).toContain("mode");
+    });
+});
+
+describe("calcTaxPage（頁計・累計）", () => {
+    const rows = [100, -30, 200, 400, 50].map((n) => ({ amount: n }));
+    test("そのページの分の合計と、そのページまでの累計", () => {
+        expect(calcTaxPage(tbl(one()), rows, 0, 2)).toEqual({ meisai_page_sum: 70, meisai_page_cum: 70 });
+        expect(calcTaxPage(tbl(one()), rows, 2, 4)).toEqual({ meisai_page_sum: 600, meisai_page_cum: 670 });
+        expect(calcTaxPage(tbl(one()), rows, 4, 5)).toEqual({ meisai_page_sum: 50, meisai_page_cum: 720 });
+    });
+    test("行が0件は0、税の集計なしの表は空", () => {
+        expect(calcTaxPage(tbl(one()), [], 0, 0)).toEqual({ meisai_page_sum: 0, meisai_page_cum: 0 });
+        expect(calcTaxPage(tbl(undefined), rows, 0, 2)).toEqual({});
     });
 });

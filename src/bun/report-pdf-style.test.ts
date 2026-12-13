@@ -340,6 +340,17 @@ describe("税の集計とページ指定(showOn)", () => {
         const [p] = await pageTexts(def, {}, { meisai: [{ amount: 1 }] });
         expect(p).toContain("FIRSTONLY"); expect(p).toContain("LASTONLY");
     });
+    tx("頁計（そのページの分）と累計（そのページまで）がページごとに違う値で出る。headに渡すとエラー", async () => {
+        const def = mk(std, [fld("meisai_page_sum", 100), fld("meisai_page_cum", 120), fld("meisai_sum_all", 140, "last")], 2);
+        const pages = await pageTexts(def, {}, { meisai: [1001, 2002, 3003, 4004, 5005].map((n) => ({ amount: n })) });
+        expect(pages.length).toBe(3);
+        expect(pages[0]).toContain("3003"); expect(pages[0]).not.toContain("7007");
+        expect(pages[1]).toContain("7007"); expect(pages[1]).toContain("10010");
+        expect(pages[2]).toContain("5005"); expect(pages[2]).toContain("15015");
+        expect(pages[2]).toContain("16516"); // 総合計(税込)=15015+1501 は最後のページだけ
+        expect(pages[1]).not.toContain("16516");
+        await expect(renderReportPdf(def, { meisai_page_sum: 1 }, { meisai: [{ amount: 1 }] })).rejects.toThrow("自動計算");
+    });
     tx("混在: 区分別の小計・税額が使える。ページをまたいでもデータ全体で集計する", async () => {
         const def = mk([{ name: "標準", rate: 10 }, { name: "軽減", rate: 8 }], [fld("meisai_sum_tax_軽減", 100, "last"), fld("meisai_sum_all", 120, "last")], 2);
         const rows = [{ amount: 99, tax: "軽減" }, { amount: 99, tax: "軽減" }, { amount: 1000, tax: "標準" }];

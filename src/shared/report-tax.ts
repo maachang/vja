@@ -47,6 +47,8 @@ export const taxFieldNames = (t: ReportTable): string[] => {
     const p = t.name + "_sum_";
     const out = [p + "notax", p + "tax", p + "all"];
     for (const c of t.tax.classes) out.push(p + "notax_" + c.name, p + "tax_" + c.name);
+    // ページごとの値（頁計=そのページの分の合計、累計=そのページまでの合計）。先頭3つの順序は変えない（report-ai-layout.tsが使う）
+    out.push(t.name + "_page_sum", t.name + "_page_cum");
     return out;
 };
 
@@ -110,5 +112,21 @@ export const calcTaxSummary = (t: ReportTable, rows: any[] | undefined): Record<
         tn += notax; tt += tax;
     }
     out[p + "notax"] = tn; out[p + "tax"] = tt; out[p + "all"] = tn + tt;
+    return out;
+};
+
+// ページごとの合計（頁計・累計）。rows は表の全行（検査済み）、from〜to はそのページの行（to は含まない）。
+// 端数処理や税額は出さない（税は「区分ごとにデータ全体で1回」のため、ページごとに出すと合計とずれる）。値はamountの単純合計
+export const calcTaxPage = (t: ReportTable, rows: any[] | undefined, from: number, to: number): Record<string, number> => {
+    const out: Record<string, number> = {};
+    if (!t.tax || !t.name) return out;
+    let sum = 0, cum = 0;
+    (rows || []).forEach((r, i) => {
+        if (i >= to) return;
+        const v = r && typeof r === "object" ? (toYen(r[TAX_AMOUNT_KEY]) as number) : 0;
+        cum += v;
+        if (i >= from) sum += v;
+    });
+    out[t.name + "_page_sum"] = sum; out[t.name + "_page_cum"] = cum;
     return out;
 };
