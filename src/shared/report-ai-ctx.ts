@@ -28,6 +28,7 @@ const tableCtx = (t: ReportTable, limit: number): string[] => {
     if (t.tax) {
         lines.push(`      ※この表は、合計と税を帳票が自動計算する（金額と税区分の行を渡すだけ。合計・税は計算しない）`);
         lines.push(`      ※自動計算される名前（渡さない）: ${taxFieldNames(t).join(", ")}`);
+        lines.push(`      ※${t.name}_page_sum=そのページの金額の合計、${t.name}_page_cum=そのページまでの累計（これも渡さない）`);
     }
     return lines;
 };

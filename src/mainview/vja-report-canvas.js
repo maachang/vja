@@ -1327,6 +1327,8 @@ function _rptRenderTaxProps(box, t, tset) {
     box.appendChild(add);
     const one = (tx.classes || []).length === 1;
     box.appendChild(_rptEl("div", "rpt-note", "明細の行には amount（金額。円の整数）" + (one ? "だけ" : "と tax（税区分名: " + tx.classes.map((c) => c.name).join("／") + "）") + "を渡します。" + (one ? "税区分が1つ（一律）の時、tax は渡せません。" : "") + "税額・合計は自動計算なので渡しません。端数処理は、税区分ごとにデータ全体で1回です。"));
+    // 頁計・累計の案内（ページごとに違う値が出る。税額は出さない）
+    if (t.name) box.appendChild(_rptEl("div", "rpt-note", "頁計: " + t.name + "_page_sum（そのページの合計）、累計: " + t.name + "_page_cum（そのページまでの合計）。税額は出しません。"));
     const names = _rptTaxNames(t);
     if (names.length) box.appendChild(_rptEl("div", "rpt-note", "差し込み項目に使える名前: " + names.join(", ")));
 }
