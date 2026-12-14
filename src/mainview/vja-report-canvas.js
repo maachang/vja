@@ -344,7 +344,7 @@ function _rptFillTable(d, t, k) {
     const stripeOf = (i) => (t.stripe === "odd" ? i % 2 === 0 : t.stripe === "even" ? i % 2 === 1 : false);
     for (let i = 0; i < (Number(t.rows) || 0); i++) addRow(Number(t.rowH) || 0, cols.map((c) => ({ text: "", w: Number(c.w) || 0, align: c.align })), stripeOf(i) ? t.stripeColor || "#F0F0F0" : "", t.bodyStyle || {});
     if (d.classList.contains("rpt-sel")) {
-        // 境目のつかみ: 縦の境目=表の全高(その列の幅。Shiftで隣の列と配分)、横の境目=表の全幅
+        // 境目のつかみ: 縦の境目=表の全高(既定は隣の列と配分して表の幅は不変。Shiftでその列の幅だけ変え、表の幅が変わる)、横の境目=表の全幅
         // (見出しの下=見出しの高さ、本文の行の境目=行の高さ全体)、右下=全体の拡縮
         let x = 0;
         cols.forEach((c, ci) => {
@@ -377,7 +377,7 @@ function _rptScaleCols(cols, origW, total) {
     cols.forEach((c, i) => { c.w = Math.max(1, Math.round(origW[i] * (total / sum) * 100) / 100); });
 }
 
-// 表のドラッグ。mode={col:列の添字}=その列の幅(表の幅が変わる。Shiftで隣の列と配分して表の幅は不変)、
+// 表のドラッグ。mode={col:列の添字}=境目の左右の列(既定は隣の列と配分して表の幅は不変。Shiftでその列の幅だけ変え、表の幅が変わる。最後の列は隣が無いので常に表の幅が変わる)、
 // {hdr:true}=見出しの高さ、{row:n}=n行目の下の境目(行の高さ全体=一律)、"corner"=右下(全体の拡縮。幅・見出し・行を同じ倍率で)。
 // 吸着: ほかの部品・用紙の端と中央(メニューのスナップ「なし」・Altで無効)、なければグリッド
 function _rptStartTableDrag(e, mode, el) {
@@ -406,7 +406,7 @@ function _rptStartTableDrag(e, mode, el) {
         let guides = [];
         if (typeof mode === "object" && mode.col !== undefined) {
             const ci = mode.col, last = ci >= tt.columns.length - 1;
-            const trade = me.shiftKey && !last; // 隣の列と配分(表の幅は変わらない)
+            const trade = !me.shiftKey && !last; // 既定は隣の列と配分(表の幅は変わらない。Wordと同じ)。Shiftで表の幅ごと変える
             const before = origW.slice(0, ci).reduce((a, b) => a + b, 0);
             let w = origW[ci] + dx;
             const sn = objSnap ? _rptSnapBox({ x: x0 + before + w, y: y0, w: 0, h: h0 }, lines, "move", k) : null;
