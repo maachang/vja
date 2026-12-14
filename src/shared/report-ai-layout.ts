@@ -102,9 +102,14 @@ export const parseReportDraft = (yamlText: string): ReportDraft => {
 const REPORT_NAME_DEFAULTS: [string, string][] = [
     ["請求書", "invoice"], ["納品書", "delivery_note"], ["見積書", "quotation"], ["領収書", "receipt"], ["注文書", "order"],
 ];
-export const suggestReportName = (jpName: string): string => {
-    const hit = REPORT_NAME_DEFAULTS.find(([k]) => jpName.includes(k));
-    return hit ? hit[1] : "";
+// 文面（ユーザーが書いた依頼文。AIの返す帳票名は書き換わることがあるので使わない）の中で、最初に出てくる定番の帳票名から初期値を作る
+export const suggestReportName = (text: string): string => {
+    let best = -1, name = "";
+    for (const [k, v] of REPORT_NAME_DEFAULTS) {
+        const i = text.indexOf(k);
+        if (i >= 0 && (best < 0 || i < best)) { best = i; name = v; }
+    }
+    return name;
 };
 
 const MARGIN = 10;

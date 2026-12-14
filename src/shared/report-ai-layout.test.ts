@@ -152,6 +152,10 @@ describe("suggestReportName", () => {
     test("定番だけ初期値、他は空", () => {
         expect(suggestReportName("請求書")).toBe("invoice");
         expect(suggestReportName("売上報告書")).toBe("");
+        // 依頼文の文面から探す（AIが「注文書」を「発注書」に書き換えても、依頼文に注文書とあれば order）。複数あれば最初に出てくる名前
+        expect(suggestReportName("注文書を作りたい。発注先と納期を載せる")).toBe("order");
+        expect(suggestReportName("納品書を作る。請求書とは別にする")).toBe("delivery_note");
+        expect(suggestReportName("品名と数量の明細だけの書類")).toBe("");
     });
 });
 

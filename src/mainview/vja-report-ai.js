@@ -93,7 +93,7 @@ function _raiOpenEdit(yaml) {
     const draft = window.REPORT_DRAFT.parseReportDraft(yaml);
     showModal(
         mhdrHTML("✨ AIで帳票を作成（下書きの確認）") +
-        render("rai-tpl-edit", { name: window.REPORT_DRAFT.suggestReportName(draft.name), aiName: draft.name || "（なし）", yaml }) +
+        render("rai-tpl-edit", { name: window.REPORT_DRAFT.suggestReportName(_raiReq), aiName: draft.name || "（なし）", yaml }) +
         mfootHTML([
             { label: "作成", cls: "pri", action: "reportAiApply()" },
             { label: "戻る", action: "reportAiBack()" },
