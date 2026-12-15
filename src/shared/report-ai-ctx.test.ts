@@ -18,6 +18,9 @@ describe("buildReportsCtxText", () => {
     test("帳票名・説明・差し込み(説明つき/なし)・表・列を出す。自動計算の名前は差し込みから外して別に示す", () => {
         const t = buildReportsCtxText([def()]);
         expect(t).toContain("  請求書 // 取引先ごとの月次請求書:");
+        // 見出しは「差し込み:」だけにしない（7Bが入れ子をドットのパスと読み、「差し込み.請求先」と書く。税区分つきの明細を入れる依頼で6/6。2026-12-15）
+        expect(t).toContain("    差し込み項目の名前（そのまま使う。「差し込み.」「表.」などは付けない）:\n");
+        expect(t).not.toContain("    差し込み:\n");
         expect(t).toContain("      - 客先 // 請求先の会社名");
         expect(t).toContain("      - 発行日\n");
         expect(t).not.toContain("      - 明細_sum_all");

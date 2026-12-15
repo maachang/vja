@@ -41,7 +41,7 @@ export const buildReportsCtxText = (defs: ReportDef[]): string => {
         const descOf = new Map<string, string>();
         for (const p of def.pages || []) for (const it of p.items || []) if ((it.type === "field" || it.type === "image") && it.key && it.desc) descOf.set(it.key, it.desc);
         out.push(withDesc(`  ${def.name}`, def.description) + ":");
-        out.push("    差し込み:");
+        out.push("    差し込み項目の名前（そのまま使う。「差し込み.」「表.」などは付けない）:");
         if (schema.fields.length === 0) out.push("      （なし）");
         for (const f of schema.fields) out.push("      - " + withDesc(f, descOf.get(f)));
         for (const p of def.pages || []) {
