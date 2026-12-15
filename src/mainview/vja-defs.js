@@ -503,7 +503,6 @@ const WIDGET_DEFS = {
         def: {
             w: 320, h: 160,
             columns: "ID:20\n名前:50\n値:30",
-            maxRows: 10,
             headerBg: "#4a4a6a", headerFg: "#ffffff",
             rowBg: "#ffffff", rowAltBg: "#f5f5f5", rowFg: "#000000",
             borderSize: 1, borderColor: "#cccccc",
@@ -523,7 +522,6 @@ const WIDGET_DEFS = {
             { k: "rowFg", lb: "RowForeColor", t: "color" },
             ...PP_FONT,
             ...PP_BORDER,
-            { k: "maxRows", lb: "MaxRows", t: "num" },
             { k: "rowHeight", lb: "RowHeight", t: "num" },
             { k: "headerHeight", lb: "HeaderHeight", t: "num" },
             ...PP_TAIL,
@@ -536,7 +534,6 @@ const WIDGET_DEFS = {
                 const displayName = parts[2] || "";
                 return { key: "col" + ci, label, width, displayName };
             });
-            const maxR = p.maxRows || 5;
             const hbg = p.headerBg || "#4a4a6a";
             const hfg = p.headerFg || "#ffffff";
             const rbg = p.rowBg || "#ffffff";
@@ -554,7 +551,7 @@ const WIDGET_DEFS = {
             })).join("");
 
             const rows = [];
-            for (let r = 0; r < Math.min(maxR, 5); r++) {
+            for (let r = 0; r < 5; r++) {
                 const bg2 = r % 2 === 0 ? rbg : rabg;
                 const cells = cols.map(c => render("wp-tpl-datagrid-td", {
                     bc, fontStyle, text: r === 0 ? "(データ)" : "",
@@ -1065,7 +1062,6 @@ var CONFIRM_MODAL = {
 var COLDEF_MODAL = {
     wid: null,
     rows: [],
-    maxRows: 0,
 };
 // 定数編集モーダル専用の一時状態
 // rowsG=全体（グローバル）定数、rowsF=現在のフォームの定数、tab="g"|"f"（表示中のタブ）。

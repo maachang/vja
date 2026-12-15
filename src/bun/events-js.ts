@@ -130,16 +130,18 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`    const rowBg = el.dataset.rowBg || "#ffffff";`);
         lines.push(`    const rowAltBg = el.dataset.rowAltBg || "#f5f5f5";`);
         lines.push(`    const rowFg = el.dataset.rowFg || "#000000";`);
-        lines.push(`    const maxRows = el.dataset.maxRows ? parseInt(el.dataset.maxRows) : 0;`);
-        lines.push(`    const displayRows = maxRows > 0 ? (rows || []).slice(0, maxRows) : (rows || []);`);
+        // 行の高さは固定（仮想スクロールで、見える範囲の行だけを描くため）。全行をスクロールで見られる（2026-12-15）
+        lines.push(`    const rowH = parseInt(el.dataset.rowHeight) || 24;`);
+        lines.push(`    const headH = parseInt(el.dataset.headerHeight) || 28;`);
+        lines.push(`    const allRows = rows || [];`);
         lines.push(`    // セットしたデータを保持（vja.widget.get()で取得可能にする）`);
         lines.push(`    window._vjaDatagridStore = window._vjaDatagridStore || {};`);
         lines.push(`    window._vjaDatagridStore[el.id] = rows || [];`);
         lines.push(`    const fontFamily = el.dataset.fontFamily || "";`);
         lines.push(`    const fontWeight = el.dataset.fontBold || "normal";`);
         lines.push(`    const fontStyle = (fontFamily ? "font-family:" + fontFamily + ";" : "") + "font-weight:" + fontWeight + ";";`);
-        lines.push(`    const thStyle = "padding:3px 6px;border:1px solid " + bc + ";text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" + fontStyle;`);
-        lines.push(`    const tdStyle = "padding:2px 6px;border:1px solid " + bc + ";white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" + fontStyle;`);
+        lines.push(`    const thStyle = "padding:3px 6px;border:1px solid " + bc + ";text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:" + headH + "px;box-sizing:border-box;" + fontStyle;`);
+        lines.push(`    const tdStyle = "padding:2px 6px;border:1px solid " + bc + ";white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:" + rowH + "px;box-sizing:border-box;" + fontStyle;`);
         lines.push(`    // ── ヘッダー生成（colDefsの定義順） ──`);
         lines.push(`    const thead = el.querySelector("thead");`);
         lines.push(`    if (thead) {`);
@@ -166,8 +168,24 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`    // ── ボディ生成（colDefsの定義順） ──`);
         lines.push(`    const tbody = el.querySelector("tbody");`);
         lines.push(`    if (tbody) {`);
-        lines.push(`      tbody.innerHTML = "";`);
-        lines.push(`      displayRows.forEach(function(row, i) {`);
+        lines.push(`      const OVER = 5;`); // 見える範囲の上下に余分に描く行数（スクロール中の空白を防ぐ）
+        lines.push(`      const spacer = function(n) {`); // 描かない行ぶんの高さだけの空き行
+        lines.push(`        const tr = document.createElement("tr");`);
+        lines.push(`        tr.style.height = (n * rowH) + "px";`);
+        lines.push(`        const td = document.createElement("td");`);
+        lines.push(`        td.colSpan = colDefs.length || 1;`);
+        lines.push(`        td.style.cssText = "padding:0;border:0";`);
+        lines.push(`        tr.appendChild(td);`);
+        lines.push(`        return tr;`);
+        lines.push(`      };`);
+        lines.push(`      const renderBody = function() {`);
+        lines.push(`        const viewH = el.clientHeight || 400;`);
+        lines.push(`        const first = Math.max(0, Math.floor((el.scrollTop - headH) / rowH) - OVER);`);
+        lines.push(`        const last = Math.min(allRows.length, Math.ceil((el.scrollTop + viewH - headH) / rowH) + OVER);`);
+        lines.push(`        tbody.innerHTML = "";`);
+        lines.push(`        if (first > 0) tbody.appendChild(spacer(first));`);
+        lines.push(`        for (let i = first; i < last; i++) {`);
+        lines.push(`        const row = allRows[i];`);
         lines.push(`        const tr = document.createElement("tr");`);
         lines.push(`        tr.style.background = i % 2 === 0 ? rowBg : rowAltBg;`);
         lines.push(`        tr.style.color = rowFg;`);
@@ -199,7 +217,16 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`          tr.appendChild(td);`);
         lines.push(`        });`);
         lines.push(`        tbody.appendChild(tr);`);
-        lines.push(`      });`);
+        lines.push(`        }`);
+        lines.push(`        if (last < allRows.length) tbody.appendChild(spacer(allRows.length - last));`);
+        lines.push(`      };`);
+        // setDataのたびに最新の描画関数へ差し替え、スクロールの監視は1回だけ登録する
+        lines.push(`      el._vjaRenderBody = renderBody;`);
+        lines.push(`      if (!el._vjaScrollBound) {`);
+        lines.push(`        el._vjaScrollBound = true;`);
+        lines.push(`        el.addEventListener("scroll", function() { if (el._vjaRenderBody) el._vjaRenderBody(); });`);
+        lines.push(`      }`);
+        lines.push(`      renderBody();`);
         lines.push(`    }`);
         lines.push(`  };`);
         // 各datagridの初期表示とsetData登録

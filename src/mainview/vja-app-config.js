@@ -652,7 +652,6 @@ function openColDefEditor(wid) {
     if (rows.length === 0) rows.push({ label: "", width: "20", displayName: "" });
     COLDEF_MODAL.wid = wid;
     COLDEF_MODAL.rows = rows;
-    COLDEF_MODAL.maxRows = w.props.maxRows || 0;
     renderColDefModal();
 }
 function renderColDefModal() {
@@ -676,7 +675,6 @@ function renderColDefModal() {
         }),
         addAction: "coldefAddRow()",
         saveAction: "coldefSave()",
-        extraHtml: render("ac-tpl-coldef-extra", { maxRows: COLDEF_MODAL.maxRows || 0 }),
     });
 }
 function coldefUpdate(idx, key, val) {
@@ -698,7 +696,6 @@ function coldefSave() {
     const valid = (COLDEF_MODAL.rows || []).filter(r => r.label.trim());
     if (valid.length === 0) { showVjaAlert("カラム名を1つ以上入力してください"); return; }
     w.props.columns = valid.map(r => r.label.trim() + ":" + (parseInt(r.width) || 20) + (r.displayName?.trim() ? ":" + r.displayName.trim() : "")).join("\n");
-    w.props.maxRows = parseInt($("coldef-maxrows")?.value) || 0;
     closeModal();
     pushUndo();
     renderWidget(w, false);
