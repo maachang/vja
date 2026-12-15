@@ -484,7 +484,7 @@ AIに渡すシステムプロンプトを軽量化し、AIが不要なAPIの存�
 
 | カテゴリ | 内容 |
 |---|---|
-| イベント情報 (`vja.event.*`) | `KeyDown`/`KeyUp`/`RowClick`/`HeaderClick`では常時有効（OFF不可、🔒表示）。それ以外のイベントでは既定OFF |
+| イベント情報 (`vja.event.*`) | `KeyDown`/`KeyUp`/`RowClick`/`HeaderClick`/`CellChange`では常時有効（OFF不可、🔒表示）。それ以外のイベントでは既定OFF |
 | 画面遷移 (`vja.form.*`) | 既定OFF |
 | セッション (`vja.session.*`) | 既定OFF |
 | 定数 (`vja.const.*`) | 既定OFF |

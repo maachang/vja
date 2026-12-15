@@ -449,7 +449,7 @@ function _isCloudApiCategoryAvailable(key) {
 // 「event」カテゴリを常時有効（OFFにできない）扱いにするイベント名。
 // これらのイベントはvja.event.*（ev.type/getKey()等）を使わないと
 // イベントの中身自体を判別できないため、実質「必須」として扱う。
-const _EVENT_LOCKED_ON_EVENTS = new Set(["KeyDown", "KeyUp", "RowClick", "HeaderClick"]);
+const _EVENT_LOCKED_ON_EVENTS = new Set(["KeyDown", "KeyUp", "RowClick", "HeaderClick", "CellChange"]);
 function isEventCategoryLocked(evName) {
     return _EVENT_LOCKED_ON_EVENTS.has(evName);
 }
@@ -513,7 +513,7 @@ function apiOptCategoryOfApiName(api) {
 
 // 「利用API」セクションを初期状態でオープン表示すべきか判定する。
 // 既に何らかの任意カテゴリが有効化されている（≒既存コードで使用中）場合はtrue。
-// ただし「event」がロック対象イベント（KeyDown/KeyUp/RowClick/HeaderClick）で
+// ただし「event」がロック対象イベント（KeyDown/KeyUp/RowClick/HeaderClick/CellChange）で
 // 常時有効固定されているだけの状態（ユーザーが操作できるカテゴリは0件）は、
 // オープンにする理由にはならないため除外する。
 function _hasEnabledApiOpts(wid, evName, ext = false) {
@@ -742,7 +742,7 @@ function _rpBuildApiOptSection(wid, evName, ext = false, curYaml = "") {
     // 「自動」の行に添える見込み（生成時と同じ判定。YAML本文＋追加指示）。パネル組み立て時とプルダウン変更時だけ更新する
     const autoEnabled = new Set(resolveApiOptEnabledList(wid, evName, String(curYaml || "") + "\n" + String($("ai-prompt-in")?.value || "")));
     const rows = Object.keys(labels).filter(k => extKeys.has(k) === ext).filter(_isCloudApiCategoryAvailable).map(key => {
-        // 「event」カテゴリは、ロック対象イベント（KeyDown/KeyUp/RowClick/HeaderClick）
+        // 「event」カテゴリは、ロック対象イベント（KeyDown/KeyUp/RowClick/HeaderClick/CellChange）
         // では常時有効固定とし、ON/OFF切り替え自体を出さない（vja.dbの注記と同じ扱い）。
         if (key === "event" && locked) {
             return render("ye-tpl-apiopt-locked", { label: labels[key] });

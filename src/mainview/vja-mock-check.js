@@ -431,6 +431,7 @@ function _buildFrontMock(evName, wtag, overrides, widgets, tables) {
     const ov = overrides || {};
     const isRowClickCtx = evName === "RowClick" || (evName === "Click" && wtag === "datagrid");
     const isHeaderClickCtx = evName === "HeaderClick";
+    const isCellChangeCtx = evName === "CellChange";
     const isKeyCtx = evName === "KeyDown" || evName === "KeyUp";
     function _widgetGetValue(name) {
         if (ov.widgets && Object.prototype.hasOwnProperty.call(ov.widgets, name)) {
@@ -563,6 +564,7 @@ function _buildFrontMock(evName, wtag, overrides, widgets, tables) {
                 if (ov.event !== undefined) return ov.event;
                 if (isRowClickCtx) return { type: "rowClick", row: 0, column: "" };
                 if (isHeaderClickCtx) return { type: "headerClick", column: "" };
+                if (isCellChangeCtx) return { type: "cellChange", row: 0, column: "", value: "", oldValue: "" };
                 const t = evName ? evName.charAt(0).toLowerCase() + evName.slice(1) : "";
                 return { type: t };
             },
@@ -1051,7 +1053,7 @@ function _findEventTypeMismatch(code, evName, wtag) {
 
 // 現在の任意API有効化状態から「無効化されているカテゴリ」の集合を算出する。
 // バックエンド（isAppEvent）は対象外（常に空集合＝全カテゴリ利用可能）。
-// 「event」カテゴリがロック対象のイベント（KeyDown/KeyUp/RowClick/HeaderClick）の
+// 「event」カテゴリがロック対象のイベント（KeyDown/KeyUp/RowClick/HeaderClick/CellChange）の
 // 場合は、保存状態に関わらず常に有効（＝無効化対象から除外）として扱う。
 function _getDisabledApiCategories(wid, evName, isAppEvent) {
     if (isAppEvent || !wid || !evName) return new Set();

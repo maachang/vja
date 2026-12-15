@@ -124,6 +124,7 @@
         //   （ドキュメント通り「その他はnull」）。
         const isRowClickCtx = evName === "RowClick" || (evName === "Click" && wtag === "datagrid");
         const isHeaderClickCtx = evName === "HeaderClick";
+        const isCellChangeCtx = evName === "CellChange";
         const isKeyCtx = evName === "KeyDown" || evName === "KeyUp";
 
         // vja.widget.get('名前') の戻り値は、指定された名前のウィジェットの
@@ -274,6 +275,7 @@
                     if (ov.event !== undefined) return ov.event;
                     if (isRowClickCtx) return { type: "rowClick", row: 0, column: "" };
                     if (isHeaderClickCtx) return { type: "headerClick", column: "" };
+                    if (isCellChangeCtx) return { type: "cellChange", row: 0, column: "", value: "", oldValue: "" };
                     // 新仕様: 全イベントで必ずオブジェクトを返す（nullにはならない）。
                     // evNameが不明（フォーム/アプリイベント等）な場合のみ空文字typeにフォールバック。
                     const t = evName ? evName.charAt(0).toLowerCase() + evName.slice(1) : "";

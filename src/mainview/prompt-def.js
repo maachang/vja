@@ -75,8 +75,8 @@
     // ※必須条件: 英語版は使用例、使用例説明は不要.
     // ### [systemPromptで利用]
     // [フロントエンド] 必須API（常時システムプロンプトに含む: widget/trigger/ui.loading/app/console）
-    // vja.event.*は任意カテゴリ（event）に分離。ただしKeyDown/KeyUp/RowClick/HeaderClickの
-    // 4イベントでは、UI・検証ロジック側でOFFにできない「常時有効」扱いにする
+    // vja.event.*は任意カテゴリ（event）に分離。ただしKeyDown/KeyUp/RowClick/HeaderClick/CellChangeの
+    // 5イベントでは、UI・検証ロジック側でOFFにできない「常時有効」扱いにする
     // （vja-yaml-editor.js の _EVENT_LOCKED_ON_EVENTS を参照）。
     const VJA_FRONT_API_MANDATORY_ENG = _loadPromptTpl("vja-front-api-mandatory.eng.md").trim();
 
@@ -401,6 +401,9 @@
             if (isAppEvent || !eventName) return "";
             if (eventName === "RowClick") {
                 return "\n- IMPORTANT: This code is for the \"RowClick\" event. If you call vja.event.get(), ev.type will ALWAYS be exactly 'rowClick'. Never use any other value.\n";
+            }
+            if (eventName === "CellChange") {
+                return "\n- IMPORTANT: This code is for the \"CellChange\" event (an editable datagrid cell was changed by the user). If you call vja.event.get(), ev.type will ALWAYS be exactly 'cellChange', and ev has row (row index), column (column name), value (new value, a string) and oldValue. Never use any other value.\n";
             }
             if (eventName === "HeaderClick") {
                 return "\n- IMPORTANT: This code is for the \"HeaderClick\" event. If you call vja.event.get(), ev.type will ALWAYS be exactly 'headerClick'. Never use any other value.\n";

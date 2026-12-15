@@ -508,9 +508,10 @@ const WIDGET_DEFS = {
             borderSize: 1, borderColor: "#cccccc",
             fontSize: 12, fontFamily: "", fontBold: false,
             rowHeight: 24, headerHeight: 28,
+            editable: false,
             visible: true, description: "",
         },
-        events: ["Load", "Click", "RowClick", "HeaderClick"],
+        events: ["Load", "Click", "RowClick", "HeaderClick", "CellChange"],
         pdefs: [
             ...PP_POS,
             { sep: "外観" },
@@ -524,6 +525,8 @@ const WIDGET_DEFS = {
             ...PP_BORDER,
             { k: "rowHeight", lb: "RowHeight", t: "num" },
             { k: "headerHeight", lb: "HeaderHeight", t: "num" },
+            { sep: "入力" },
+            { k: "editable", lb: "編集可", t: "bool" },
             ...PP_TAIL,
         ],
         preview: (p) => {
