@@ -564,7 +564,7 @@ function _buildFrontMock(evName, wtag, overrides, widgets, tables) {
                 if (ov.event !== undefined) return ov.event;
                 if (isRowClickCtx) return { type: "rowClick", row: 0, column: "" };
                 if (isHeaderClickCtx) return { type: "headerClick", column: "" };
-                if (isCellChangeCtx) return { type: "cellChange", row: 0, column: "", value: "", oldValue: "" };
+                if (isCellChangeCtx) return { type: "cellChange", row: 0, column: "", value: "", oldValue: "", changes: [] };
                 const t = evName ? evName.charAt(0).toLowerCase() + evName.slice(1) : "";
                 return { type: t };
             },

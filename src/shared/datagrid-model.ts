@@ -25,24 +25,33 @@ export const createGridModel = (rows: any[]) => {
     return {
         MAX_ROWS,
         get: getVal,
-        // セルの値を変える。変わらなければ null、変われば {row, column, value, oldValue}（履歴へ積む）
-        set(r: number, label: string, v: any) {
-            if (r < 0 || r >= MAX_ROWS) return null;
-            const oldV = getVal(r, label); v = v == null ? "" : String(v);
-            if (String(oldV) === v) return null;
-            const prevLen = rows.length; mark(r, label, oldV); write(r, label, v); trimAdded();
-            undoStack.push({ r, label, oldV, newV: v, prevLen }); redoStack = [];
-            return { row: r, column: label, value: v, oldValue: oldV };
+        // 複数セルをまとめて変える（1回の操作＝Undoの1つ）。list=[{r,label,v}]。変わったセルだけを {row,column,value,oldValue} の配列で返す（無ければ空配列）
+        setMany(list: any[]) {
+            const prevLen = rows.length; const done: any[] = [];
+            for (const it of list) {
+                if (it.r < 0 || it.r >= MAX_ROWS) continue;
+                const oldV = getVal(it.r, it.label); const v = it.v == null ? "" : String(it.v);
+                if (String(oldV) === v) continue;
+                mark(it.r, it.label, oldV); write(it.r, it.label, v); done.push({ r: it.r, label: it.label, oldV, newV: v });
+            }
+            if (!done.length) return [];
+            trimAdded(); undoStack.push({ list: done, prevLen }); redoStack = [];
+            return done.map((a) => ({ row: a.r, column: a.label, value: a.newV, oldValue: a.oldV }));
         },
+        // 1セルの変更（setMany の1件版）。変わらなければ null
+        set(r: number, label: string, v: any) { const x = this.setMany([{ r, label, v }]); return x.length ? x[0] : null; },
+        // 戻す／やり直す: 変わったセルの配列 {row,column,value,oldValue} を返す（履歴が無ければ空配列）
         undo() {
-            const a = undoStack.pop(); if (!a) return null;
-            write(a.r, a.label, a.oldV); rows.length > a.prevLen && rows.splice(a.prevLen); redoStack.push(a);
-            return { row: a.r, column: a.label, value: a.oldV, oldValue: a.newV };
+            const a = undoStack.pop(); if (!a) return [];
+            for (let i = a.list.length - 1; i >= 0; i--) write(a.list[i].r, a.list[i].label, a.list[i].oldV);
+            rows.length > a.prevLen && rows.splice(a.prevLen); redoStack.push(a);
+            return a.list.map((x: any) => ({ row: x.r, column: x.label, value: x.oldV, oldValue: x.newV }));
         },
         redo() {
-            const a = redoStack.pop(); if (!a) return null;
-            write(a.r, a.label, a.newV); undoStack.push(a);
-            return { row: a.r, column: a.label, value: a.newV, oldValue: a.oldV };
+            const a = redoStack.pop(); if (!a) return [];
+            for (const x of a.list) write(x.r, x.label, x.newV);
+            undoStack.push(a);
+            return a.list.map((x: any) => ({ row: x.r, column: x.label, value: x.newV, oldValue: x.oldV }));
         },
         // 変更の印: 元の値と違うセルだけ true（元の値に戻したセルは false）
         isDirty(r: number, label: string) { const id = r + "|" + label.toLowerCase(); return id in orig && String(orig[id]) !== String(getVal(r, label)); },
@@ -59,3 +68,22 @@ export const createGridModel = (rows: any[]) => {
         extent: (viewRows: number, extra: number) => Math.min(MAX_ROWS, rows.length + viewRows + extra),
     };
 };
+
+// タブ区切りのテキスト（Excel・スプレッドシートのコピー）を、文字列の二次元配列にする。引用符で囲まれた値（中のタブ・改行・""）にも対応。末尾の改行1つは無視する
+export const parseTsvGrid = (text: string): string[][] => {
+    const out: string[][] = []; let row: string[] = [], cur = "", q = false, i = 0; const t = String(text || "");
+    const endRow = () => { row.push(cur); out.push(row); row = []; cur = ""; };
+    for (; i < t.length; i++) {
+        const ch = t[i];
+        if (q) { if (ch === '"') { if (t[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+        else if (ch === '"' && cur === "") q = true;
+        else if (ch === "\t") { row.push(cur); cur = ""; }
+        else if (ch === "\r") { if (t[i + 1] === "\n") i++; endRow(); }
+        else if (ch === "\n") endRow();
+        else cur += ch;
+    }
+    if (cur !== "" || row.length) { row.push(cur); out.push(row); }
+    return out;
+};
+// 文字列の二次元配列を、Excelへ貼れるタブ区切りにする（タブ・改行・引用符を含む値は引用符で囲む）
+export const toTsvGrid = (m: any[][]): string => m.map((r) => r.map((v) => { const s = v == null ? "" : String(v); return /[\t\r\n"]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join("\t")).join("\n");

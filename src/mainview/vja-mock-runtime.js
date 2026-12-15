@@ -275,7 +275,7 @@
                     if (ov.event !== undefined) return ov.event;
                     if (isRowClickCtx) return { type: "rowClick", row: 0, column: "" };
                     if (isHeaderClickCtx) return { type: "headerClick", column: "" };
-                    if (isCellChangeCtx) return { type: "cellChange", row: 0, column: "", value: "", oldValue: "" };
+                    if (isCellChangeCtx) return { type: "cellChange", row: 0, column: "", value: "", oldValue: "", changes: [] };
                     // 新仕様: 全イベントで必ずオブジェクトを返す（nullにはならない）。
                     // evNameが不明（フォーム/アプリイベント等）な場合のみ空文字typeにフォールバック。
                     const t = evName ? evName.charAt(0).toLowerCase() + evName.slice(1) : "";

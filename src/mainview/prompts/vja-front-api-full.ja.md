@@ -548,7 +548,7 @@ getKey()/getKeyCode()/isEnter()等はKeyDown/KeyUpイベント専用で、それ
   - 戻り値: object（nullになることはありません。全てのイベントで必ずオブジェクトを返します）
   - RowClick時: {type:'rowClick', row:行インデックス, column:'カラム名'}
   - HeaderClick時: {type:'headerClick', column:'カラム名'}
-  - CellChange時（編集可のデータグリッドで、利用者がセルを変更した時）: {type:'cellChange', row:行インデックス, column:'カラム名', value:'変更後の値（文字列）', oldValue:'変更前の値'}
+  - CellChange時（編集可のデータグリッドで、利用者がセルを変更した時）: {type:'cellChange', row:行インデックス, column:'カラム名', value:'変更後の値（文字列）', oldValue:'変更前の値', changes:[{row,column,value,oldValue}, …]}（貼り付け・削除・元に戻す等で複数のセルが変わっても、イベントは1回だけ。row/column/value/oldValueは最初のセル、全部は changes に入る）
   - Click時: データグリッドの行クリックなら rowClick、ヘッダークリックなら headerClick の結果を返す。typeで判別して処理を分岐できる
   - それ以外の全てのイベント（KeyDown/KeyUp/TextChanged/CheckedChanged等）: {type: そのイベント名の先頭文字を小文字にしたもの}（例: KeyDownイベントなら{type:'keyDown'}、TextChangedイベントなら{type:'textChanged'}）
   - 【重要】ev.type の値は、上記のルール（rowClick/headerClick、またはイベント名の先頭を小文字にしたもの）以外には絶対に存在しません。実際のイベント名から機械的に導ける値以外（推測や創作した値）と比較してはいけません。なお、KeyDown/KeyUpイベントで押されたキーそのものを判定したい場合は、vja.event.get()ではなく vja.event.getKey() / vja.event.isEnter() 等を使用してください（下記参照）。

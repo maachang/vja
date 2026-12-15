@@ -7,7 +7,7 @@
 import { RUNTIME_ERROR_SNIPPET } from "./runtime-error-snippet";
 import { HOTKEY_PREFIX, HOTKEY_EVENT_JS, hotkeyOfEventName } from "../shared/hotkey";
 import { getEventField, isFormFieldKey, appEventNames } from "../shared/event-fields";
-import { createGridModel } from "../shared/datagrid-model";
+import { createGridModel, parseTsvGrid, toTsvGrid } from "../shared/datagrid-model";
 
 // ウィジェットのイベントJSを生成
 // appEvents: アプリ共通ホットキー（"HotKey:F1"等）用。全フォームへ同じ登録を埋め込む（フォーム側の同じキーが優先）
@@ -122,6 +122,8 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`  // ────────────────────────────────────────────────────────`);
         // 書き込み可能モードの値のモデル（shared/datagrid-model.ts。外の変数に依存しない関数なので、本文をそのまま埋め込む）
         lines.push("  window._vjaCreateGridModel = " + createGridModel.toString() + ";");
+        lines.push("  window._vjaParseTsvGrid = " + parseTsvGrid.toString() + ";");
+        lines.push("  window._vjaToTsvGrid = " + toTsvGrid.toString() + ";");
         lines.push(`  window._buildDatagridHtml = function(el, rows, options) {`);
         lines.push(`    options = options || {};`);
         lines.push(`    const colDefs = (el.dataset.columns || "").split(/[\\n;]/).filter(function(s) { return s.trim(); }).map(function(c) {`);
@@ -144,8 +146,8 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         // 書き込み可能モード（編集可=はい）: 値のモデルを作る。setData し直すたびに、選択・編集・履歴・変更の印をリセットする
         lines.push(`    const editable = el.dataset.editable === "1";`);
         lines.push(`    const model = editable ? window._vjaCreateGridModel(allRows) : null;`);
-        lines.push(`    el._vjaModel = model; el._vjaSel = null; el._vjaSelTd = null; el._vjaEdit = null; el._vjaExtra = 0; el._vjaTds = {};`);
-        lines.push(`    if (editable) { el.tabIndex = 0; el.style.outline = "none"; }`);
+        lines.push(`    el._vjaModel = model; el._vjaSel = null; el._vjaAnchor = null; el._vjaSelTd = null; el._vjaDrag = false; el._vjaEdit = null; el._vjaExtra = 0; el._vjaTds = {};`);
+        lines.push(`    if (editable) { el.style.outline = "none"; }`);
         lines.push(`    const fontFamily = el.dataset.fontFamily || "";`);
         lines.push(`    const fontWeight = el.dataset.fontBold || "normal";`);
         lines.push(`    const fontStyle = (fontFamily ? "font-family:" + fontFamily + ";" : "") + "font-weight:" + fontWeight + ";";`);
@@ -175,13 +177,19 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`      thead.appendChild(headerRow);`);
         lines.push(`    }`);
         pushJs(String.raw`
-    // ── ボディ生成（colDefsの定義順。見える範囲の行だけ描く仮想スクロール。書き込み可能モードは編集・Undo・変更の印も扱う） ──
+    // ── ボディ生成（colDefsの定義順。見える範囲の行だけ描く仮想スクロール。書き込み可能モードは範囲選択・編集・コピー・貼り付け・Undo・変更の印も扱う） ──
     const tbody = el.querySelector("tbody");
     if (tbody) {
       const OVER = 5;
       const isNoCol = function(ci) { return !!colDefs[ci] && colDefs[ci].label.toLowerCase() === "no"; };
-      const fire = function(res) {
-        if (res) _vjaRun(el.id, "CellChange", null, { type: "cellChange", row: res.row, column: res.column, value: res.value, oldValue: res.oldValue });
+      const editCols = colDefs.map(function(cd, ci) { return ci; }).filter(function(ci) { return !isNoCol(ci); });
+      const firstCol = editCols.length ? editCols[0] : 0;
+      const lastCol = editCols.length ? editCols[editCols.length - 1] : 0;
+      // CellChange は、1回の操作（編集・貼り付け・削除・Undo/Redo）につき1回だけ出す。全部のセルは changes に入る（_vjaRun は同じイベントの連続発火を止めるため）
+      const fire = function(changes) {
+        if (!changes || !changes.length) return;
+        const c0 = changes[0];
+        _vjaRun(el.id, "CellChange", null, { type: "cellChange", row: c0.row, column: c0.column, value: c0.value, oldValue: c0.oldValue, changes: changes });
       };
       const viewRowsNow = function() { return Math.max(1, Math.ceil(((el.clientHeight || 400) - headH) / rowH)); };
       const spacer = function(n) {
@@ -203,13 +211,62 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         const val = dbKey != null ? row[dbKey] : "";
         return val == null ? "" : String(val);
       };
-      const endEdit = function(save) {
+      // ── 選択（基準 el._vjaAnchor と 現在位置 el._vjaSel の2点が作る長方形） ──
+      const rng = function() {
+        const a = el._vjaAnchor || el._vjaSel, s = el._vjaSel;
+        if (!s) return null;
+        return { r1: Math.min(a.r, s.r), r2: Math.max(a.r, s.r), c1: Math.min(a.c, s.c), c2: Math.max(a.c, s.c) };
+      };
+      const focusProxy = function() { if (el._vjaProxy) { try { el._vjaProxy.focus({ preventScroll: true }); } catch (x) { el._vjaProxy.focus(); } } };
+      const paint = function() {
+        const g = rng();
+        Object.keys(el._vjaTds).forEach(function(key) {
+          const td = el._vjaTds[key];
+          const p = key.split("|"), r = Number(p[0]), c = Number(p[1]);
+          const inR = !!g && r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2;
+          const dirty = model.isDirty(r, colDefs[c].label);
+          td.style.background = inR ? "#dbeafe" : (dirty ? "#fff3bf" : "");
+          const act = !!el._vjaSel && el._vjaSel.r === r && el._vjaSel.c === c;
+          td.style.outline = act ? "2px solid #3b82f6" : "";
+          td.style.outlineOffset = act ? "-2px" : "";
+          if (act) {
+            el._vjaSelTd = td;
+            if (el._vjaProxy && td.getBoundingClientRect) {
+              // 見えない入力欄を、選択セルの位置へ置く（日本語入力の候補窓がセルの近くに出る）
+              const tr0 = td.getBoundingClientRect(), er = el.getBoundingClientRect();
+              el._vjaProxy.style.left = (tr0.left - er.left + el.scrollLeft) + "px";
+              el._vjaProxy.style.top = (tr0.top - er.top + el.scrollTop) + "px";
+            }
+          }
+        });
+      };
+      const reveal = function(r) {
+        const top = headH + r * rowH, bottom = top + rowH;
+        if (top < el.scrollTop + headH) el.scrollTop = top - headH;
+        else if (bottom > el.scrollTop + (el.clientHeight || 400)) el.scrollTop = bottom - (el.clientHeight || 400);
+      };
+      const setSel = function(r, c, extend) {
+        r = Math.max(0, Math.min(model.MAX_ROWS - 1, r));
+        c = Math.max(firstCol, Math.min(lastCol, c));
+        if (!extend || !el._vjaAnchor) el._vjaAnchor = { r: r, c: c };
+        el._vjaSel = { r: r, c: c };
+        reveal(r);
+        paint();
+      };
+      const moveSel = function(dr, dc, extend) {
+        const s = el._vjaSel || { r: 0, c: firstCol };
+        setSel(s.r + dr, s.c + dc, extend);
+      };
+      const endEdit = function(save, move) {
         const ed = el._vjaEdit;
         if (!ed) return;
         el._vjaEdit = null;
-        const res = save && model ? model.set(ed.r, colDefs[ed.c].label, ed.value) : null;
+        const res = save && model ? model.setMany([{ r: ed.r, label: colDefs[ed.c].label, v: ed.value }]) : [];
         renderBody();
-        el.focus();
+        if (move === "down") moveSel(1, 0, false);
+        else if (move === "right") moveSel(0, 1, false);
+        else if (move === "left") moveSel(0, -1, false);
+        focusProxy();
         fire(res);
       };
       const makeEditor = function(ed) {
@@ -220,7 +277,8 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         inp.addEventListener("input", function() { if (el._vjaEdit === ed) ed.value = inp.value; });
         inp.addEventListener("keydown", function(e) {
           e.stopPropagation();
-          if (e.key === "Enter") { e.preventDefault(); endEdit(true); }
+          if (e.key === "Enter") { e.preventDefault(); endEdit(true, "down"); }
+          else if (e.key === "Tab") { e.preventDefault(); endEdit(true, e.shiftKey ? "left" : "right"); }
           else if (e.key === "Escape") { e.preventDefault(); endEdit(false); }
         });
         inp.addEventListener("blur", function() { if (el._vjaEdit === ed) endEdit(true); });
@@ -229,21 +287,49 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
       const startEdit = function(r, c, initial) {
         if (!model || el._vjaEdit || isNoCol(c)) return;
         el._vjaSel = { r: r, c: c };
+        if (!el._vjaAnchor) el._vjaAnchor = { r: r, c: c };
         el._vjaEdit = { r: r, c: c, value: initial };
         renderBody();
         const ed = el._vjaEdit;
         if (ed && ed.input) { ed.input.focus(); try { ed.input.setSelectionRange(ed.value.length, ed.value.length); } catch (x) {} }
       };
-      const selectCell = function(r, c, td) {
-        if (el._vjaSelTd && el._vjaSelTd.style) el._vjaSelTd.style.outline = "";
-        el._vjaSel = { r: r, c: c };
-        el._vjaSelTd = td;
-        td.style.outline = "2px solid #3b82f6";
-        td.style.outlineOffset = "-2px";
-      };
       const undo = function() { const res = model.undo(); renderBody(); fire(res); };
       const redo = function() { const res = model.redo(); renderBody(); fire(res); };
       const discard = function() { model.discard(); renderBody(); };
+      // 選択範囲を、文字列の二次元配列にする（コピー・切り取り用）
+      const rangeMatrix = function() {
+        const g = rng(); const m = [];
+        if (!g) return m;
+        for (let r = g.r1; r <= g.r2; r++) { const line = []; for (let c = g.c1; c <= g.c2; c++) line.push(String(model.get(r, colDefs[c].label))); m.push(line); }
+        return m;
+      };
+      const clearRange = function() {
+        const g = rng(); const list = [];
+        if (!g) return;
+        for (let r = g.r1; r <= Math.min(g.r2, allRows.length - 1); r++) for (let c = g.c1; c <= g.c2; c++) if (!isNoCol(c)) list.push({ r: r, label: colDefs[c].label, v: "" });
+        const res = model.setMany(list);
+        renderBody();
+        fire(res);
+      };
+      const pasteText = function(text) {
+        const s = el._vjaSel, g = rng();
+        if (!s || !g) return;
+        const m = window._vjaParseTsvGrid(text);
+        if (!m.length) return;
+        const r0 = g.r1, c0 = g.c1, list = [];
+        let maxC = 0;
+        m.forEach(function(line, i) { line.forEach(function(v, j) {
+          const c = c0 + j;
+          if (c > lastCol || isNoCol(c)) return;
+          list.push({ r: r0 + i, label: colDefs[c].label, v: v });
+          if (j > maxC) maxC = j;
+        }); });
+        const res = model.setMany(list);
+        el._vjaAnchor = { r: r0, c: c0 };
+        el._vjaSel = { r: Math.min(model.MAX_ROWS - 1, r0 + m.length - 1), c: Math.min(lastCol, c0 + maxC) };
+        renderBody();
+        fire(res);
+      };
       const closeMenu = function() { if (el._vjaMenu && el._vjaMenu.parentNode) el._vjaMenu.parentNode.removeChild(el._vjaMenu); el._vjaMenu = null; };
       const menu = function(x, y) {
         closeMenu();
@@ -280,7 +366,6 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
               e.stopPropagation();
               const td = e.target.closest("td");
               const colIdx = td ? Array.from(td.parentNode.children).indexOf(td) : 0;
-              if (model && td && !isNoCol(colIdx)) { selectCell(rowIdx, colIdx, td); el.focus(); }
               const _rcEventData = { type: "rowClick", row: rowIdx, column: colDefs[colIdx] ? colDefs[colIdx].label : colIdx };
               _vjaRun(el.id, "RowClick", e, _rcEventData);
               _vjaRun(el.id, "Click", e, _rcEventData);
@@ -291,9 +376,8 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
             td.style.cssText = tdStyle;
             td.textContent = cellText(row, cd, i);
             if (model && !isNoCol(ci)) {
+              td._r = i; td._c = ci;
               el._vjaTds[i + "|" + ci] = td;
-              if (model.isDirty(i, cd.label)) td.style.background = "#fff3bf";
-              if (el._vjaSel && el._vjaSel.r === i && el._vjaSel.c === ci) { td.style.outline = "2px solid #3b82f6"; td.style.outlineOffset = "-2px"; el._vjaSelTd = td; }
               td.addEventListener("dblclick", function() { startEdit(i, ci, cellText(row, cd, i)); });
               const ed = el._vjaEdit;
               if (ed && ed.r === i && ed.c === ci) { td.textContent = ""; td.style.padding = "0"; ed.input = makeEditor(ed); td.appendChild(ed.input); }
@@ -303,6 +387,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           tbody.appendChild(tr);
         }
         if (last < total) tbody.appendChild(spacer(total - last));
+        if (model) paint();
       };
       // スクロール: 編集中なら確定してから描き直す。書き込み可能モードは、下端が近づくたびに表示行を1画面ぶん足す（上限104万行）
       const onScroll = function() {
@@ -310,23 +395,97 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         if (model && el.scrollTop + el.clientHeight >= el.scrollHeight - rowH * 2 && model.extent(viewRowsNow(), el._vjaExtra) < model.MAX_ROWS) el._vjaExtra += viewRowsNow();
         renderBody();
       };
+      // キー（見えない入力欄が受ける）。編集中は編集欄が受けるのでここは動かない
       const onKey = function(e) {
         if (!model || el._vjaEdit) return;
         const mod = e.ctrlKey || e.metaKey;
         const k = e.key;
-        if (mod && (k === "z" || k === "Z") && !e.shiftKey) { e.preventDefault(); undo(); }
-        else if (mod && (k === "y" || k === "Y" || ((k === "z" || k === "Z") && e.shiftKey))) { e.preventDefault(); redo(); }
+        const sh = !!e.shiftKey;
+        if (e.isComposing || k === "Process") return;   // 日本語入力の変換中は、確定（compositionend）を待つ
+        if (mod && (k === "z" || k === "Z") && !sh) { e.preventDefault(); undo(); }
+        else if (mod && (k === "y" || k === "Y" || ((k === "z" || k === "Z") && sh))) { e.preventDefault(); redo(); }
+        else if (mod && (k === "a" || k === "A")) {
+          e.preventDefault();
+          el._vjaAnchor = { r: 0, c: firstCol };
+          el._vjaSel = { r: Math.max(0, allRows.length - 1), c: lastCol };
+          paint();
+        }
+        else if (mod && (k === "c" || k === "C" || k === "x" || k === "X" || k === "v" || k === "V")) { /* コピー・切り取り・貼り付けは、copy/cut/paste イベントで扱う */ }
+        else if (mod && k === "Home") { e.preventDefault(); setSel(0, firstCol, sh); }
+        else if (mod && k === "End") { e.preventDefault(); setSel(Math.max(0, allRows.length - 1), lastCol, sh); }
+        else if (k === "ArrowUp") { e.preventDefault(); moveSel(-1, 0, sh); }
+        else if (k === "ArrowDown") { e.preventDefault(); moveSel(1, 0, sh); }
+        else if (k === "ArrowLeft") { e.preventDefault(); moveSel(0, -1, sh); }
+        else if (k === "ArrowRight") { e.preventDefault(); moveSel(0, 1, sh); }
+        else if (k === "Tab") { e.preventDefault(); moveSel(0, sh ? -1 : 1, false); }
+        else if (k === "Home") { e.preventDefault(); setSel((el._vjaSel || { r: 0 }).r, firstCol, sh); }
+        else if (k === "End") { e.preventDefault(); setSel((el._vjaSel || { r: 0 }).r, lastCol, sh); }
+        else if (k === "PageUp") { e.preventDefault(); moveSel(-viewRowsNow(), 0, sh); }
+        else if (k === "PageDown") { e.preventDefault(); moveSel(viewRowsNow(), 0, sh); }
         else if (el._vjaSel && (k === "F2" || k === "Enter")) { e.preventDefault(); startEdit(el._vjaSel.r, el._vjaSel.c, String(model.get(el._vjaSel.r, colDefs[el._vjaSel.c].label))); }
-        else if (el._vjaSel && !mod && !e.altKey && k.length === 1) { e.preventDefault(); startEdit(el._vjaSel.r, el._vjaSel.c, k); }
+        else if (k === "Delete" || k === "Backspace") { e.preventDefault(); clearRange(); }
+      };
+      // 打ち始め: 見えない入力欄に入った文字（日本語入力は、確定した文字）で、編集を始める
+      const onProxyInput = function(e) {
+        const p = el._vjaProxy;
+        if (!p || e.isComposing) return;
+        const t = p.value;
+        p.value = "";
+        if (t && el._vjaSel && !el._vjaEdit) startEdit(el._vjaSel.r, el._vjaSel.c, t);
+      };
+      const onCopy = function(e, cut) {
+        if (!model || el._vjaEdit) return;
+        const m = rangeMatrix();
+        if (!m.length) return;
+        e.preventDefault();
+        e.clipboardData.setData("text/plain", window._vjaToTsvGrid(m));
+        if (cut) clearRange();
+      };
+      const onPaste = function(e) {
+        if (!model || el._vjaEdit) return;
+        e.preventDefault();
+        pasteText(e.clipboardData ? e.clipboardData.getData("text/plain") : "");
+      };
+      // マウスでの選択（クリック・Shift+クリック・ドラッグ）。タグの付け替えを避けるため、DOMは作り直さず色だけ塗り替える
+      const cellOf = function(e) { const td = e.target && e.target.closest ? e.target.closest("td") : null; return td && td._r != null ? td : null; };
+      const onMouseDown = function(e) {
+        if (!model || e.button) return;
+        const td = cellOf(e);
+        if (!td) return;
+        setSel(td._r, td._c, !!e.shiftKey);
+        el._vjaDrag = true;
+        setTimeout(focusProxy, 0);
+      };
+      const onMouseOver = function(e) {
+        if (!model || !el._vjaDrag) return;
+        const td = cellOf(e);
+        if (td) setSel(td._r, td._c, true);
       };
       // setData のたびに最新のクロージャへ差し替え、イベントの登録は1回だけにする
-      el._vjaApi = { render: renderBody, onScroll: onScroll, onKey: onKey, menu: menu };
+      el._vjaApi = { render: renderBody, onScroll: onScroll, onKey: onKey, menu: menu, onProxyInput: onProxyInput, onCopy: onCopy, onPaste: onPaste, onMouseDown: onMouseDown, onMouseOver: onMouseOver };
       el._vjaRenderBody = renderBody;
       if (!el._vjaScrollBound) {
         el._vjaScrollBound = true;
         el.addEventListener("scroll", function() { if (el._vjaApi) el._vjaApi.onScroll(); });
-        el.addEventListener("keydown", function(e) { if (el._vjaApi) el._vjaApi.onKey(e); });
         el.addEventListener("contextmenu", function(e) { if (el._vjaModel && el._vjaApi) { e.preventDefault(); el._vjaApi.menu(e.clientX, e.clientY); } });
+        tbody.addEventListener("mousedown", function(e) { if (el._vjaApi) el._vjaApi.onMouseDown(e); });
+        tbody.addEventListener("mouseover", function(e) { if (el._vjaApi) el._vjaApi.onMouseOver(e); });
+        document.addEventListener("mouseup", function() { el._vjaDrag = false; });
+      }
+      // 見えない入力欄（キー・日本語入力・コピー・貼り付けを受ける。書き込み可能モードの時だけ作る）
+      if (model && !el._vjaProxy) {
+        const p = document.createElement("textarea");
+        p.style.cssText = "position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;padding:0;border:0;margin:0;resize:none;overflow:hidden;pointer-events:none";
+        p.setAttribute("aria-hidden", "true");
+        p.tabIndex = -1;
+        p.addEventListener("keydown", function(e) { if (el._vjaApi) el._vjaApi.onKey(e); });
+        p.addEventListener("input", function(e) { if (el._vjaApi) el._vjaApi.onProxyInput(e); });
+        p.addEventListener("compositionend", function(e) { if (el._vjaApi) el._vjaApi.onProxyInput({ isComposing: false }); });
+        p.addEventListener("copy", function(e) { if (el._vjaApi) el._vjaApi.onCopy(e, false); });
+        p.addEventListener("cut", function(e) { if (el._vjaApi) el._vjaApi.onCopy(e, true); });
+        p.addEventListener("paste", function(e) { if (el._vjaApi) el._vjaApi.onPaste(e); });
+        el.appendChild(p);
+        el._vjaProxy = p;
       }
       renderBody();
     }
