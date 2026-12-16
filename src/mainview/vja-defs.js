@@ -509,6 +509,7 @@ const WIDGET_DEFS = {
             fontSize: 12, fontFamily: "", fontBold: false,
             rowHeight: 24, headerHeight: 28,
             editable: false,
+            sortable: false, showCount: false,
             visible: true, description: "",
         },
         events: ["Load", "Click", "RowClick", "HeaderClick", "CellChange"],
@@ -527,6 +528,9 @@ const WIDGET_DEFS = {
             { k: "headerHeight", lb: "HeaderHeight", t: "num" },
             { sep: "入力" },
             { k: "editable", lb: "編集可", t: "bool" },
+            { sep: "表示" },
+            { k: "sortable", lb: "並べ替え可", t: "bool" },
+            { k: "showCount", lb: "件数表示", t: "bool" },
             ...PP_TAIL,
         ],
         preview: (p) => {

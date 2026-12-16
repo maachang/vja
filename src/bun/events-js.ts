@@ -8,6 +8,7 @@ import { RUNTIME_ERROR_SNIPPET } from "./runtime-error-snippet";
 import { HOTKEY_PREFIX, HOTKEY_EVENT_JS, hotkeyOfEventName } from "../shared/hotkey";
 import { getEventField, isFormFieldKey, appEventNames } from "../shared/event-fields";
 import { createGridModel, parseTsvGrid, toTsvGrid } from "../shared/datagrid-model";
+import { buildSortView } from "../shared/datagrid-sort";
 
 // ウィジェットのイベントJSを生成
 // appEvents: アプリ共通ホットキー（"HotKey:F1"等）用。全フォームへ同じ登録を埋め込む（フォーム側の同じキーが優先）
@@ -124,6 +125,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push("  window._vjaCreateGridModel = " + createGridModel.toString() + ";");
         lines.push("  window._vjaParseTsvGrid = " + parseTsvGrid.toString() + ";");
         lines.push("  window._vjaToTsvGrid = " + toTsvGrid.toString() + ";");
+        lines.push("  window._vjaBuildSortView = " + buildSortView.toString() + ";");
         lines.push(`  window._buildDatagridHtml = function(el, rows, options) {`);
         lines.push(`    options = options || {};`);
         lines.push(`    const colDefs = (el.dataset.columns || "").split(/[\\n;]/).filter(function(s) { return s.trim(); }).map(function(c) {`);
@@ -151,6 +153,9 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`    const fontFamily = el.dataset.fontFamily || "";`);
         lines.push(`    const fontWeight = el.dataset.fontBold || "normal";`);
         lines.push(`    const fontStyle = (fontFamily ? "font-family:" + fontFamily + ";" : "") + "font-weight:" + fontWeight + ";";`);
+        lines.push(`    const sortable = el.dataset.sortable === "1";`);
+        lines.push(`    const showCount = el.dataset.showCount === "1";`);
+        lines.push(`    el._vjaSort = sortable ? (el._vjaSort || []) : [];`);
         lines.push(`    const thStyle = "padding:3px 6px;border:1px solid " + bc + ";text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:" + headH + "px;box-sizing:border-box;" + fontStyle;`);
         lines.push(`    const tdStyle = "padding:2px 6px;border:1px solid " + bc + ";white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:" + rowH + "px;box-sizing:border-box;" + fontStyle;`);
         lines.push(`    // ── ヘッダー生成（colDefsの定義順） ──`);
@@ -158,14 +163,17 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`    if (thead) {`);
         lines.push(`      const headerRow = document.createElement("tr");`);
         lines.push(`      headerRow.style.cssText = "background:" + hbg + ";color:" + hfg + ";position:sticky;top:0;z-index:1";`);
+        lines.push(`      const ths = [];`);
         lines.push(`      colDefs.forEach(function(cd) {`);
         lines.push(`        const th = document.createElement("th");`);
         lines.push(`        th.style.cssText = thStyle + ";width:" + cd.width + "%";`);
         lines.push(`        th.textContent = cd.displayName || cd.label;`);
+        lines.push(`        ths.push({ th: th, cd: cd });`);
         lines.push(`        th.style.cursor = "pointer";`);
         lines.push(`        (function(colName) {`);
         lines.push(`          th.addEventListener("click", function(e) {`);
         lines.push(`            e.stopPropagation();`);
+        lines.push(`            if (sortable && el._vjaApi) el._vjaApi.sortBy(colName, !!e.shiftKey);`);
         lines.push(`            const _hcEventData = { type: "headerClick", column: colName };`);
         lines.push(`            _vjaRun(el.id, "HeaderClick", e, _hcEventData);`);
         lines.push(`            _vjaRun(el.id, "Click", e, _hcEventData);`);
@@ -175,6 +183,15 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`      });`);
         lines.push(`      thead.innerHTML = "";`);
         lines.push(`      thead.appendChild(headerRow);`);
+        // 並べ替えの印（▲昇順 ▼降順。複数列は番号付き）。見出しクリックのたびに付け替える
+        lines.push(`      el._vjaMarkSort = function() {`);
+        lines.push(`        ths.forEach(function(t) {`);
+        lines.push(`          const base = t.cd.displayName || t.cd.label;`);
+        lines.push(`          const k = el._vjaSort.findIndex(function(x) { return x.label.toLowerCase() === t.cd.label.toLowerCase(); });`);
+        lines.push(`          t.th.textContent = k < 0 ? base : base + " " + (el._vjaSort[k].dir > 0 ? "\u25B2" : "\u25BC") + (el._vjaSort.length > 1 ? (k + 1) : "");`);
+        lines.push(`        });`);
+        lines.push(`      };`);
+        lines.push(`      el._vjaMarkSort();`);
         lines.push(`    }`);
         pushJs(String.raw`
     // ── ボディ生成（colDefsの定義順。見える範囲の行だけ描く仮想スクロール。書き込み可能モードは範囲選択・編集・コピー・貼り付け・Undo・変更の印も扱う） ──
@@ -191,6 +208,27 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         const c0 = changes[0];
         _vjaRun(el.id, "CellChange", null, { type: "cellChange", row: c0.row, column: c0.column, value: c0.value, oldValue: c0.oldValue, changes: changes });
       };
+      // 並べ替え中は、表示する行の順（元データの添字の一覧 vis）を別に持つ。画面の行 s → 元データの行 dRow(s)。元データは動かさない
+      let countEl = null;
+      if (showCount) {
+        if (!el._vjaCountEl) {
+          const box = document.createElement("div");
+          box.style.cssText = "position:sticky;bottom:0;height:0;overflow:visible;pointer-events:none";
+          const sp = document.createElement("span");
+          sp.style.cssText = "position:absolute;right:4px;bottom:2px;background:rgba(255,255,255,.88);color:#333;border:1px solid #ccc;font:11px sans-serif;padding:1px 6px;white-space:nowrap";
+          sp.textContent = "";
+          box.appendChild(sp);
+          el.appendChild(box);
+          el._vjaCountEl = box; el._vjaCountSp = sp;
+        }
+        countEl = el._vjaCountEl;
+      }
+      let vis = null;
+      const makeVis = function() { vis = (sortable && el._vjaSort.length) ? window._vjaBuildSortView(allRows, el._vjaSort) : null; };
+      makeVis();
+      const dRow = function(s) { return vis ? vis[s] : s; };
+      const dLen = function() { return vis ? vis.length : allRows.length; };
+      const rowLimit = function() { return vis ? vis.length : (model ? model.MAX_ROWS : allRows.length); };
       const viewRowsNow = function() { return Math.max(1, Math.ceil(((el.clientHeight || 400) - headH) / rowH)); };
       const spacer = function(n) {
         const tr = document.createElement("tr");
@@ -224,7 +262,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           const td = el._vjaTds[key];
           const p = key.split("|"), r = Number(p[0]), c = Number(p[1]);
           const inR = !!g && r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2;
-          const dirty = model.isDirty(r, colDefs[c].label);
+          const dirty = model.isDirty(dRow(r), colDefs[c].label);
           td.style.background = inR ? "#dbeafe" : (dirty ? "#fff3bf" : "");
           const act = !!el._vjaSel && el._vjaSel.r === r && el._vjaSel.c === c;
           td.style.outline = act ? "2px solid #3b82f6" : "";
@@ -246,7 +284,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         else if (bottom > el.scrollTop + (el.clientHeight || 400)) el.scrollTop = bottom - (el.clientHeight || 400);
       };
       const setSel = function(r, c, extend) {
-        r = Math.max(0, Math.min(model.MAX_ROWS - 1, r));
+        r = Math.max(0, Math.min(rowLimit() - 1, r));
         c = Math.max(firstCol, Math.min(lastCol, c));
         if (!extend || !el._vjaAnchor) el._vjaAnchor = { r: r, c: c };
         el._vjaSel = { r: r, c: c };
@@ -261,7 +299,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         const ed = el._vjaEdit;
         if (!ed) return;
         el._vjaEdit = null;
-        const res = save && model ? model.setMany([{ r: ed.r, label: colDefs[ed.c].label, v: ed.value }]) : [];
+        const res = save && model ? model.setMany([{ r: dRow(ed.r), label: colDefs[ed.c].label, v: ed.value }]) : [];
         renderBody();
         if (move === "down") moveSel(1, 0, false);
         else if (move === "right") moveSel(0, 1, false);
@@ -300,13 +338,13 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
       const rangeMatrix = function() {
         const g = rng(); const m = [];
         if (!g) return m;
-        for (let r = g.r1; r <= g.r2; r++) { const line = []; for (let c = g.c1; c <= g.c2; c++) line.push(String(model.get(r, colDefs[c].label))); m.push(line); }
+        for (let r = g.r1; r <= g.r2; r++) { const line = []; for (let c = g.c1; c <= g.c2; c++) line.push(String(model.get(dRow(r), colDefs[c].label))); m.push(line); }
         return m;
       };
       const clearRange = function() {
         const g = rng(); const list = [];
         if (!g) return;
-        for (let r = g.r1; r <= Math.min(g.r2, allRows.length - 1); r++) for (let c = g.c1; c <= g.c2; c++) if (!isNoCol(c)) list.push({ r: r, label: colDefs[c].label, v: "" });
+        for (let r = g.r1; r <= Math.min(g.r2, dLen() - 1); r++) for (let c = g.c1; c <= g.c2; c++) if (!isNoCol(c)) list.push({ r: dRow(r), label: colDefs[c].label, v: "" });
         const res = model.setMany(list);
         renderBody();
         fire(res);
@@ -320,13 +358,13 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         let maxC = 0;
         m.forEach(function(line, i) { line.forEach(function(v, j) {
           const c = c0 + j;
-          if (c > lastCol || isNoCol(c)) return;
-          list.push({ r: r0 + i, label: colDefs[c].label, v: v });
+          if (c > lastCol || isNoCol(c) || r0 + i >= rowLimit()) return;   // 並べ替え中は、既存の行からはみ出した分を切り捨てる
+          list.push({ r: dRow(r0 + i), label: colDefs[c].label, v: v });
           if (j > maxC) maxC = j;
         }); });
         const res = model.setMany(list);
         el._vjaAnchor = { r: r0, c: c0 };
-        el._vjaSel = { r: Math.min(model.MAX_ROWS - 1, r0 + m.length - 1), c: Math.min(lastCol, c0 + maxC) };
+        el._vjaSel = { r: Math.min(rowLimit() - 1, r0 + m.length - 1), c: Math.min(lastCol, c0 + maxC) };
         renderBody();
         fire(res);
       };
@@ -349,14 +387,15 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
       };
       const renderBody = function() {
         const viewH = el.clientHeight || 400;
-        const total = model ? model.extent(viewRowsNow(), el._vjaExtra) : allRows.length;
+        const total = vis ? vis.length : (model ? model.extent(viewRowsNow(), el._vjaExtra) : allRows.length);
         const first = Math.max(0, Math.floor((el.scrollTop - headH) / rowH) - OVER);
         const last = Math.min(total, Math.ceil((el.scrollTop + viewH - headH) / rowH) + OVER);
         el._vjaTds = {};
         tbody.innerHTML = "";
         if (first > 0) tbody.appendChild(spacer(first));
         for (let i = first; i < last; i++) {
-          const row = allRows[i] || {};
+          const di = dRow(i);
+          const row = allRows[di] || {};
           const tr = document.createElement("tr");
           tr.style.background = i % 2 === 0 ? rowBg : rowAltBg;
           tr.style.color = rowFg;
@@ -366,7 +405,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
               e.stopPropagation();
               const td = e.target.closest("td");
               const colIdx = td ? Array.from(td.parentNode.children).indexOf(td) : 0;
-              const _rcEventData = { type: "rowClick", row: rowIdx, column: colDefs[colIdx] ? colDefs[colIdx].label : colIdx };
+              const _rcEventData = { type: "rowClick", row: dRow(rowIdx), column: colDefs[colIdx] ? colDefs[colIdx].label : colIdx };
               _vjaRun(el.id, "RowClick", e, _rcEventData);
               _vjaRun(el.id, "Click", e, _rcEventData);
             });
@@ -375,6 +414,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
             const td = document.createElement("td");
             td.style.cssText = tdStyle;
             td.textContent = cellText(row, cd, i);
+            td.title = td.textContent;
             if (model && !isNoCol(ci)) {
               td._r = i; td._c = ci;
               el._vjaTds[i + "|" + ci] = td;
@@ -388,11 +428,35 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         }
         if (last < total) tbody.appendChild(spacer(total - last));
         if (model) paint();
+        if (countEl) {
+          const n = dLen(), all = allRows.length;
+          el._vjaCountSp.textContent = (n === all ? all : n + " / " + all) + " 件";
+        }
+      };
+      // 並べ替え: 昇順→降順→解除（Shiftで複数列）。選択は解除し、先頭へ戻す。HeaderClick の発火は、呼び出し元（見出しのクリック）が後で行う
+      const sortBy = function(label, multi) {
+        if (el._vjaEdit) endEdit(true);
+        const ls = label.toLowerCase();
+        const k = el._vjaSort.findIndex(function(x) { return x.label.toLowerCase() === ls; });
+        const cur = k < 0 ? 0 : el._vjaSort[k].dir;
+        const next = cur === 0 ? 1 : (cur === 1 ? -1 : 0);
+        if (multi) {
+          if (k < 0) el._vjaSort.push({ label: label, dir: next });
+          else if (next === 0) el._vjaSort.splice(k, 1);
+          else el._vjaSort[k].dir = next;
+        } else {
+          el._vjaSort = next === 0 ? [] : [{ label: label, dir: next }];
+        }
+        makeVis();
+        el._vjaSel = null; el._vjaAnchor = null; el._vjaSelTd = null;
+        el.scrollTop = 0;
+        if (el._vjaMarkSort) el._vjaMarkSort();
+        renderBody();
       };
       // スクロール: 編集中なら確定してから描き直す。書き込み可能モードは、下端が近づくたびに表示行を1画面ぶん足す（上限104万行）
       const onScroll = function() {
         if (el._vjaEdit) { endEdit(true); return; }
-        if (model && el.scrollTop + el.clientHeight >= el.scrollHeight - rowH * 2 && model.extent(viewRowsNow(), el._vjaExtra) < model.MAX_ROWS) el._vjaExtra += viewRowsNow();
+        if (model && !vis && el.scrollTop + el.clientHeight >= el.scrollHeight - rowH * 2 && model.extent(viewRowsNow(), el._vjaExtra) < model.MAX_ROWS) el._vjaExtra += viewRowsNow();
         renderBody();
       };
       // キー（見えない入力欄が受ける）。編集中は編集欄が受けるのでここは動かない
@@ -407,12 +471,12 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         else if (mod && (k === "a" || k === "A")) {
           e.preventDefault();
           el._vjaAnchor = { r: 0, c: firstCol };
-          el._vjaSel = { r: Math.max(0, allRows.length - 1), c: lastCol };
+          el._vjaSel = { r: Math.max(0, dLen() - 1), c: lastCol };
           paint();
         }
         else if (mod && (k === "c" || k === "C" || k === "x" || k === "X" || k === "v" || k === "V")) { /* コピー・切り取り・貼り付けは、copy/cut/paste イベントで扱う */ }
         else if (mod && k === "Home") { e.preventDefault(); setSel(0, firstCol, sh); }
-        else if (mod && k === "End") { e.preventDefault(); setSel(Math.max(0, allRows.length - 1), lastCol, sh); }
+        else if (mod && k === "End") { e.preventDefault(); setSel(Math.max(0, dLen() - 1), lastCol, sh); }
         else if (k === "ArrowUp") { e.preventDefault(); moveSel(-1, 0, sh); }
         else if (k === "ArrowDown") { e.preventDefault(); moveSel(1, 0, sh); }
         else if (k === "ArrowLeft") { e.preventDefault(); moveSel(0, -1, sh); }
@@ -422,7 +486,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         else if (k === "End") { e.preventDefault(); setSel((el._vjaSel || { r: 0 }).r, lastCol, sh); }
         else if (k === "PageUp") { e.preventDefault(); moveSel(-viewRowsNow(), 0, sh); }
         else if (k === "PageDown") { e.preventDefault(); moveSel(viewRowsNow(), 0, sh); }
-        else if (el._vjaSel && (k === "F2" || k === "Enter")) { e.preventDefault(); startEdit(el._vjaSel.r, el._vjaSel.c, String(model.get(el._vjaSel.r, colDefs[el._vjaSel.c].label))); }
+        else if (el._vjaSel && (k === "F2" || k === "Enter")) { e.preventDefault(); startEdit(el._vjaSel.r, el._vjaSel.c, String(model.get(dRow(el._vjaSel.r), colDefs[el._vjaSel.c].label))); }
         else if (k === "Delete" || k === "Backspace") { e.preventDefault(); clearRange(); }
       };
       // 打ち始め: 見えない入力欄に入った文字（日本語入力は、確定した文字）で、編集を始める
@@ -462,7 +526,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         if (td) setSel(td._r, td._c, true);
       };
       // setData のたびに最新のクロージャへ差し替え、イベントの登録は1回だけにする
-      el._vjaApi = { render: renderBody, onScroll: onScroll, onKey: onKey, menu: menu, onProxyInput: onProxyInput, onCopy: onCopy, onPaste: onPaste, onMouseDown: onMouseDown, onMouseOver: onMouseOver };
+      el._vjaApi = { sortBy: sortBy, render: renderBody, onScroll: onScroll, onKey: onKey, menu: menu, onProxyInput: onProxyInput, onCopy: onCopy, onPaste: onPaste, onMouseDown: onMouseDown, onMouseOver: onMouseOver };
       el._vjaRenderBody = renderBody;
       if (!el._vjaScrollBound) {
         el._vjaScrollBound = true;
