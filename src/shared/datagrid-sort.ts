@@ -2,9 +2,10 @@
 // 実行時JSへは、この関数の本文を文字列として埋め込む（events-js.ts）ため、外部の変数・importに依存しないこと。
 // keys = [{label, dir}]（dir: 1=昇順 / -1=降順。先頭が第1キー）。空は昇順・降順どちらでも常に最後。同じ値は元の順（安定）。
 // 列の型は列ごとに1回だけ決める（全部が数なら数・全部が日付なら日付・それ以外は文字列。日本語は五十音の順）。
-export const buildSortView = (rows: any[], keys: { label: string; dir: number }[]): number[] => {
+// base（省略可）= 並べる対象の添字の一覧（絞り込み後の行だけを並べる時に渡す。省略は全行）
+export const buildSortView = (rows: any[], keys: { label: string; dir: number }[], base?: number[]): number[] => {
     const idx: number[] = [];
-    for (let i = 0; i < rows.length; i++) idx.push(i);
+    if (base) for (const b of base) idx.push(b); else for (let i = 0; i < rows.length; i++) idx.push(i);
     if (!keys || !keys.length) return idx;
     const keyOf = (row: any, label: string) => {   // 列名と大文字小文字を区別せずにキーを探す
         const l = label.toLowerCase();
@@ -23,7 +24,7 @@ export const buildSortView = (rows: any[], keys: { label: string; dir: number }[
             const v = key == null ? (isNo ? String(i + 1) : "") : row[key];
             raw.push(v == null ? "" : String(v).trim());
         }
-        const filled = raw.filter((s) => s !== "");
+        const filled = idx.map((i) => raw[i]).filter((s) => s !== "");
         let kind = "str";
         if (filled.length && filled.every((s) => NUM.test(s.replace(/,/g, "")))) kind = "num";
         else if (filled.length && filled.every((s) => DATE.test(s) && !isNaN(Date.parse(s.replace(/\//g, "-").replace(" ", "T"))))) kind = "date";

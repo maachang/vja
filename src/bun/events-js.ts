@@ -9,6 +9,7 @@ import { HOTKEY_PREFIX, HOTKEY_EVENT_JS, hotkeyOfEventName } from "../shared/hot
 import { getEventField, isFormFieldKey, appEventNames } from "../shared/event-fields";
 import { createGridModel, parseTsvGrid, toTsvGrid } from "../shared/datagrid-model";
 import { buildSortView } from "../shared/datagrid-sort";
+import { buildFilterView, distinctValues } from "../shared/datagrid-filter";
 
 // ウィジェットのイベントJSを生成
 // appEvents: アプリ共通ホットキー（"HotKey:F1"等）用。全フォームへ同じ登録を埋め込む（フォーム側の同じキーが優先）
@@ -126,6 +127,8 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push("  window._vjaParseTsvGrid = " + parseTsvGrid.toString() + ";");
         lines.push("  window._vjaToTsvGrid = " + toTsvGrid.toString() + ";");
         lines.push("  window._vjaBuildSortView = " + buildSortView.toString() + ";");
+        lines.push("  window._vjaBuildFilterView = " + buildFilterView.toString() + ";");
+        lines.push("  window._vjaDistinctValues = " + distinctValues.toString() + ";");
         lines.push(`  window._buildDatagridHtml = function(el, rows, options) {`);
         lines.push(`    options = options || {};`);
         lines.push(`    const colDefs = (el.dataset.columns || "").split(/[\\n;]/).filter(function(s) { return s.trim(); }).map(function(c) {`);
@@ -155,6 +158,9 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`    const fontStyle = (fontFamily ? "font-family:" + fontFamily + ";" : "") + "font-weight:" + fontWeight + ";";`);
         lines.push(`    const sortable = el.dataset.sortable === "1";`);
         lines.push(`    const showCount = el.dataset.showCount === "1";`);
+        lines.push(`    const filterable = el.dataset.filterable === "1";`);
+        lines.push(`    el._vjaFilter = filterable ? (el._vjaFilter || { cols: {}, quick: "" }) : { cols: {}, quick: "" };`);
+        lines.push(`    if (filterable) { el.style.outline = "none"; el.tabIndex = 0; }`);
         lines.push(`    el._vjaSort = sortable ? (el._vjaSort || []) : [];`);
         lines.push(`    const thStyle = "padding:3px 6px;border:1px solid " + bc + ";text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:" + headH + "px;box-sizing:border-box;" + fontStyle;`);
         lines.push(`    const tdStyle = "padding:2px 6px;border:1px solid " + bc + ";white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:" + rowH + "px;box-sizing:border-box;" + fontStyle;`);
@@ -167,8 +173,19 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`      colDefs.forEach(function(cd) {`);
         lines.push(`        const th = document.createElement("th");`);
         lines.push(`        th.style.cssText = thStyle + ";width:" + cd.width + "%";`);
-        lines.push(`        th.textContent = cd.displayName || cd.label;`);
-        lines.push(`        ths.push({ th: th, cd: cd });`);
+        // 絞り込み可の時は、見出しを「文字(span)＋▾(span)」にする（▾のクリックは並べ替え・HeaderClickを出さない）
+        lines.push(`        let lab = th, btn = null;`);
+        lines.push(`        if (!filterable) th.textContent = cd.displayName || cd.label;`);
+        lines.push(`        else {`);
+        lines.push(`          lab = document.createElement("span"); lab.textContent = cd.displayName || cd.label; th.appendChild(lab);`);
+        lines.push(`          if (cd.label.toLowerCase() !== "no") {`);
+        lines.push(`            btn = document.createElement("span"); btn.textContent = "\u25BE"; btn.title = "絞り込み";`);
+        lines.push(`            btn.style.cssText = "cursor:pointer;margin-left:6px;padding:0 3px";`);
+        lines.push(`            (function(colName, b) { b.addEventListener("click", function(e) { e.stopPropagation(); if (el._vjaApi) el._vjaApi.openFilter(colName, b); }); })(cd.label, btn);`);
+        lines.push(`            th.appendChild(btn);`);
+        lines.push(`          }`);
+        lines.push(`        }`);
+        lines.push(`        ths.push({ th: th, cd: cd, lab: lab, btn: btn });`);
         lines.push(`        th.style.cursor = "pointer";`);
         lines.push(`        (function(colName) {`);
         lines.push(`          th.addEventListener("click", function(e) {`);
@@ -188,10 +205,15 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`        ths.forEach(function(t) {`);
         lines.push(`          const base = t.cd.displayName || t.cd.label;`);
         lines.push(`          const k = el._vjaSort.findIndex(function(x) { return x.label.toLowerCase() === t.cd.label.toLowerCase(); });`);
-        lines.push(`          t.th.textContent = k < 0 ? base : base + " " + (el._vjaSort[k].dir > 0 ? "\u25B2" : "\u25BC") + (el._vjaSort.length > 1 ? (k + 1) : "");`);
+        lines.push(`          t.lab.textContent = k < 0 ? base : base + " " + (el._vjaSort[k].dir > 0 ? "\u25B2" : "\u25BC") + (el._vjaSort.length > 1 ? (k + 1) : "");`);
         lines.push(`        });`);
         lines.push(`      };`);
         lines.push(`      el._vjaMarkSort();`);
+        // 絞り込み中の列は、▾の色を変える
+        lines.push(`      el._vjaMarkFilter = function() {`);
+        lines.push(`        ths.forEach(function(t) { if (t.btn) { const on = !!el._vjaFilter.cols[t.cd.label.toLowerCase()]; t.btn.style.color = on ? "#fbbf24" : ""; t.btn.style.fontWeight = on ? "bold" : "normal"; } });`);
+        lines.push(`      };`);
+        lines.push(`      el._vjaMarkFilter();`);
         lines.push(`    }`);
         pushJs(String.raw`
     // ── ボディ生成（colDefsの定義順。見える範囲の行だけ描く仮想スクロール。書き込み可能モードは範囲選択・編集・コピー・貼り付け・Undo・変更の印も扱う） ──
@@ -224,7 +246,13 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         countEl = el._vjaCountEl;
       }
       let vis = null;
-      const makeVis = function() { vis = (sortable && el._vjaSort.length) ? window._vjaBuildSortView(allRows, el._vjaSort) : null; };
+      // 絞り込み → 並べ替えの順に、表示する行を決める
+      const makeVis = function() {
+        const f = el._vjaFilter;
+        const fcols = Object.keys(f.cols).map(function(k) { return f.cols[k]; });
+        const base = (filterable && (fcols.length || f.quick)) ? window._vjaBuildFilterView(allRows, fcols, f.quick, colDefs.map(function(cd) { return cd.label; })) : null;
+        vis = (sortable && el._vjaSort.length) ? window._vjaBuildSortView(allRows, el._vjaSort, base || undefined) : base;
+      };
       makeVis();
       const dRow = function(s) { return vis ? vis[s] : s; };
       const dLen = function() { return vis ? vis.length : allRows.length; };
@@ -433,6 +461,118 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           el._vjaCountSp.textContent = (n === all ? all : n + " / " + all) + " 件";
         }
       };
+      // 絞り込みの反映: 選択を解除して先頭へ戻し、見出しの印と件数を更新する
+      const applyFilter = function() {
+        if (el._vjaEdit) endEdit(true);
+        makeVis();
+        el._vjaSel = null; el._vjaAnchor = null; el._vjaSelTd = null;
+        el.scrollTop = 0;
+        if (el._vjaMarkFilter) el._vjaMarkFilter();
+        renderBody();
+      };
+      const setColFilter = function(label, vals) {
+        const ls = label.toLowerCase();
+        if (vals == null) delete el._vjaFilter.cols[ls]; else el._vjaFilter.cols[ls] = { label: label, vals: vals };
+        applyFilter();
+      };
+      const setQuick = function(text) { el._vjaFilter.quick = String(text || ""); applyFilter(); };
+      const closePanel = function() { if (el._vjaPanel && el._vjaPanel.parentNode) el._vjaPanel.parentNode.removeChild(el._vjaPanel); el._vjaPanel = null; };
+      // 列の絞り込みパネル（Excel式: 検索欄・すべて選択/解除・値のチェック・OK/クリア/キャンセル）。値の表示は1000件まで、超えた分は検索で探す
+      const openFilter = function(label, anchor) {
+        closePanel();
+        const LIMIT = 1000;
+        const dv = window._vjaDistinctValues(allRows, label);
+        const all = (dv.hasBlank ? [""] : []).concat(dv.values);
+        const cur = el._vjaFilter.cols[label.toLowerCase()];
+        const sel = new Set(cur ? cur.vals : all);
+        let q = "";
+        const r = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: 0, bottom: 0 };
+        const box = document.createElement("div");
+        box.style.cssText = "position:fixed;left:" + Math.max(0, Math.min(r.left, (window.innerWidth || 800) - 240)) + "px;top:" + (r.bottom || 0) + "px;z-index:99999;width:230px;background:#fff;color:#000;border:1px solid #999;box-shadow:2px 2px 6px rgba(0,0,0,.3);font:12px sans-serif;padding:6px";
+        const search = document.createElement("input");
+        search.type = "text"; search.placeholder = "検索";
+        search.style.cssText = "width:100%;box-sizing:border-box;margin-bottom:4px;font:inherit";
+        const bar = document.createElement("div");
+        bar.style.cssText = "margin-bottom:4px";
+        const list = document.createElement("div");
+        list.style.cssText = "max-height:220px;overflow:auto;border:1px solid #ddd;padding:2px";
+        const note = document.createElement("div");
+        note.style.cssText = "color:#666;font-size:11px;margin-top:2px";
+        const shown = function() { const lq = q.toLowerCase(); return all.filter(function(v) { return lq === "" || (v === "" ? "(空白)" : v).toLowerCase().indexOf(lq) >= 0; }); };
+        const renderList = function() {
+          list.innerHTML = "";
+          const items = shown();
+          items.slice(0, LIMIT).forEach(function(v) {
+            const lb = document.createElement("label");
+            lb.style.cssText = "display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer";
+            const cb = document.createElement("input");
+            cb.type = "checkbox"; cb.checked = sel.has(v);
+            cb.addEventListener("change", function() { if (cb.checked) sel.add(v); else sel.delete(v); });
+            const tx = document.createElement("span");
+            tx.textContent = " " + (v === "" ? "(空白)" : v);
+            lb.appendChild(cb); lb.appendChild(tx);
+            list.appendChild(lb);
+          });
+          note.textContent = items.length > LIMIT ? "ほか " + (items.length - LIMIT) + " 件は、検索で絞り込むと選べます" : "";
+        };
+        search.addEventListener("input", function() { q = search.value; renderList(); });
+        search.addEventListener("keydown", function(e) { e.stopPropagation(); if (e.key === "Escape") closePanel(); });
+        const mk = function(text, fn) {
+          const b = document.createElement("button");
+          b.textContent = text; b.style.cssText = "font:inherit;margin-right:4px;padding:1px 8px;cursor:pointer";
+          b.addEventListener("click", function(e) { e.stopPropagation(); fn(); });
+          return b;
+        };
+        bar.appendChild(mk("すべて選択", function() { shown().forEach(function(v) { sel.add(v); }); renderList(); }));
+        bar.appendChild(mk("すべて解除", function() { shown().forEach(function(v) { sel.delete(v); }); renderList(); }));
+        const btns = document.createElement("div");
+        btns.style.cssText = "margin-top:6px;text-align:right";
+        btns.appendChild(mk("OK", function() {
+          closePanel();
+          // 全部選んでいる時は、絞り込みを外す
+          if (all.every(function(v) { return sel.has(v); })) setColFilter(label, null); else setColFilter(label, Array.from(sel));
+        }));
+        btns.appendChild(mk("クリア", function() { closePanel(); setColFilter(label, null); }));
+        btns.appendChild(mk("キャンセル", closePanel));
+        box.appendChild(search); box.appendChild(bar); box.appendChild(list); box.appendChild(note); box.appendChild(btns);
+        renderList();
+        document.body.appendChild(box);
+        el._vjaPanel = box;
+        if (search.focus) search.focus();
+      };
+      // 簡易検索（Ctrl+F。全列の部分一致。入力しながら絞る。Escか✕で閉じて、検索語を消す）
+      const openQuick = function() {
+        if (!filterable) return;
+        if (!el._vjaQuickBox) {
+          const box = document.createElement("div");
+          box.style.cssText = "position:sticky;top:" + (headH + 2) + "px;height:0;overflow:visible;z-index:2;display:none";
+          const inner = document.createElement("div");
+          inner.style.cssText = "position:absolute;right:4px;top:0;background:#fff;color:#000;border:1px solid #999;box-shadow:1px 1px 4px rgba(0,0,0,.3);padding:2px 4px;font:12px sans-serif;white-space:nowrap";
+          const inp = document.createElement("input");
+          inp.type = "text"; inp.placeholder = "全列を検索";
+          inp.style.cssText = "width:150px;font:inherit";
+          inp.addEventListener("input", function() { if (el._vjaApi) el._vjaApi.setQuick(inp.value); });
+          inp.addEventListener("keydown", function(e) { e.stopPropagation(); if (e.key === "Escape" && el._vjaApi) el._vjaApi.closeQuick(); });
+          const x = document.createElement("span");
+          x.textContent = " \u2715"; x.style.cssText = "cursor:pointer;margin-left:4px";
+          x.addEventListener("click", function() { if (el._vjaApi) el._vjaApi.closeQuick(); });
+          inner.appendChild(inp); inner.appendChild(x); box.appendChild(inner);
+          el.appendChild(box);
+          el._vjaQuickBox = box; el._vjaQuickInput = inp;
+        }
+        el._vjaQuickBox.style.display = "block";
+        el._vjaQuickInput.value = el._vjaFilter.quick;
+        el._vjaQuickInput.focus();
+        if (el._vjaQuickInput.select) el._vjaQuickInput.select();
+      };
+      const closeQuick = function() {
+        if (el._vjaQuickBox) el._vjaQuickBox.style.display = "none";
+        if (el._vjaFilter.quick) setQuick("");
+        focusProxy();
+      };
+      const onFindKey = function(e) {
+        if (filterable && (e.ctrlKey || e.metaKey) && (e.key === "f" || e.key === "F")) { e.preventDefault(); openQuick(); }
+      };
       // 並べ替え: 昇順→降順→解除（Shiftで複数列）。選択は解除し、先頭へ戻す。HeaderClick の発火は、呼び出し元（見出しのクリック）が後で行う
       const sortBy = function(label, multi) {
         if (el._vjaEdit) endEdit(true);
@@ -526,11 +666,13 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         if (td) setSel(td._r, td._c, true);
       };
       // setData のたびに最新のクロージャへ差し替え、イベントの登録は1回だけにする
-      el._vjaApi = { sortBy: sortBy, render: renderBody, onScroll: onScroll, onKey: onKey, menu: menu, onProxyInput: onProxyInput, onCopy: onCopy, onPaste: onPaste, onMouseDown: onMouseDown, onMouseOver: onMouseOver };
+      el._vjaApi = { openFilter: openFilter, closePanel: closePanel, setColFilter: setColFilter, setQuick: setQuick, closeQuick: closeQuick, onFindKey: onFindKey, sortBy: sortBy, render: renderBody, onScroll: onScroll, onKey: onKey, menu: menu, onProxyInput: onProxyInput, onCopy: onCopy, onPaste: onPaste, onMouseDown: onMouseDown, onMouseOver: onMouseOver };
       el._vjaRenderBody = renderBody;
       if (!el._vjaScrollBound) {
         el._vjaScrollBound = true;
         el.addEventListener("scroll", function() { if (el._vjaApi) el._vjaApi.onScroll(); });
+        el.addEventListener("keydown", function(e) { if (el._vjaApi) el._vjaApi.onFindKey(e); });
+        document.addEventListener("mousedown", function(e) { if (el._vjaPanel && el._vjaPanel.contains && !el._vjaPanel.contains(e.target) && el._vjaApi) el._vjaApi.closePanel(); });
         el.addEventListener("contextmenu", function(e) { if (el._vjaModel && el._vjaApi) { e.preventDefault(); el._vjaApi.menu(e.clientX, e.clientY); } });
         tbody.addEventListener("mousedown", function(e) { if (el._vjaApi) el._vjaApi.onMouseDown(e); });
         tbody.addEventListener("mouseover", function(e) { if (el._vjaApi) el._vjaApi.onMouseOver(e); });
