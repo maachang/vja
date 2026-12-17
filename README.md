@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=4rgc88kU-8U">
-    <img src="docs/youtube.png" alt="VJA Form Designer 紹介動画（YouTube）" width="800"/>
+    <img src="docs/images/youtube.png" alt="VJA Form Designer 紹介動画（YouTube）" width="800"/>
   </a>
   <br/>
   ▶ 画像をクリックすると YouTube で紹介動画を再生します
@@ -19,7 +19,7 @@
 > さらに **🧙 プロジェクト新規作成ウィザード** が、この4要素をまとめて束ね、AIとの対話だけでプロジェクト全体の雛形（複数フォーム＋DBテーブル）を一括生成します。
 
 <p align="center">
-  <img src="docs/screenshot.jpg" alt="VJA Form Designer Screenshot" width="800"/>
+  <img src="docs/images/screenshot.jpg" alt="VJA Form Designer Screenshot" width="800"/>
 </p>
 
 ---
