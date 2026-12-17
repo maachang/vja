@@ -1,5 +1,13 @@
 # 🎨 VJA Form Designer
 
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=4rgc88kU-8U">
+    <img src="docs/youtube.png" alt="VJA Form Designer 紹介動画（YouTube）" width="800"/>
+  </a>
+  <br/>
+  ▶ 画像をクリックすると YouTube で紹介動画を再生します
+</p>
+
 > **「日本語で書いたら、アプリが動く。」**
 > YAML で仕様を書く → ローカル AI が JavaScript を生成 → デスクトップアプリが完成。
 
