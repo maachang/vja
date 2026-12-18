@@ -310,10 +310,8 @@ function jsTokenize(code) {
 // インデント不揃いの救済。formatJsCode()はAI生成が絡まない手動編集後の
 // 保存でも安全に呼べるよう、失敗時は整形前のコードをそのまま返す設計）。
 async function saveYamlData(wid, evName) {
-    // 保存直前に、有効化されている「利用テーブル」の状態をYAML本文へ再同期する。
-    // （手動でブロックを消してしまっていても、保存時に補完される）
-    if (typeof applyTableYamlSync === "function") applyTableYamlSync(wid, evName);
-    if (typeof applyReportYamlSync === "function") applyReportYamlSync(wid, evName);
+    // 注意: YAML本文を保存時に書き換えない（利用テーブル/利用帳票のブロックを本文へ再同期していた処理は、
+    // 手書きの内容・コメント・AIが書いた利用テーブルを消していたため、2026-12-19に廃止。トグル操作の時だけ本文を直す）
     const jsCode = await formatJsCode($("js-ta")?.value || "");
     if (!eventOwnerOf(wid, false)) return; // ウィジェットが無い
     saveEventFieldsFromEditor(wid, evName, jsCode);

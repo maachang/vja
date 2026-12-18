@@ -39,7 +39,7 @@
      formatValidationIssuesForLog/buildAiFixPrompt/trackLearnedFixRecurrence/
      buildLearnedFixesCtx/annotateUnknownApis
    - vja-yaml-editor.js: $/openYaml/openFormYaml/openAppEvents/saveYamlData/
-     applyTableYamlSync/isEventCategoryLocked/getApiOptState/resolveApiOptEnabledList/
+     ensureTableOptInitialized/isEventCategoryLocked/getApiOptState/resolveApiOptEnabledList/
      apiOptCategoryOfApiName/yamlTabSwitch/editorUpdateGutter
 
    【切り出し時の検証方法】

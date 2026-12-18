@@ -530,10 +530,13 @@ function _sanitizeIdPart(s) {
     return String(s).replace(/[^a-zA-Z0-9_-]/g, "_");
 }
 
-/* ── 利用テーブル（ON/OFF、YAML本文と自動連動） ──
-   保存先: getProjectData().tableOptOverrides["wid_evName"] = ["horse_info", ...]
-   トグル操作の度に、YAMLエディタ本文の「利用テーブル:」ブロックを自動的に
-   追記・更新・削除する（YAML自体を唯一の情報源として保ちつつ、タイポを防ぐ）。 */
+/* ── 利用テーブル・利用帳票（ON/OFF、YAML本文が唯一の情報源） ──
+   保存先: getProjectData().tableOptOverrides["wid_evName"] = ["horse_info", ...]（帳票は reportOptOverrides）
+   YAML本文の「利用テーブル:」「利用帳票:」ブロックが正で、この保存先は本文から読み取った写し
+   （エディタを開く時・AI生成のプロンプトを組む時・トグル操作の時に、本文から読み直す）。
+   トグル操作は、本文のブロックのうち該当の名前の1行だけを足し引きする（手書きのコメントや他の項目、1行形式は壊さない）。
+   保存時に本文を作り直さない（2026-12-19: 保存のたびにブロックを作り直していたため、手書きの内容・コメント・
+   AIが書いた利用テーブルが消えていた。判断材料は .claudeWork/yaml-save-loss-check.ts）。 */
 function _getTableOptState(wid, evName) {
     return (getProjectData().tableOptOverrides || {})[wid + "_" + evName];
 }
@@ -541,82 +544,94 @@ function _setTableOptState(wid, evName, arr) {
     if (!getProjectData().tableOptOverrides) getProjectData().tableOptOverrides = {};
     getProjectData().tableOptOverrides[wid + "_" + evName] = arr;
 }
-// 未初期化の場合、既存のYAML本文の「利用テーブル:」ブロックを解析して初期状態とする。
-function ensureTableOptInitialized(wid, evName, yamlText) {
-    let state = _getTableOptState(wid, evName);
-    if (state === undefined) {
-        const detected = [];
-        const m = (yamlText || "").match(/^[ \t]*利用テーブル[ \t]*:[ \t]*\r?\n((?:[ \t]*-[^\n]*\r?\n?)*)/m);
-        if (m) {
-            m[1].split("\n").forEach((l) => {
-                const name = l.replace(/^\s*-\s*/, "").replace(/#.*$/, "").trim();
-                if (name) detected.push(name);
-            });
-        }
-        state = detected;
-        _setTableOptState(wid, evName, state);
-    }
-    return state;
-}
-// 有効化されたテーブル名配列から「利用テーブル:」ブロックのテキストを生成する。
-// 0件の場合は空文字（＝ブロック無し）。
-function _buildTableYamlBlock(enabledTableNames, label = "利用テーブル") {
-    if (!enabledTableNames || enabledTableNames.length === 0) return "";
-    return label + ":\n" + enabledTableNames.map((n) => "  - " + n).join("\n");
-}
-// YAML本文中の既存「利用テーブル:」ブロック（#付きコメントアウトも含む）を
-// 検出して置き換える。ブロックが存在しない場合は新規挿入する。
-// 挿入位置: 1行目がコメント行なら2行目、空行なら1行目。
-// label: ブロックの見出し（既定は「利用テーブル」。「利用帳票」の同期にも同じ処理を使う）
-function _syncTableYamlBlock(yamlText, enabledTableNames, label = "利用テーブル") {
-    const lines = yamlText.split("\n");
-    const headerRe = new RegExp("^\\s*#?\\s*" + label + "\\s*:");
-    let headerIdx = -1;
+// 「label:」ブロックの範囲を探す。見出しは先頭から数えて最初の1つ（#でコメントアウトされた見出しは対象外）。
+// 戻り値: {head, items:[{idx,name}], last}。head=見出しの行番号、last=見出しの行・項目行のうち最後の行番号、
+// inline=見出しと同じ行に書かれた値（"[a, b]" 形式など。無ければ""）。見出しが無ければnull。
+// 項目は「- 名前」の行（名前の後ろの # 以降はコメント）。ブロックの途中のコメント行は読み飛ばし、それ以外の行で終わる
+function _findYamlBlock(lines, label) {
+    const headerRe = new RegExp("^[ \\t]*" + label + "[ \\t]*:(.*)$");
     for (let i = 0; i < lines.length; i++) {
-        if (headerRe.test(lines[i])) { headerIdx = i; break; }
+        const m = lines[i].match(headerRe);
+        if (!m) continue;
+        const items = [];
+        let last = i;
+        for (let j = i + 1; j < lines.length; j++) {
+            if (/^[ \t]*-/.test(lines[j])) {
+                const name = lines[j].replace(/^[ \t]*-[ \t]*/, "").replace(/#.*$/, "").trim();
+                items.push({ idx: j, name });
+                last = j;
+            } else if (!/^[ \t]*#/.test(lines[j])) {
+                break;
+            }
+        }
+        return { head: i, items, last, inline: m[1].replace(/#.*$/, "").trim() };
     }
-    const originalFirstLine = lines[0] || "";
-    if (headerIdx !== -1) {
-        let endIdx = headerIdx + 1;
-        while (endIdx < lines.length && /^\s+-\s/.test(lines[endIdx])) endIdx++;
-        lines.splice(headerIdx, endIdx - headerIdx);
+    return null;
+}
+// 1行形式（"[a, b]" または "a, b"）の値を名前の配列にする
+function _splitInlineNames(inline) {
+    return inline.replace(/^\[/, "").replace(/\]$/, "").split(",").map((s) => s.trim()).filter(Boolean);
+}
+// YAML本文中の「label:」ブロックに書かれた名前の配列を返す（ブロックが無ければ空）
+function _readNamesFromYamlBlock(yamlText, label) {
+    const blk = _findYamlBlock(String(yamlText || "").split(/\r?\n/), label);
+    if (!blk) return [];
+    if (blk.inline) return _splitInlineNames(blk.inline);
+    return blk.items.map((it) => it.name).filter(Boolean);
+}
+// YAML本文の「label:」ブロックへ名前を1つ足す／消した本文を返す。該当の1行（1行形式なら値の1つ）だけを触り、
+// 他の行は変えない。足す時にブロックが無ければ新しく作る（挿入位置: 1行目がコメント行なら2行目、それ以外は1行目）
+function _toggleNameInYamlBlock(yamlText, label, name, on) {
+    const lines = String(yamlText || "").split("\n");
+    const blk = _findYamlBlock(lines, label);
+    if (on) {
+        if (!blk) {
+            lines.splice((lines[0] || "").trim().startsWith("#") ? 1 : 0, 0, label + ":", "  - " + name);
+        } else if (blk.inline) {
+            const names = _splitInlineNames(blk.inline);
+            if (!names.includes(name)) lines[blk.head] = label + ": [" + names.concat(name).join(", ") + "]";
+        } else if (!blk.items.some((it) => it.name === name)) {
+            const indent = blk.items.length > 0 ? lines[blk.items[0].idx].match(/^[ \t]*/)[0] : "  ";
+            const lastItem = blk.items.length > 0 ? blk.items[blk.items.length - 1].idx : blk.head;
+            lines.splice(lastItem + 1, 0, indent + "- " + name);
+        }
+        return lines.join("\n");
     }
-    const newBlock = _buildTableYamlBlock(enabledTableNames, label);
-    if (!newBlock) return lines.join("\n");
-    let insertAt;
-    if (headerIdx === 0) {
-        insertAt = 0; // 元々1行目が「利用テーブル:」（label）ブロックだった
-    } else {
-        insertAt = originalFirstLine.trim().startsWith("#") ? 1 : 0;
+    if (!blk) return lines.join("\n");
+    if (blk.inline) {
+        const rest = _splitInlineNames(blk.inline).filter((n) => n !== name);
+        if (rest.length === 0) lines.splice(blk.head, 1);
+        else lines[blk.head] = label + ": [" + rest.join(", ") + "]";
+        return lines.join("\n");
     }
-    lines.splice(insertAt, 0, newBlock);
+    const remove = blk.items.filter((it) => it.name === name).map((it) => it.idx);
+    // 項目がすべて消える時は、見出しの行も消す（空の「label:」を残さない）
+    const removeHead = blk.items.length > 0 && remove.length === blk.items.length;
+    if (removeHead) remove.push(blk.head);
+    remove.sort((a, b) => b - a).forEach((idx) => lines.splice(idx, 1));
     return lines.join("\n");
 }
-// トグル操作（onPickCodeから呼ばれる）。状態更新＋YAMLエディタへの即時反映を行う。
-function yamlSetTableOpt(wid, evName, tableName, value) {
-    const state = new Set(_getTableOptState(wid, evName) || []);
-    if (value === "ON") state.add(tableName); else state.delete(tableName);
-    // プロジェクト内のテーブル定義順に整列して保存（表示・出力の安定化のため）
-    const ordered = getProjectData().tables.map((t) => t.name).filter((n) => state.has(n));
-    _setTableOptState(wid, evName, ordered);
-    applyTableYamlSync(wid, evName);
+// 本文から名前の一覧を読み直して保存先へ写し、その一覧を返す。yamlTextが文字列で無ければ保存済みの写しをそのまま返す
+function ensureTableOptInitialized(wid, evName, yamlText) {
+    if (typeof yamlText === "string") _setTableOptState(wid, evName, _readNamesFromYamlBlock(yamlText, "利用テーブル"));
+    return _getTableOptState(wid, evName) || [];
 }
-// 現在の有効化状態を、YAMLエディタ本文（yaml-ta）に即時反映する。
-function applyTableYamlSync(wid, evName) {
+// トグル操作（onPickCodeから呼ばれる）。エディタ本文の「利用テーブル:」ブロックの該当1行を足し引きし、保存先へ写す。
+function yamlSetTableOpt(wid, evName, tableName, value) {
     const ta = $("yaml-ta");
     if (!ta) return;
-    const enabled = _getTableOptState(wid, evName) || [];
-    const updated = _syncTableYamlBlock(ta.value, enabled);
+    const updated = _toggleNameInYamlBlock(ta.value, "利用テーブル", tableName, value === "ON");
     if (updated !== ta.value) {
         ta.value = updated;
         yamlHlUpdate();
         editorUpdateGutter("yaml-ta", "yaml-gutter");
     }
+    _setTableOptState(wid, evName, _readNamesFromYamlBlock(updated, "利用テーブル"));
 }
 
 /* ── 利用帳票（イベント単位のON/OFF。「利用テーブル」と同じ作り） ──
    保存先: getProjectData().reportOptOverrides["wid_evName"] = ["請求書", ...]
-   ONの帳票は、YAML本文の「利用帳票:」ブロックへ自動で書き込まれ、AIへ帳票の定義（名前・説明・差し込み・表と列）が渡される。 */
+   ONの帳票は、YAML本文の「利用帳票:」ブロックへ書き込まれ、AIへ帳票の定義（名前・説明・差し込み・表と列）が渡される。 */
 function _getReportOptState(wid, evName) {
     return (getProjectData().reportOptOverrides || {})[wid + "_" + evName];
 }
@@ -624,42 +639,21 @@ function _setReportOptState(wid, evName, arr) {
     if (!getProjectData().reportOptOverrides) getProjectData().reportOptOverrides = {};
     getProjectData().reportOptOverrides[wid + "_" + evName] = arr;
 }
-// 未初期化の場合、既存のYAML本文の「利用帳票:」ブロックを解析して初期状態とする。
+// 本文から帳票名の一覧を読み直して保存先へ写し、その一覧を返す（ensureTableOptInitializedと同じ）
 function ensureReportOptInitialized(wid, evName, yamlText) {
-    let state = _getReportOptState(wid, evName);
-    if (state === undefined) {
-        const detected = [];
-        const m = (yamlText || "").match(/^[ \t]*利用帳票[ \t]*:[ \t]*\r?\n((?:[ \t]*-[^\n]*\r?\n?)*)/m);
-        if (m) {
-            m[1].split("\n").forEach((l) => {
-                const name = l.replace(/^\s*-\s*/, "").replace(/#.*$/, "").trim();
-                if (name) detected.push(name);
-            });
-        }
-        state = detected;
-        _setReportOptState(wid, evName, state);
-    }
-    return state;
+    if (typeof yamlText === "string") _setReportOptState(wid, evName, _readNamesFromYamlBlock(yamlText, "利用帳票"));
+    return _getReportOptState(wid, evName) || [];
 }
 function yamlSetReportOpt(wid, evName, reportName, value) {
-    const state = new Set(_getReportOptState(wid, evName) || []);
-    if (value === "ON") state.add(reportName); else state.delete(reportName);
-    // プロジェクト内の帳票の並び順に整列して保存（表示・出力の安定化のため）
-    const ordered = (getProjectData().reports || []).map((r) => r.name).filter((n) => state.has(n));
-    _setReportOptState(wid, evName, ordered);
-    applyReportYamlSync(wid, evName);
-}
-// 現在の有効化状態を、YAMLエディタ本文（yaml-ta）に即時反映する。
-function applyReportYamlSync(wid, evName) {
     const ta = $("yaml-ta");
     if (!ta) return;
-    const enabled = _getReportOptState(wid, evName) || [];
-    const updated = _syncTableYamlBlock(ta.value, enabled, "利用帳票");
+    const updated = _toggleNameInYamlBlock(ta.value, "利用帳票", reportName, value === "ON");
     if (updated !== ta.value) {
         ta.value = updated;
         yamlHlUpdate();
         editorUpdateGutter("yaml-ta", "yaml-gutter");
     }
+    _setReportOptState(wid, evName, _readNamesFromYamlBlock(updated, "利用帳票"));
 }
 
 /* ── 検証（バリデーション定義、単一選択・YAMLには書かない） ──
@@ -1114,7 +1108,7 @@ Object.assign(window, {
     yamlInitRpanelEvents, yamlInitResize, yamlInsert,
     buildYamlEditorHTML, initYamlEditorModal,
     yamlSetApiOpt,
-    yamlSetTableOpt, yamlSetValidationOpt, applyTableYamlSync, ensureReportOptInitialized, yamlSetReportOpt, applyReportYamlSync,
+    yamlSetTableOpt, yamlSetValidationOpt, ensureReportOptInitialized, yamlSetReportOpt,
     yamlSetMockCheckOpt,
     // vja-mock-check.js（検証・モック実行エンジン）から呼び出すため、
     // CLAUDE.mdの規約に従い`_`無しの名前でグローバル展開する。

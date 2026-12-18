@@ -329,6 +329,6 @@
 - 教訓: 「YAML段階で意図が落ちる」型は、特定の語（トランザクション）に続き、特定の形（列挙）でも、検出して1回だけやり直す方式が効く。プレースホルダー・語の欠落・列挙の3つが同じ形で並んだので、増やす時は判定を1か所にまとめる（`generateTextToYaml`のやり直しが3つ連なる形になった）
 
 ## js-to-yaml-e2e の「エディタ表示とデータモデルが不一致」（2026-12-04、原因特定・修正済み）
-- 原因: `testJsToYamlGenerateFull`（`bridge.ts`）が生成後に**固定300ms**待ってから、`yaml-ta`とデータのYAMLを比べる。一方、`saveYamlData`は、先に`applyTableYamlSync`でエディタの`yaml-ta`へ「利用テーブル:」を足し、その後`await formatJsCode`（Prettier）を挟んでから、データへ書く。Prettierが300msより遅い回に、エディタには「利用テーブル」があるのにデータにはまだ無い状態を読む。
+- 原因: `testJsToYamlGenerateFull`（`bridge.ts`）が生成後に**固定300ms**待ってから、`yaml-ta`とデータのYAMLを比べる。一方、`saveYamlData`は、（当時は）先に`applyTableYamlSync`でエディタの`yaml-ta`へ「利用テーブル:」を足し（この同期は2026-12-19に廃止。保存は本文を書き換えない）、その後`await formatJsCode`（Prettier）を挟んでから、データへ書く。Prettierが300msより遅い回に、エディタには「利用テーブル」があるのにデータにはまだ無い状態を読む。
 - 確認: 失敗した回（S2を繰り返し）で、モデルと`yaml-ta`の差は先頭の「利用テーブル:\n  - test_items\n」だけ。3秒待つと、データも同じになった（`.claudeWork/yaml-sync-diag.ts`）。アプリの不具合ではなく、テストの固定待ち。
 - 対処: `testJsToYamlGenerateFull`で、300ms待った後、「`yaml-ta`とデータが一致する」までポーリングする（200ms間隔、上限10秒）。上限でも一致しない場合は、そのままの値を返して不一致と判定される。
