@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { parseColumnRules, validateCell } from "./datagrid-rules";
+import { matchCellColor, parseColumnRules, validateCell } from "./datagrid-rules";
 
 describe("parseColumnRules", () => {
     test("1行1列。列名は小文字で引く", () => {
         const r = parseColumnRules("金額: 必須, 数値, 範囲=0..1000000\nName: 長さ=10\n備考: 編集不可");
-        expect(r["金額"]).toEqual({ required: true, type: "数値", min: 0, max: 1000000, maxLen: null, readonly: false, choices: null, check: false });
+        expect(r["金額"]).toEqual({ required: true, type: "数値", min: 0, max: 1000000, maxLen: null, readonly: false, choices: null, check: false, colors: [] });
         expect(r["name"].maxLen).toBe(10);
         expect(r["備考"].readonly).toBe(true);
     });
@@ -90,5 +90,58 @@ describe("validateCell", () => {
     });
     test("先頭ゼロの文字列も、数値として通るだけで値は変えない", () => {
         expect(validateCell("00123", rule("整数"))).toBe("");
+    });
+});
+
+describe("色=（値による背景色）", () => {
+    const col = (s: string) => parseColumnRules("x: " + s).x;
+    test("色名と#rrggbb、条件の種類を読む", () => {
+        const r = col("色=<0:赤, 色=>=100:緑, 色=完了:灰, 色=≠未:#fef3c7");
+        expect(r.colors).toEqual([
+            { op: "<", val: 0, bg: "#fecaca" },
+            { op: ">=", val: 100, bg: "#bbf7d0" },
+            { op: "=", val: "完了", bg: "#e5e7eb" },
+            { op: "≠", val: "未", bg: "#fef3c7" },
+        ]);
+    });
+    test("条件と色は最後の「:」で分ける（条件に時刻を書ける）", () => {
+        expect(col("色=12:30:青").colors).toEqual([{ op: "=", val: "12:30", bg: "#bfdbfe" }]);   // 演算子を省くと「=」
+        expect(col("色==12:30:青").colors).toEqual([{ op: "=", val: "12:30", bg: "#bfdbfe" }]);
+    });
+    test("読めない条件・色・「:」の無いものは無視する", () => {
+        expect(col("色=<abc:赤").colors).toEqual([]);
+        expect(col("色=<0:紫").colors).toEqual([]);
+        expect(col("色=<0:#12345").colors).toEqual([]);
+        expect(col("色=<0").colors).toEqual([]);
+        expect(col("色==:赤").colors).toEqual([]);
+        expect(col("必須").colors).toEqual([]);
+    });
+    test("同じ列を複数行に分けて書いても、書いた順に並ぶ", () => {
+        const r = parseColumnRules("a: 色=<0:赤\na: 色=>=1:緑");
+        expect(r.a.colors.map((c: any) => c.bg)).toEqual(["#fecaca", "#bbf7d0"]);
+    });
+    test("matchCellColor: 数値の比較（桁区切りのカンマは除く。数値でない値は合致しない）", () => {
+        const r = col("色=<0:赤, 色=>=1000:緑");
+        expect(matchCellColor("-5", r)).toBe("#fecaca");
+        expect(matchCellColor("1,000", r)).toBe("#bbf7d0");
+        expect(matchCellColor("50", r)).toBe("");
+        expect(matchCellColor("abc", r)).toBe("");
+        expect(matchCellColor("", r)).toBe("");
+    });
+    test("matchCellColor: 上から調べて、最初に合致したものを使う", () => {
+        const r = col("色=>=100:緑, 色=>=0:黄");
+        expect(matchCellColor("150", r)).toBe("#bbf7d0");
+        expect(matchCellColor("50", r)).toBe("#fef08a");
+    });
+    test("matchCellColor: = と ≠ は文字列の完全一致（前後の空白は無視、空は≠に合致）", () => {
+        const r = col("色==完了:灰, 色=≠完了:#fef3c7");
+        expect(matchCellColor(" 完了 ", r)).toBe("#e5e7eb");
+        expect(matchCellColor("未", r)).toBe("#fef3c7");
+        expect(matchCellColor("", r)).toBe("#fef3c7");
+        expect(matchCellColor("完了済", r)).toBe("#fef3c7");
+    });
+    test("色の規則が無ければ空文字", () => {
+        expect(matchCellColor("1", null)).toBe("");
+        expect(matchCellColor("1", col("必須"))).toBe("");
     });
 });

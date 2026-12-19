@@ -3,7 +3,8 @@
 // 書き方: 1行が1列。「列名: 規則, 規則…」（列名は大文字小文字を区別しない。区切りは半角の「:」と「,」）
 //   必須 / 数値 / 整数 / 日付（YYYY-MM-DD）/ 範囲=最小..最大（片側は省略可。数値として比べる）/ 長さ=最大文字数 / 編集不可
 //   選択=A|B|C（プルダウン。区切りは「|」。選択肢に「,」は使えない）/ チェック（チェックボックス。値は true か空）
-//   知らない規則は無視する（色は、後の段階で足す）
+//   色=条件:色（値による背景色。条件は <n >n <=n >=n =文字（=は省ける）≠文字、色は 赤/緑/青/黄/灰 か #rrggbb。条件と色は最後の「:」で分ける。条件に「,」は使えない。複数書いたら上から調べて、最初に合致したものを使う）
+//   知らない規則は無視する
 export const parseColumnRules = (text: string) => {
     const out: Record<string, any> = {};
     String(text || "").split("\n").forEach((line) => {
@@ -11,7 +12,7 @@ export const parseColumnRules = (text: string) => {
         if (i <= 0) return;
         const key = line.slice(0, i).trim().toLowerCase();
         if (!key) return;
-        const r = out[key] || (out[key] = { required: false, type: "", min: null, max: null, maxLen: null, readonly: false, choices: null, check: false });
+        const r = out[key] || (out[key] = { required: false, type: "", min: null, max: null, maxLen: null, readonly: false, choices: null, check: false, colors: [] });
         line.slice(i + 1).split(",").forEach((tok) => {
             const t = tok.trim();
             if (t === "必須") r.required = true;
@@ -19,9 +20,21 @@ export const parseColumnRules = (text: string) => {
             else if (t === "編集不可") r.readonly = true;
             else if (t === "チェック") r.check = true;
             else {
-                const m = /^(範囲|長さ|選択)\s*=\s*(.*)$/.exec(t);
+                const m = /^(範囲|長さ|選択|色)\s*=\s*(.*)$/.exec(t);
                 if (!m) return;
-                if (m[1] === "選択") {
+                if (m[1] === "色") {
+                    // 条件と色は、最後の「:」で分ける。条件か色が読めないものは無視する
+                    const k = m[2].lastIndexOf(":");
+                    if (k <= 0) return;
+                    const cm = /^(<=|>=|<|>|=|≠)?\s*(.*)$/.exec(m[2].slice(0, k).trim());   // 演算子を省いた条件は「=」（色=完了:灰）
+                    const name = m[2].slice(k + 1).trim();
+                    const names: Record<string, string> = { 赤: "#fecaca", 緑: "#bbf7d0", 青: "#bfdbfe", 黄: "#fef08a", 灰: "#e5e7eb" };
+                    const bg = names[name] || (/^#[0-9a-fA-F]{6}$/.test(name) ? name : "");
+                    if (!cm || !bg) return;
+                    const op = cm[1] || "=", raw = cm[2].trim();
+                    if (op === "=" || op === "≠") { if (raw !== "") r.colors.push({ op: op, val: raw, bg: bg }); }
+                    else if (raw !== "" && isFinite(Number(raw))) r.colors.push({ op: op, val: Number(raw), bg: bg });
+                } else if (m[1] === "選択") {
                     const ch = m[2].split("|").map((x) => x.trim()).filter((x) => x !== "");
                     if (ch.length) r.choices = ch;
                 } else if (m[1] === "長さ") {
@@ -64,6 +77,24 @@ export const validateCell = (value: any, rule: any): string => {
             if (rule.min != null && rule.max != null) return rule.min + "〜" + rule.max + "の範囲で入力してください";
             return rule.min != null ? rule.min + "以上で入力してください" : rule.max + "以下で入力してください";
         }
+    }
+    return "";
+};
+// セルの値で決まる背景色を返す（合致するものが無ければ空文字）。値は変えない。
+// 数値の比較（< > <= >=）は、値が数値（桁区切りのカンマは除く）の時だけ成り立つ。= と ≠ は文字列の完全一致（前後の空白は無視。空の値は「≠」に合致する）
+export const matchCellColor = (value: any, rule: any): string => {
+    if (!rule || !rule.colors || !rule.colors.length) return "";
+    const s = value == null ? "" : String(value).trim();
+    const u = s.replace(/,/g, "");
+    const isNum = /^[+-]?(\d+\.?\d*|\.\d+)$/.test(u);
+    const n = isNum ? Number(u) : NaN;
+    for (let i = 0; i < rule.colors.length; i++) {
+        const c = rule.colors[i];
+        let hit = false;
+        if (c.op === "=") hit = s === c.val;
+        else if (c.op === "≠") hit = s !== c.val;
+        else if (isNum) hit = c.op === "<" ? n < c.val : c.op === ">" ? n > c.val : c.op === "<=" ? n <= c.val : n >= c.val;
+        if (hit) return c.bg;
     }
     return "";
 };

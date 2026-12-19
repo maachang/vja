@@ -11,7 +11,7 @@ import { createGridModel, parseTsvGrid, toTsvGrid } from "../shared/datagrid-mod
 import { buildSortView } from "../shared/datagrid-sort";
 import { buildFilterView, distinctValues } from "../shared/datagrid-filter";
 import { parseColumnDefs, formatCellValue } from "../shared/datagrid-columns";
-import { parseColumnRules, validateCell } from "../shared/datagrid-rules";
+import { matchCellColor, parseColumnRules, validateCell } from "../shared/datagrid-rules";
 
 // ウィジェットのイベントJSを生成
 // appEvents: アプリ共通ホットキー（"HotKey:F1"等）用。全フォームへ同じ登録を埋め込む（フォーム側の同じキーが優先）
@@ -135,6 +135,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push("  window._vjaFormatCell = " + formatCellValue.toString() + ";");
         lines.push("  window._vjaParseColumnRules = " + parseColumnRules.toString() + ";");
         lines.push("  window._vjaValidateCell = " + validateCell.toString() + ";");
+        lines.push("  window._vjaMatchCellColor = " + matchCellColor.toString() + ";");
         lines.push(`  window._buildDatagridHtml = function(el, rows, options) {`);
         lines.push(`    options = options || {};`);
         lines.push(`    const colDefs = window._vjaParseColumnDefs(el.dataset.columns || "");`);
@@ -355,7 +356,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           const inR = !!g && r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2;
           const dirty = model.isDirty(dRow(r), colDefs[c].label);
           const inRow = !!g && r >= g.r1 && r <= g.r2;
-          td.style.background = inR ? "#dbeafe" : (dirty ? "#fff3bf" : (inRow ? "#eff6ff" : ""));
+          td.style.background = inR ? "#dbeafe" : (td._cc || (dirty ? "#fff3bf" : (inRow ? "#eff6ff" : "")));
           const act = !!el._vjaSel && el._vjaSel.r === r && el._vjaSel.c === c;
           td.style.outline = act ? "2px solid #3b82f6" : "";
           td.style.outlineOffset = act ? "-2px" : "";
@@ -589,6 +590,10 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           colDefs.forEach(function(cd, ci) {
             const td = document.createElement("td");
             td.style.cssText = tdStyle + (isCheck(ci) ? "text-align:center;" : (cd.align ? "text-align:" + cd.align + ";" : ""));
+            // 値による背景色（列の規則の「色=」）。編集可は、paint が重ね順（選択 > 条件色 > 変更の印 > 行の強調）で使う。読み取り専用は、ここで直接塗る
+            const rlc = rules[cd.label.toLowerCase()];
+            td._cc = (rlc && rlc.colors && rlc.colors.length && !isNoCol(ci)) ? window._vjaMatchCellColor(cellText(row, cd, i), rlc) : "";
+            if (!model && td._cc) td.style.background = td._cc;
             td.textContent = cellShow(row, cd, i);
             td.title = td.textContent;
             if (model && !isNoCol(ci)) {
