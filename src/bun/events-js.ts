@@ -11,7 +11,7 @@ import { createGridModel, parseTsvGrid, toTsvGrid } from "../shared/datagrid-mod
 import { buildSortView } from "../shared/datagrid-sort";
 import { buildFilterView, distinctValues } from "../shared/datagrid-filter";
 import { parseColumnDefs, formatCellValue } from "../shared/datagrid-columns";
-import { matchCellColor, parseColumnRules, validateCell } from "../shared/datagrid-rules";
+import { matchCellColor, parseColumnRules, validateCell, aggregateValues } from "../shared/datagrid-rules";
 
 // ウィジェットのイベントJSを生成
 // appEvents: アプリ共通ホットキー（"HotKey:F1"等）用。全フォームへ同じ登録を埋め込む（フォーム側の同じキーが優先）
@@ -136,6 +136,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push("  window._vjaParseColumnRules = " + parseColumnRules.toString() + ";");
         lines.push("  window._vjaValidateCell = " + validateCell.toString() + ";");
         lines.push("  window._vjaMatchCellColor = " + matchCellColor.toString() + ";");
+        lines.push("  window._vjaAggregate = " + aggregateValues.toString() + ";");
         lines.push(`  window._buildDatagridHtml = function(el, rows, options) {`);
         lines.push(`    options = options || {};`);
         lines.push(`    const colDefs = window._vjaParseColumnDefs(el.dataset.columns || "");`);
@@ -260,6 +261,9 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
       // 列の規則（datagrid-rules.ts）。編集不可の列は、打ち込み・貼り付け・削除から飛ばす（選択とコピーはできる）
       const ruleOf = function(ci) { return colDefs[ci] ? rules[colDefs[ci].label.toLowerCase()] : null; };
       const isLocked = function(ci) { const r = ruleOf(ci); return isNoCol(ci) || !!(r && r.readonly); };
+      // 集計行（規則の「集計=」）。集計の列が1つでもあれば、表の最下部に1行（高さ rowH）を固定で出す
+      const aggCols = colDefs.map(function(cd, ci) { return ci; }).filter(function(ci) { const r = ruleOf(ci); return !!r && !!r.agg && !isNoCol(ci); });
+      const footH = aggCols.length ? rowH : 0;
       // チェック列（☑/☐。クリックかSpaceで切り替え、文字の編集には入らない）と、選択列（プルダウン）
       const isCheck = function(ci) { const r = ruleOf(ci); return !!model && !!r && !!r.check; };
       const choicesOf = function(ci) { const r = ruleOf(ci); return (model && r && r.choices && r.choices.length) ? r.choices : null; };
@@ -292,7 +296,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           const box = document.createElement("div");
           box.style.cssText = "position:sticky;bottom:0;height:0;overflow:visible;pointer-events:none";
           const sp = document.createElement("span");
-          sp.style.cssText = "position:absolute;right:4px;bottom:2px;background:rgba(255,255,255,.88);color:#333;border:1px solid #ccc;font:11px sans-serif;padding:1px 6px;white-space:nowrap";
+          sp.style.cssText = "position:absolute;right:4px;bottom:" + (footH + 2) + "px;background:rgba(255,255,255,.88);color:#333;border:1px solid #ccc;font:11px sans-serif;padding:1px 6px;white-space:nowrap";
           sp.textContent = "";
           box.appendChild(sp);
           el.appendChild(box);
@@ -388,7 +392,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
       const reveal = function(r) {
         const top = headH + r * rowH, bottom = top + rowH;
         if (top < el.scrollTop + headH) el.scrollTop = top - headH;
-        else if (bottom > el.scrollTop + (el.clientHeight || 400)) el.scrollTop = bottom - (el.clientHeight || 400);
+        else if (bottom > el.scrollTop + (el.clientHeight || 400) - footH) el.scrollTop = bottom - (el.clientHeight || 400) + footH;
       };
       const setSel = function(r, c, extend) {
         r = Math.max(0, Math.min(rowLimit() - 1, r));
@@ -555,7 +559,31 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         el._vjaMenu = box;
         setTimeout(function() { document.addEventListener("mousedown", closeMenu, { once: true }); }, 0);
       };
-      const renderBody = function() {
+      let tfoot = null;
+      if (footH) { const tbl = tbody.parentNode; tfoot = tbl.querySelector("tfoot") || tbl.appendChild(document.createElement("tfoot")); }
+      // 集計行: 絞り込み後に見えている全行が対象（編集すると renderBody のたびに再計算）。ラベルは、集計の無い先頭の列（No列は除く）に出す
+      const renderFoot = function() {
+        if (!tfoot) return;
+        const kinds = aggCols.map(function(ci) { return ruleOf(ci).agg; });
+        const mixed = kinds.some(function(k) { return k !== kinds[0]; });
+        const labelCi = colDefs.findIndex(function(cd, ci) { return !isNoCol(ci) && aggCols.indexOf(ci) < 0; });
+        const n = dLen();
+        const tr = document.createElement("tr");
+        colDefs.forEach(function(cd, ci) {
+          const td = document.createElement("td");
+          td.style.cssText = tdStyle + "position:sticky;bottom:0;z-index:1;background:#e5e7eb;color:#000;font-weight:bold;" + (cd.align ? "text-align:" + cd.align + ";" : "");
+          if (aggCols.indexOf(ci) >= 0) {
+            const kind = ruleOf(ci).agg, vals = [];
+            for (let s = 0; s < n; s++) vals.push(cellText(allRows[dRow(s)] || {}, cd, s));
+            const v = window._vjaAggregate(vals, kind);
+            td.textContent = (cd.format && kind !== "件数") ? window._vjaFormatCell(v, cd.format) : v;
+          } else if (ci === labelCi) td.textContent = mixed ? "集計" : kinds[0];
+          td.title = td.textContent;
+          tr.appendChild(td);
+        });
+        tfoot.innerHTML = ""; tfoot.appendChild(tr);
+      };
+      const renderBody = function(scrollOnly) {
         closeList();
         const viewH = el.clientHeight || 400;
         const total = vis ? vis.length : (model ? model.extent(viewRowsNow(), el._vjaExtra) : allRows.length);
@@ -636,6 +664,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           const n = dLen(), all = allRows.length;
           el._vjaCountSp.textContent = (n === all ? all : n + " / " + all) + " 件";
         }
+        if (!scrollOnly) renderFoot();   // スクロールだけの時は、集計を取り直さない（行が多い時の負荷を避ける）
       };
       // 絞り込みの反映: 選択を解除して先頭へ戻し、見出しの印と件数を更新する
       const applyFilter = function() {
@@ -773,7 +802,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
       const onScroll = function() {
         if (el._vjaEdit) { endEdit(true); return; }
         if (model && !vis && el.scrollTop + el.clientHeight >= el.scrollHeight - rowH * 2 && model.extent(viewRowsNow(), el._vjaExtra) < model.MAX_ROWS) el._vjaExtra += viewRowsNow();
-        renderBody();
+        renderBody(true);
       };
       // キー（見えない入力欄が受ける）。編集中は編集欄が受けるのでここは動かない
       const onKey = function(e) {

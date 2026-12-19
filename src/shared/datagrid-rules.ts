@@ -4,6 +4,7 @@
 //   必須 / 数値 / 整数 / 日付（YYYY-MM-DD）/ 範囲=最小..最大（片側は省略可。数値として比べる）/ 長さ=最大文字数 / 編集不可
 //   選択=A|B|C（プルダウン。区切りは「|」。選択肢に「,」は使えない）/ チェック（チェックボックス。値は true か空）
 //   色=条件:色（値による背景色。条件は <n >n <=n >=n =文字（=は省ける）≠文字、色は 赤/緑/青/黄/灰 か #rrggbb。条件と色は最後の「:」で分ける。条件に「,」は使えない。複数書いたら上から調べて、最初に合致したものを使う）
+//   集計=合計/平均/件数/最小/最大（表の最下部に集計行を出す。絞り込み後の見えている行が対象）
 //   知らない規則は無視する
 export const parseColumnRules = (text: string) => {
     const out: Record<string, any> = {};
@@ -12,7 +13,7 @@ export const parseColumnRules = (text: string) => {
         if (i <= 0) return;
         const key = line.slice(0, i).trim().toLowerCase();
         if (!key) return;
-        const r = out[key] || (out[key] = { required: false, type: "", min: null, max: null, maxLen: null, readonly: false, choices: null, check: false, colors: [] });
+        const r = out[key] || (out[key] = { required: false, type: "", min: null, max: null, maxLen: null, readonly: false, choices: null, check: false, colors: [], agg: "" });
         line.slice(i + 1).split(",").forEach((tok) => {
             const t = tok.trim();
             if (t === "必須") r.required = true;
@@ -20,7 +21,7 @@ export const parseColumnRules = (text: string) => {
             else if (t === "編集不可") r.readonly = true;
             else if (t === "チェック") r.check = true;
             else {
-                const m = /^(範囲|長さ|選択|色)\s*=\s*(.*)$/.exec(t);
+                const m = /^(範囲|長さ|選択|色|集計)\s*=\s*(.*)$/.exec(t);
                 if (!m) return;
                 if (m[1] === "色") {
                     // 条件と色は、最後の「:」で分ける。条件か色が読めないものは無視する
@@ -34,6 +35,9 @@ export const parseColumnRules = (text: string) => {
                     const op = cm[1] || "=", raw = cm[2].trim();
                     if (op === "=" || op === "≠") { if (raw !== "") r.colors.push({ op: op, val: raw, bg: bg }); }
                     else if (raw !== "" && isFinite(Number(raw))) r.colors.push({ op: op, val: Number(raw), bg: bg });
+                } else if (m[1] === "集計") {
+                    const a = m[2].trim();
+                    if (["合計", "平均", "件数", "最小", "最大"].indexOf(a) >= 0) r.agg = a;
                 } else if (m[1] === "選択") {
                     const ch = m[2].split("|").map((x) => x.trim()).filter((x) => x !== "");
                     if (ch.length) r.choices = ch;
@@ -96,5 +100,30 @@ export const matchCellColor = (value: any, rule: any): string => {
         else if (isNum) hit = c.op === "<" ? n < c.val : c.op === ">" ? n > c.val : c.op === "<=" ? n <= c.val : n >= c.val;
         if (hit) return c.bg;
     }
+    return "";
+};
+
+// 値の一覧を集計して、表示用の文字列を返す。空の値は飛ばす。件数は空でない値の数。他は数値（桁区切りのカンマは除く）だけが対象
+// 数値が1つも無い時は、合計は 0、他は空。小数は最大3桁に丸める
+export const aggregateValues = (values: any[], kind: string): string => {
+    let count = 0, sum = 0, n = 0, min = Infinity, max = -Infinity;
+    for (let i = 0; i < values.length; i++) {
+        const s = values[i] == null ? "" : String(values[i]).trim();
+        if (s === "") continue;
+        count++;
+        const u = s.replace(/,/g, "");
+        if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(u)) continue;
+        const x = Number(u);
+        n++; sum += x;
+        if (x < min) min = x;
+        if (x > max) max = x;
+    }
+    const fix = (x: number) => String(Math.round(x * 1000) / 1000);
+    if (kind === "件数") return String(count);
+    if (kind === "合計") return fix(sum);
+    if (!n) return "";
+    if (kind === "平均") return fix(sum / n);
+    if (kind === "最小") return fix(min);
+    if (kind === "最大") return fix(max);
     return "";
 };

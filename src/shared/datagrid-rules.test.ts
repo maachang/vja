@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { matchCellColor, parseColumnRules, validateCell } from "./datagrid-rules";
+import { aggregateValues, matchCellColor, parseColumnRules, validateCell } from "./datagrid-rules";
 
 describe("parseColumnRules", () => {
     test("1行1列。列名は小文字で引く", () => {
         const r = parseColumnRules("金額: 必須, 数値, 範囲=0..1000000\nName: 長さ=10\n備考: 編集不可");
-        expect(r["金額"]).toEqual({ required: true, type: "数値", min: 0, max: 1000000, maxLen: null, readonly: false, choices: null, check: false, colors: [] });
+        expect(r["金額"]).toEqual({ required: true, type: "数値", min: 0, max: 1000000, maxLen: null, readonly: false, choices: null, check: false, colors: [], agg: "" });
         expect(r["name"].maxLen).toBe(10);
         expect(r["備考"].readonly).toBe(true);
     });
@@ -143,5 +143,41 @@ describe("色=（値による背景色）", () => {
     test("色の規則が無ければ空文字", () => {
         expect(matchCellColor("1", null)).toBe("");
         expect(matchCellColor("1", col("必須"))).toBe("");
+    });
+});
+
+describe("集計=（集計行）", () => {
+    test("5種類を読む。他の規則と併記できる", () => {
+        ["合計", "平均", "件数", "最小", "最大"].forEach((k) => {
+            expect(parseColumnRules("金額: 数値, 集計=" + k)["金額"].agg).toBe(k);
+        });
+        const r = parseColumnRules("金額: 必須, 数値, 集計=合計, 範囲=0..100")["金額"];
+        expect(r.agg).toBe("合計");
+        expect(r.required).toBe(true);
+        expect(r.max).toBe(100);
+    });
+    test("読めない種類は無視する", () => {
+        expect(parseColumnRules("金額: 集計=中央値")["金額"].agg).toBe("");
+        expect(parseColumnRules("金額: 集計=")["金額"].agg).toBe("");
+    });
+    test("合計・平均・件数・最小・最大", () => {
+        const v = ["10", "20", "", "abc", "30"];
+        expect(aggregateValues(v, "合計")).toBe("60");
+        expect(aggregateValues(v, "平均")).toBe("20");
+        expect(aggregateValues(v, "件数")).toBe("4");
+        expect(aggregateValues(v, "最小")).toBe("10");
+        expect(aggregateValues(v, "最大")).toBe("30");
+    });
+    test("桁区切りのカンマを除く。小数は3桁に丸める", () => {
+        expect(aggregateValues(["1,000", "2,500"], "合計")).toBe("3500");
+        expect(aggregateValues(["0.1", "0.2"], "合計")).toBe("0.3");
+        expect(aggregateValues(["1", "2", "2"], "平均")).toBe("1.667");
+    });
+    test("数値が無い時は、合計は0、他は空（件数は数える）", () => {
+        expect(aggregateValues(["", "あ"], "合計")).toBe("0");
+        expect(aggregateValues(["", "あ"], "平均")).toBe("");
+        expect(aggregateValues(["", "あ"], "最大")).toBe("");
+        expect(aggregateValues(["", "あ"], "件数")).toBe("1");
+        expect(aggregateValues([], "件数")).toBe("0");
     });
 });
