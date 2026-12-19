@@ -374,7 +374,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         // 選択中のセルが検証エラーなら、セルの下に理由の吹き出しを出す（行の高さは固定なので、行ごとの欄は取れない）
         const tip = el._vjaTip;
         if (tip) {
-          if (tipTd && tipTd._err && !el._vjaEdit && tipTd.getBoundingClientRect) {
+          if (tipTd && tipTd._err && !el._vjaEdit && !el._vjaListSt && tipTd.getBoundingClientRect) {   // 選択列のリストが開いている間は、リストに重なるので出さない
             const tr1 = tipTd.getBoundingClientRect(), er1 = el.getBoundingClientRect();
             tip.textContent = "\u26A0 " + tipTd._err;
             tip.style.left = (tr1.left - er1.left + el.scrollLeft) + "px";
@@ -477,7 +477,12 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
       };
       const closeMenu = function() { if (el._vjaMenu && el._vjaMenu.parentNode) el._vjaMenu.parentNode.removeChild(el._vjaMenu); el._vjaMenu = null; };
       // 選択列のリスト（Enter/F2/ダブルクリック/▾で開く。↑↓で動かし、Enterかクリックで確定、Escで閉じる。キーは見えない入力欄が受ける）
-      const closeList = function() { if (el._vjaList && el._vjaList.parentNode) el._vjaList.parentNode.removeChild(el._vjaList); el._vjaList = null; el._vjaListSt = null; };
+      const closeList = function() {
+        const had = !!el._vjaList;
+        if (el._vjaList && el._vjaList.parentNode) el._vjaList.parentNode.removeChild(el._vjaList);
+        el._vjaList = null; el._vjaListSt = null;
+        if (had) paint();   // 隠していたエラーの吹き出しを戻す
+      };
       const paintList = function() {
         const st = el._vjaListSt;
         if (!st || !el._vjaList) return;
@@ -512,6 +517,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         el._vjaList = box;
         el._vjaListSt = { r: r, c: c, ch: ch, idx: ch.indexOf(cur) };
         paintList();
+        paint();   // エラーの吹き出しを隠す
         setTimeout(function() { document.addEventListener("mousedown", closeList, { once: true }); }, 0);
       };
       // チェックの切り替え（true ⇄ 空）。1セル（記号のクリック）と、選択範囲（Space。範囲の左上のチェックセルの反転値に、範囲内のチェックセルを揃える）
