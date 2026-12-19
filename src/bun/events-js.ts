@@ -165,6 +165,9 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`    const sortable = el.dataset.sortable === "1";`);
         lines.push(`    const resizable = el.dataset.resizable === "1";`);
         lines.push(`    const showCount = el.dataset.showCount === "1";`);
+        // 先頭列の固定（左からN列。見出し・本文・集計行を position:sticky で固定し、最後の固定列の右に境目の影を出す）
+        lines.push(`    const frozenN = Math.max(0, Math.min(parseInt(el.dataset.frozenCols) || 0, colDefs.length));`);
+        lines.push(`    const edgeSh = "3px 0 3px -2px rgba(0,0,0,.3)";`);
         lines.push(`    const filterable = el.dataset.filterable === "1";`);
         lines.push(`    el._vjaFilter = filterable ? (el._vjaFilter || { cols: {}, quick: "" }) : { cols: {}, quick: "" };`);
         lines.push(`    if (filterable) { el.style.outline = "none"; el.tabIndex = 0; }`);
@@ -175,9 +178,9 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`    const thead = el.querySelector("thead");`);
         lines.push(`    if (thead) {`);
         lines.push(`      const headerRow = document.createElement("tr");`);
-        lines.push(`      headerRow.style.cssText = "background:" + hbg + ";color:" + hfg + ";position:sticky;top:0;z-index:1";`);
+        lines.push(`      headerRow.style.cssText = "background:" + hbg + ";color:" + hfg + ";position:sticky;top:0;z-index:3";`);
         lines.push(`      const ths = [];`);
-        lines.push(`      colDefs.forEach(function(cd) {`);
+        lines.push(`      colDefs.forEach(function(cd, ci) {`);
         lines.push(`        const th = document.createElement("th");`);
         lines.push(`        const fixedW = el._vjaColW && el._vjaColW[cd.label.toLowerCase()];`);
         lines.push(`        th.style.cssText = thStyle + (cd.align ? ";text-align:" + cd.align : "") + ";width:" + (fixedW ? fixedW + "px" : cd.width + "%");`);
@@ -205,6 +208,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`        }`);
         lines.push(`        ths.push({ th: th, cd: cd, lab: lab, btn: btn });`);
         lines.push(`        th.style.cursor = "pointer";`);
+        lines.push(`        if (ci < frozenN) { th.style.position = "sticky"; th.style.zIndex = "1"; if (ci === frozenN - 1) th.style.boxShadow = edgeSh; }`);
         lines.push(`        (function(colName) {`);
         lines.push(`          th.addEventListener("click", function(e) {`);
         lines.push(`            e.stopPropagation();`);
@@ -226,6 +230,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`        let sum = 0;`);
         lines.push(`        ths.forEach(function(t) { const px = w[t.cd.label.toLowerCase()]; if (px) { t.th.style.width = px + "px"; sum += px; } });`);
         lines.push(`        tbl.style.width = sum + "px";`);
+        lines.push(`        if (el._vjaApplyFrozen) el._vjaApplyFrozen();`);
         lines.push(`      };`);
         lines.push(`      el._vjaStartResize = function(e, key) {`);
         lines.push(`        e.preventDefault(); e.stopPropagation();`);
@@ -360,7 +365,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           const inR = !!g && r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2;
           const dirty = model.isDirty(dRow(r), colDefs[c].label);
           const inRow = !!g && r >= g.r1 && r <= g.r2;
-          td.style.background = inR ? "#dbeafe" : (td._cc || (dirty ? "#fff3bf" : (inRow ? "#eff6ff" : "")));
+          td.style.background = inR ? "#dbeafe" : (td._cc || (dirty ? "#fff3bf" : (inRow ? "#eff6ff" : (td._fz ? "inherit" : ""))));
           const act = !!el._vjaSel && el._vjaSel.r === r && el._vjaSel.c === c;
           td.style.outline = act ? "2px solid #3b82f6" : "";
           td.style.outlineOffset = act ? "-2px" : "";
@@ -579,10 +584,29 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
             td.textContent = (cd.format && kind !== "件数") ? window._vjaFormatCell(v, cd.format) : v;
           } else if (ci === labelCi) td.textContent = mixed ? "集計" : kinds[0];
           td.title = td.textContent;
+          if (ci < frozenN) { td.style.zIndex = "2"; if (ci === frozenN - 1) td.style.boxShadow = edgeSh; }
           tr.appendChild(td);
         });
         tfoot.innerHTML = ""; tfoot.appendChild(tr);
       };
+      // 固定列の左端 left を、見出しの実測幅の累積で決めて、見出し・描いている本文の行・集計行のセルへ付ける
+      const applyFrozen = function() {
+        if (!frozenN) return;
+        const hr = thead && thead.children[0];
+        if (!hr) return;
+        const fr = tfoot && tfoot.children[0];
+        const rows = Array.from(tbody.children).filter(function(t) { return t._di != null; });
+        let x = 0;
+        for (let ci = 0; ci < frozenN; ci++) {
+          const th = hr.children[ci];
+          if (!th) break;
+          th.style.left = x + "px";
+          if (fr && fr.children[ci]) fr.children[ci].style.left = x + "px";
+          rows.forEach(function(t) { if (t.children[ci]) t.children[ci].style.left = x + "px"; });
+          x += th.getBoundingClientRect().width;
+        }
+      };
+      el._vjaApplyFrozen = applyFrozen;
       const renderBody = function(scrollOnly) {
         closeList();
         const viewH = el.clientHeight || 400;
@@ -618,6 +642,8 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           colDefs.forEach(function(cd, ci) {
             const td = document.createElement("td");
             td.style.cssText = tdStyle + (isCheck(ci) ? "text-align:center;" : (cd.align ? "text-align:" + cd.align + ";" : ""));
+            // 固定列: 背景は行の色を引き継ぐ（透明だと、横スクロールで後ろの列が透ける）。left は applyFrozen が付ける
+            if (ci < frozenN) { td.style.position = "sticky"; td.style.zIndex = "1"; td.style.background = "inherit"; td._fz = true; if (ci === frozenN - 1) td.style.boxShadow = edgeSh; }
             // 値による背景色（列の規則の「色=」）。編集可は、paint が重ね順（選択 > 条件色 > 変更の印 > 行の強調）で使う。読み取り専用は、ここで直接塗る
             const rlc = rules[cd.label.toLowerCase()];
             td._cc = (rlc && rlc.colors && rlc.colors.length && !isNoCol(ci)) ? window._vjaMatchCellColor(cellText(row, cd, i), rlc) : "";
@@ -630,7 +656,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
               // 検証エラー: 赤い枠と、理由のツールチップ（値はそのまま受け入れる）
               const er = cellErr(di, ci);
               td._err = er;
-              if (er) { td.style.boxShadow = "inset 0 0 0 2px #dc2626"; td.title = "\u26A0 " + er + "\n" + td.title; }
+              if (er) { td.style.boxShadow = "inset 0 0 0 2px #dc2626" + (ci === frozenN - 1 ? ", " + edgeSh : ""); td.title = "\u26A0 " + er + "\n" + td.title; }
               td.addEventListener("dblclick", function() { if (isCheck(ci)) return; if (choicesOf(ci)) openList(i, ci); else startEdit(i, ci, cellText(row, cd, i)); });
               const ed = el._vjaEdit;
               if (ed && ed.r === i && ed.c === ci) { td.textContent = ""; td.style.padding = "0"; ed.input = makeEditor(ed); td.appendChild(ed.input); }
@@ -665,6 +691,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           el._vjaCountSp.textContent = (n === all ? all : n + " / " + all) + " 件";
         }
         if (!scrollOnly) renderFoot();   // スクロールだけの時は、集計を取り直さない（行が多い時の負荷を避ける）
+        applyFrozen();
       };
       // 絞り込みの反映: 選択を解除して先頭へ戻し、見出しの印と件数を更新する
       const applyFilter = function() {
