@@ -647,9 +647,9 @@ function openColDefEditor(wid) {
     if (!w) return;
     const rows = (w.props.columns || "").split(/[;\n]/).filter(s => s.trim()).map((c) => {
         const parts = c.trim().split(":");
-        return { label: parts[0] || "", width: parts[1] || "20", displayName: parts[2] || "" };
+        return { label: parts[0] || "", width: parts[1] || "20", displayName: parts[2] || "", align: (parts[3] || "").trim(), format: (parts[4] || "").trim() };
     });
-    if (rows.length === 0) rows.push({ label: "", width: "20", displayName: "" });
+    if (rows.length === 0) rows.push({ label: "", width: "20", displayName: "", align: "", format: "" });
     COLDEF_MODAL.wid = wid;
     COLDEF_MODAL.rows = rows;
     renderColDefModal();
@@ -658,10 +658,10 @@ function renderColDefModal() {
     renderRowListModal({
         modalId: "coldef-modal",
         title: "📊 カラム定義エディタ",
-        infoText: "カラム名と幅(%)を定義します。Noは自動採番。",
+        infoText: "カラム名と幅(%)を定義します。Noは自動採番。書式は表示だけを整えます（値は変わりません。数値の列に使います）。",
         rows: COLDEF_MODAL.rows,
         maxLen: 100,
-        headerHtml: "<th style='width:36px'>No</th><th>カラム名</th><th>表示名</th><th style='width:80px'>幅(%)</th><th style='width:56px'></th>",
+        headerHtml: "<th style='width:36px'>No</th><th>カラム名</th><th>表示名</th><th style='width:80px'>幅(%)</th><th style='width:70px'>揃え</th><th style='width:110px'>書式</th><th style='width:56px'></th>",
         rowHtmlFn: (r, i) => render("ac-tpl-coldef-row", {
             no: i + 1,
             label: r.label,
@@ -670,6 +670,10 @@ function renderColDefModal() {
             attrDisplayName: evtAttr("oninput", "coldefUpdate(" + i + ",'displayName',this.value)"),
             width: r.width,
             attrWidth: evtAttr("oninput", "coldefUpdate(" + i + ",'width',this.value)"),
+            alignOpts: _coldefOptions([["", "既定"], ["左", "左"], ["中", "中"], ["右", "右"]], r.align),
+            attrAlign: evtAttr("onchange", "coldefUpdate(" + i + ",'align',this.value)"),
+            formatOpts: _coldefOptions([["", "なし"], ["#,##0", "#,##0"], ["#,##0.00", "#,##0.00"], ["0.00", "0.00"], ["0%", "0%"], ["0.0%", "0.0%"]], r.format),
+            attrFormat: evtAttr("onchange", "coldefUpdate(" + i + ",'format',this.value)"),
             attrInsert: evtAttr("onmousedown", "coldefInsertRow(" + i + ")"),
             attrDel: evtAttr("onmousedown", "coldefDelRow(" + i + ")"),
         }),
@@ -677,14 +681,19 @@ function renderColDefModal() {
         saveAction: "coldefSave()",
     });
 }
+// 列定義エディタの選択肢（optionのHTML）。定義に、一覧に無い値が手で書かれていた時も消さないよう、その値の選択肢を足す
+function _coldefOptions(list, cur) {
+    const items = list.some((o) => o[0] === (cur || "")) ? list : list.concat([[cur, cur]]);
+    return items.map((o) => "<option value=\"" + esc(o[0]) + "\"" + (o[0] === (cur || "") ? " selected" : "") + ">" + esc(o[1]) + "</option>").join("");
+}
 function coldefUpdate(idx, key, val) {
     if (COLDEF_MODAL.rows) COLDEF_MODAL.rows[idx][key] = val;
 }
 function coldefAddRow() {
-    rowAdd(() => COLDEF_MODAL.rows, () => ({ label: "", width: "20", displayName: "" }), renderColDefModal, 100);
+    rowAdd(() => COLDEF_MODAL.rows, () => ({ label: "", width: "20", displayName: "", align: "", format: "" }), renderColDefModal, 100);
 }
 function coldefInsertRow(idx) {
-    rowInsert(() => COLDEF_MODAL.rows, idx, () => ({ label: "", width: "20", displayName: "" }), renderColDefModal, 100);
+    rowInsert(() => COLDEF_MODAL.rows, idx, () => ({ label: "", width: "20", displayName: "", align: "", format: "" }), renderColDefModal, 100);
 }
 function coldefDelRow(idx) {
     rowDel(() => COLDEF_MODAL.rows, idx, () => ({ label: "", width: "80" }), renderColDefModal);
@@ -695,7 +704,12 @@ function coldefSave() {
     if (!w) return;
     const valid = (COLDEF_MODAL.rows || []).filter(r => r.label.trim());
     if (valid.length === 0) { showVjaAlert("カラム名を1つ以上入力してください"); return; }
-    w.props.columns = valid.map(r => r.label.trim() + ":" + (parseInt(r.width) || 20) + (r.displayName?.trim() ? ":" + r.displayName.trim() : "")).join("\n");
+    // ラベル:幅:表示名:揃え:書式。末尾の空の項目は書かない（揃え・書式が無ければ、従来と同じ「ラベル:幅[:表示名]」になる）
+    w.props.columns = valid.map(r => {
+        const parts = [r.label.trim(), parseInt(r.width) || 20, (r.displayName || "").trim(), r.align || "", r.format || ""];
+        while (parts.length > 2 && parts[parts.length - 1] === "") parts.pop();
+        return parts.join(":");
+    }).join("\n");
     closeModal();
     pushUndo();
     renderWidget(w, false);

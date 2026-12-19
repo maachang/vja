@@ -47,11 +47,11 @@
 </script>
 
 <script type="text/vja-tpl" id="wp-tpl-datagrid-th">
-<th style="width:<%= width %>%;padding:3px 6px;border:1px solid <%- bc %>;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;<%- fontStyle %>"><%= label %></th>
+<th style="width:<%= width %>%;padding:3px 6px;border:1px solid <%- bc %>;text-align:<%- align %>;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;<%- fontStyle %>"><%= label %></th>
 </script>
 
 <script type="text/vja-tpl" id="wp-tpl-datagrid-td">
-<td style="padding:2px 6px;border:1px solid <%- bc %>;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;<%- fontStyle %>"><%= text %></td>
+<td style="padding:2px 6px;border:1px solid <%- bc %>;text-align:<%- align %>;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;<%- fontStyle %>"><%= text %></td>
 </script>
 
 <script type="text/vja-tpl" id="wp-tpl-datagrid-tr">

@@ -10,6 +10,7 @@ import { getEventField, isFormFieldKey, appEventNames } from "../shared/event-fi
 import { createGridModel, parseTsvGrid, toTsvGrid } from "../shared/datagrid-model";
 import { buildSortView } from "../shared/datagrid-sort";
 import { buildFilterView, distinctValues } from "../shared/datagrid-filter";
+import { parseColumnDefs, formatCellValue } from "../shared/datagrid-columns";
 
 // ウィジェットのイベントJSを生成
 // appEvents: アプリ共通ホットキー（"HotKey:F1"等）用。全フォームへ同じ登録を埋め込む（フォーム側の同じキーが優先）
@@ -129,12 +130,11 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push("  window._vjaBuildSortView = " + buildSortView.toString() + ";");
         lines.push("  window._vjaBuildFilterView = " + buildFilterView.toString() + ";");
         lines.push("  window._vjaDistinctValues = " + distinctValues.toString() + ";");
+        lines.push("  window._vjaParseColumnDefs = " + parseColumnDefs.toString() + ";");
+        lines.push("  window._vjaFormatCell = " + formatCellValue.toString() + ";");
         lines.push(`  window._buildDatagridHtml = function(el, rows, options) {`);
         lines.push(`    options = options || {};`);
-        lines.push(`    const colDefs = (el.dataset.columns || "").split(/[\\n;]/).filter(function(s) { return s.trim(); }).map(function(c) {`);
-        lines.push(`      const parts = c.trim().split(":");`);
-        lines.push(`      return { label: parts[0] || "", width: parseInt(parts[1]) || 20, displayName: parts[2] || "" };`);
-        lines.push(`    });`);
+        lines.push(`    const colDefs = window._vjaParseColumnDefs(el.dataset.columns || "");`);
         lines.push(`    const bc = el.dataset.borderColor || "#cccccc";`);
         lines.push(`    const hbg = el.dataset.headerBg || "#4a4a6a";`);
         lines.push(`    const hfg = el.dataset.headerFg || "#ffffff";`);
@@ -151,12 +151,13 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         // 書き込み可能モード（編集可=はい）: 値のモデルを作る。setData し直すたびに、選択・編集・履歴・変更の印をリセットする
         lines.push(`    const editable = el.dataset.editable === "1";`);
         lines.push(`    const model = editable ? window._vjaCreateGridModel(allRows) : null;`);
-        lines.push(`    el._vjaModel = model; el._vjaSel = null; el._vjaAnchor = null; el._vjaSelTd = null; el._vjaDrag = false; el._vjaEdit = null; el._vjaExtra = 0; el._vjaTds = {};`);
+        lines.push(`    el._vjaModel = model; el._vjaSel = null; el._vjaAnchor = null; el._vjaSelTd = null; el._vjaDrag = false; el._vjaEdit = null; el._vjaExtra = 0; el._vjaTds = {}; el._vjaSelRow = null;`);
         lines.push(`    if (editable) { el.style.outline = "none"; }`);
         lines.push(`    const fontFamily = el.dataset.fontFamily || "";`);
         lines.push(`    const fontWeight = el.dataset.fontBold || "normal";`);
         lines.push(`    const fontStyle = (fontFamily ? "font-family:" + fontFamily + ";" : "") + "font-weight:" + fontWeight + ";";`);
         lines.push(`    const sortable = el.dataset.sortable === "1";`);
+        lines.push(`    const resizable = el.dataset.resizable === "1";`);
         lines.push(`    const showCount = el.dataset.showCount === "1";`);
         lines.push(`    const filterable = el.dataset.filterable === "1";`);
         lines.push(`    el._vjaFilter = filterable ? (el._vjaFilter || { cols: {}, quick: "" }) : { cols: {}, quick: "" };`);
@@ -172,18 +173,29 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`      const ths = [];`);
         lines.push(`      colDefs.forEach(function(cd) {`);
         lines.push(`        const th = document.createElement("th");`);
-        lines.push(`        th.style.cssText = thStyle + ";width:" + cd.width + "%";`);
+        lines.push(`        const fixedW = el._vjaColW && el._vjaColW[cd.label.toLowerCase()];`);
+        lines.push(`        th.style.cssText = thStyle + (cd.align ? ";text-align:" + cd.align : "") + ";width:" + (fixedW ? fixedW + "px" : cd.width + "%");`);
         // 絞り込み可の時は、見出しを「文字(span)＋▾(span)」にする（▾のクリックは並べ替え・HeaderClickを出さない）
         lines.push(`        let lab = th, btn = null;`);
-        lines.push(`        if (!filterable) th.textContent = cd.displayName || cd.label;`);
+        lines.push(`        if (!filterable && !resizable) th.textContent = cd.displayName || cd.label;`);
         lines.push(`        else {`);
         lines.push(`          lab = document.createElement("span"); lab.textContent = cd.displayName || cd.label; th.appendChild(lab);`);
-        lines.push(`          if (cd.label.toLowerCase() !== "no") {`);
+        lines.push(`          if (filterable && cd.label.toLowerCase() !== "no") {`);
         lines.push(`            btn = document.createElement("span"); btn.textContent = "\u25BE"; btn.title = "絞り込み";`);
         lines.push(`            btn.style.cssText = "cursor:pointer;margin-left:6px;padding:0 3px";`);
         lines.push(`            (function(colName, b) { b.addEventListener("click", function(e) { e.stopPropagation(); if (el._vjaApi) el._vjaApi.openFilter(colName, b); }); })(cd.label, btn);`);
         lines.push(`            th.appendChild(btn);`);
         lines.push(`          }`);
+        lines.push(`        }`);
+        // 列幅変更可: 見出しの右端を掴んでドラッグ（見出しのクリック＝並べ替え・HeaderClickは出さない）
+        lines.push(`        if (resizable) {`);
+        lines.push(`          th.style.position = "relative";`);
+        lines.push(`          const hd = document.createElement("span");`);
+        lines.push(`          hd.title = "ドラッグで列の幅を変える";`);
+        lines.push(`          hd.style.cssText = "position:absolute;top:0;right:0;width:6px;height:100%;cursor:col-resize";`);
+        lines.push(`          hd.addEventListener("click", function(e) { e.stopPropagation(); });`);
+        lines.push(`          hd.addEventListener("mousedown", function(e) { el._vjaStartResize(e, cd.label.toLowerCase()); });`);
+        lines.push(`          th.appendChild(hd);`);
         lines.push(`        }`);
         lines.push(`        ths.push({ th: th, cd: cd, lab: lab, btn: btn });`);
         lines.push(`        th.style.cursor = "pointer";`);
@@ -200,6 +212,24 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`      });`);
         lines.push(`      thead.innerHTML = "";`);
         lines.push(`      thead.appendChild(headerRow);`);
+        // 列幅のドラッグ変更。幅（px）は el._vjaColW に覚える（setDataをまたいで保つ。保存はしない＝再実行で定義値に戻る）。
+        // 初めて掴んだ時に全列を今のpx幅に固定し、掴んだ列だけを増減する（表全体の幅が変わり、足りない分は横スクロール）
+        lines.push(`      el._vjaApplyColW = function() {`);
+        lines.push(`        const w = el._vjaColW, tbl = el.querySelector("table");`);
+        lines.push(`        if (!w || !tbl) return;`);
+        lines.push(`        let sum = 0;`);
+        lines.push(`        ths.forEach(function(t) { const px = w[t.cd.label.toLowerCase()]; if (px) { t.th.style.width = px + "px"; sum += px; } });`);
+        lines.push(`        tbl.style.width = sum + "px";`);
+        lines.push(`      };`);
+        lines.push(`      el._vjaStartResize = function(e, key) {`);
+        lines.push(`        e.preventDefault(); e.stopPropagation();`);
+        lines.push(`        if (!el._vjaColW) { el._vjaColW = {}; ths.forEach(function(t) { el._vjaColW[t.cd.label.toLowerCase()] = t.th.getBoundingClientRect().width; }); }`);
+        lines.push(`        const x0 = e.clientX, w0 = el._vjaColW[key];`);
+        lines.push(`        const move = function(ev) { el._vjaColW[key] = Math.max(24, w0 + ev.clientX - x0); el._vjaApplyColW(); };`);
+        lines.push(`        const up = function() { document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up); if (el._vjaPaint) el._vjaPaint(); };`);
+        lines.push(`        document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);`);
+        lines.push(`      };`);
+        lines.push(`      if (el._vjaColW) el._vjaApplyColW();`);
         // 並べ替えの印（▲昇順 ▼降順。複数列は番号付き）。見出しクリックのたびに付け替える
         lines.push(`      el._vjaMarkSort = function() {`);
         lines.push(`        ths.forEach(function(t) {`);
@@ -277,6 +307,11 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         const val = dbKey != null ? row[dbKey] : "";
         return val == null ? "" : String(val);
       };
+      // 表示用の文字列（列に書式があれば、数値を整える。値は変えない）。編集を始める時・コピーは、cellTextの元の値
+      const cellShow = function(row, cd, i) {
+        const t = cellText(row, cd, i);
+        return (cd.format && cd.label.toLowerCase() !== "no") ? window._vjaFormatCell(t, cd.format) : t;
+      };
       // ── 選択（基準 el._vjaAnchor と 現在位置 el._vjaSel の2点が作る長方形） ──
       const rng = function() {
         const a = el._vjaAnchor || el._vjaSel, s = el._vjaSel;
@@ -291,7 +326,8 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           const p = key.split("|"), r = Number(p[0]), c = Number(p[1]);
           const inR = !!g && r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2;
           const dirty = model.isDirty(dRow(r), colDefs[c].label);
-          td.style.background = inR ? "#dbeafe" : (dirty ? "#fff3bf" : "");
+          const inRow = !!g && r >= g.r1 && r <= g.r2;
+          td.style.background = inR ? "#dbeafe" : (dirty ? "#fff3bf" : (inRow ? "#eff6ff" : ""));
           const act = !!el._vjaSel && el._vjaSel.r === r && el._vjaSel.c === c;
           td.style.outline = act ? "2px solid #3b82f6" : "";
           td.style.outlineOffset = act ? "-2px" : "";
@@ -306,6 +342,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           }
         });
       };
+      el._vjaPaint = paint;
       const reveal = function(r) {
         const top = headH + r * rowH, bottom = top + rowH;
         if (top < el.scrollTop + headH) el.scrollTop = top - headH;
@@ -425,12 +462,18 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           const di = dRow(i);
           const row = allRows[di] || {};
           const tr = document.createElement("tr");
-          tr.style.background = i % 2 === 0 ? rowBg : rowAltBg;
+          // 読み取り専用では、クリックした行（元データの行 di）を薄い青で強調する（編集可は、セルの選択が強調を担う）
+          tr._di = di; tr._base = i % 2 === 0 ? rowBg : rowAltBg;
+          tr.style.background = (!model && el._vjaSelRow === di) ? "#dbeafe" : tr._base;
           tr.style.color = rowFg;
           tr.style.cursor = "pointer";
           (function(rowIdx) {
             tr.addEventListener("click", function(e) {
               e.stopPropagation();
+              if (!model) {
+                el._vjaSelRow = dRow(rowIdx);
+                Array.from(tbody.children).forEach(function(t) { if (t._di != null) t.style.background = el._vjaSelRow === t._di ? "#dbeafe" : t._base; });
+              }
               const td = e.target.closest("td");
               const colIdx = td ? Array.from(td.parentNode.children).indexOf(td) : 0;
               const _rcEventData = { type: "rowClick", row: dRow(rowIdx), column: colDefs[colIdx] ? colDefs[colIdx].label : colIdx };
@@ -440,8 +483,8 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           })(i);
           colDefs.forEach(function(cd, ci) {
             const td = document.createElement("td");
-            td.style.cssText = tdStyle;
-            td.textContent = cellText(row, cd, i);
+            td.style.cssText = tdStyle + (cd.align ? "text-align:" + cd.align + ";" : "");
+            td.textContent = cellShow(row, cd, i);
             td.title = td.textContent;
             if (model && !isNoCol(ci)) {
               td._r = i; td._c = ci;

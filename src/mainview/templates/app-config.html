@@ -36,6 +36,8 @@
 <td><input type="text" value="<%= label %>" <%- attrLabel %> placeholder="カラム名"></td>
 <td><input type="text" value="<%= displayName %>" <%- attrDisplayName %> placeholder="表示名（省略可）"></td>
 <td><input type="number" value="<%= width %>" <%- attrWidth %> style="width:70px" min="1" max="100"></td>
+<td><select <%- attrAlign %>><%- alignOpts %></select></td>
+<td><select <%- attrFormat %>><%- formatOpts %></select></td>
 <td style="white-space:nowrap">
 <button class="del-btn" <%- attrInsert %> title="この行の前に挿入" style="margin-right:2px">＋</button>
 <button class="del-btn" <%- attrDel %> title="削除">✕</button>

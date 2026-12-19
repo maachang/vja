@@ -509,7 +509,7 @@ const WIDGET_DEFS = {
             fontSize: 12, fontFamily: "", fontBold: false,
             rowHeight: 24, headerHeight: 28,
             editable: false,
-            sortable: false, filterable: false, showCount: false,
+            sortable: false, filterable: false, showCount: false, resizable: false,
             visible: true, description: "",
         },
         events: ["Load", "Click", "RowClick", "HeaderClick", "CellChange"],
@@ -531,6 +531,7 @@ const WIDGET_DEFS = {
             { sep: "表示" },
             { k: "sortable", lb: "並べ替え可", t: "bool" },
             { k: "filterable", lb: "絞り込み可", t: "bool" },
+            { k: "resizable", lb: "列幅変更可", t: "bool" },
             { k: "showCount", lb: "件数表示", t: "bool" },
             ...PP_TAIL,
         ],
@@ -540,7 +541,9 @@ const WIDGET_DEFS = {
                 const label = parts[0] || ("列" + (ci + 1));
                 const width = parseInt(parts[1]) || 20;
                 const displayName = parts[2] || "";
-                return { key: "col" + ci, label, width, displayName };
+                const a = (parts[3] || "").trim();
+                const align = a === "右" ? "right" : a === "中" ? "center" : "left";
+                return { key: "col" + ci, label, width, displayName, align };
             });
             const hbg = p.headerBg || "#4a4a6a";
             const hfg = p.headerFg || "#ffffff";
@@ -555,14 +558,14 @@ const WIDGET_DEFS = {
             const fontStyle = (ff ? `font-family:${ff};` : "") + `font-weight:${fw};`;
 
             const headerCells = cols.map(c => render("wp-tpl-datagrid-th", {
-                width: c.width, bc, fontStyle, label: c.displayName || c.label,
+                width: c.width, bc, fontStyle, align: c.align, label: c.displayName || c.label,
             })).join("");
 
             const rows = [];
             for (let r = 0; r < 5; r++) {
                 const bg2 = r % 2 === 0 ? rbg : rabg;
                 const cells = cols.map(c => render("wp-tpl-datagrid-td", {
-                    bc, fontStyle, text: r === 0 ? "(データ)" : "",
+                    bc, fontStyle, align: c.align, text: r === 0 ? "(データ)" : "",
                 })).join("");
                 rows.push(render("wp-tpl-datagrid-tr", { bg: bg2, fg: rfg, cells }));
             }
