@@ -167,6 +167,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`    const showCount = el.dataset.showCount === "1";`);
         // 先頭列の固定（左からN列。見出し・本文・集計行を position:sticky で固定し、最後の固定列の右に境目の影を出す）
         lines.push(`    const frozenN = Math.max(0, Math.min(parseInt(el.dataset.frozenCols) || 0, colDefs.length));`);
+        lines.push(`    const csvExport = el.dataset.csvExport === "1";`);
         lines.push(`    const edgeSh = "3px 0 3px -2px rgba(0,0,0,.3)";`);
         lines.push(`    const filterable = el.dataset.filterable === "1";`);
         lines.push(`    el._vjaFilter = filterable ? (el._vjaFilter || { cols: {}, quick: "" }) : { cols: {}, quick: "" };`);
@@ -308,6 +309,19 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           el._vjaCountEl = box; el._vjaCountSp = sp;
         }
         countEl = el._vjaCountEl;
+      }
+      // CSV出力ボタン（左下。「N 件」と同じ作り）。押すと el._vjaExportCsv（setDataのたびに最新の関数へ付け替える）を呼ぶ
+      if (csvExport && !el._vjaCsvBox) {
+        const cbox = document.createElement("div");
+        cbox.style.cssText = "position:sticky;bottom:0;height:0;overflow:visible;pointer-events:none";
+        const cb = document.createElement("span");
+        cb.textContent = "CSV"; cb.title = "表をCSVファイルに書き出す";
+        cb.style.cssText = "position:absolute;left:4px;bottom:" + (footH + 2) + "px;background:rgba(255,255,255,.88);color:#333;border:1px solid #999;font:11px sans-serif;padding:1px 8px;cursor:pointer;pointer-events:auto;user-select:none";
+        cb.addEventListener("click", function(e) { e.stopPropagation(); if (el._vjaExportCsv) el._vjaExportCsv(); });
+        cb.addEventListener("mousedown", function(e) { e.stopPropagation(); });
+        cbox.appendChild(cb);
+        el.appendChild(cbox);
+        el._vjaCsvBox = cbox;
       }
       let vis = null;
       // 絞り込み → 並べ替えの順に、表示する行を決める
@@ -589,6 +603,26 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         });
         tfoot.innerHTML = ""; tfoot.appendChild(tr);
       };
+      // CSV書き出し（既存の vja.io.saveCsv を使う。ネイティブの保存ダイアログ・BOM付きUTF-8）。
+      // 範囲選択が2セル以上ならその範囲、それ以外は全体。今の並び・絞り込みのまま、値は書式を掛けない元の文字列。0件でも見出しだけは出す
+      const exportCsv = function() {
+        const g = model ? rng() : null;
+        const multi = !!g && ((g.r2 - g.r1) + (g.c2 - g.c1)) > 0;
+        const c1 = multi ? g.c1 : 0, c2 = multi ? g.c2 : colDefs.length - 1;
+        const r1 = multi ? g.r1 : 0, r2 = multi ? Math.min(g.r2, dLen() - 1) : dLen() - 1;
+        const head = [], body = [];
+        for (let ci = c1; ci <= c2; ci++) head.push(colDefs[ci].displayName || colDefs[ci].label);
+        for (let s = r1; s <= r2; s++) {
+          const row = allRows[dRow(s)] || {}, line = [];
+          for (let ci = c1; ci <= c2; ci++) line.push(cellText(row, colDefs[ci], s));
+          body.push(line);
+        }
+        if (window.vja && vja.io && vja.io.saveCsv) {
+          if (body.length) vja.io.saveCsv(body, (el.id || "grid") + ".csv", head);
+          else vja.io.saveCsv([head], (el.id || "grid") + ".csv");
+        }
+      };
+      el._vjaExportCsv = exportCsv;
       // 固定列の左端 left を、見出しの実測幅の累積で決めて、見出し・描いている本文の行・集計行のセルへ付ける
       const applyFrozen = function() {
         if (!frozenN) return;
