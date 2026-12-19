@@ -11,6 +11,7 @@ import { createGridModel, parseTsvGrid, toTsvGrid } from "../shared/datagrid-mod
 import { buildSortView } from "../shared/datagrid-sort";
 import { buildFilterView, distinctValues } from "../shared/datagrid-filter";
 import { parseColumnDefs, formatCellValue } from "../shared/datagrid-columns";
+import { parseColumnRules, validateCell } from "../shared/datagrid-rules";
 
 // ウィジェットのイベントJSを生成
 // appEvents: アプリ共通ホットキー（"HotKey:F1"等）用。全フォームへ同じ登録を埋め込む（フォーム側の同じキーが優先）
@@ -132,9 +133,12 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push("  window._vjaDistinctValues = " + distinctValues.toString() + ";");
         lines.push("  window._vjaParseColumnDefs = " + parseColumnDefs.toString() + ";");
         lines.push("  window._vjaFormatCell = " + formatCellValue.toString() + ";");
+        lines.push("  window._vjaParseColumnRules = " + parseColumnRules.toString() + ";");
+        lines.push("  window._vjaValidateCell = " + validateCell.toString() + ";");
         lines.push(`  window._buildDatagridHtml = function(el, rows, options) {`);
         lines.push(`    options = options || {};`);
         lines.push(`    const colDefs = window._vjaParseColumnDefs(el.dataset.columns || "");`);
+        lines.push(`    const rules = window._vjaParseColumnRules(el.dataset.rules || "");`);
         lines.push(`    const bc = el.dataset.borderColor || "#cccccc";`);
         lines.push(`    const hbg = el.dataset.headerBg || "#4a4a6a";`);
         lines.push(`    const hfg = el.dataset.headerFg || "#ffffff";`);
@@ -252,11 +256,28 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
       const OVER = 5;
       const isNoCol = function(ci) { return !!colDefs[ci] && colDefs[ci].label.toLowerCase() === "no"; };
       const editCols = colDefs.map(function(cd, ci) { return ci; }).filter(function(ci) { return !isNoCol(ci); });
+      // 列の規則（datagrid-rules.ts）。編集不可の列は、打ち込み・貼り付け・削除から飛ばす（選択とコピーはできる）
+      const ruleOf = function(ci) { return colDefs[ci] ? rules[colDefs[ci].label.toLowerCase()] : null; };
+      const isLocked = function(ci) { const r = ruleOf(ci); return isNoCol(ci) || !!(r && r.readonly); };
+      // セルの検証（書き込み可能モードの時だけ）。全列が空の行は対象にしない（使っていない空行が、必須で全部エラーになるのを避ける）
+      const rowUsed = function(di) { return colDefs.some(function(cd, ci) { return !isNoCol(ci) && String(model.get(di, cd.label)) !== ""; }); };
+      const cellErr = function(di, ci) {
+        if (!model || isNoCol(ci)) return "";
+        const r = ruleOf(ci);
+        if (!r || !rowUsed(di)) return "";
+        return window._vjaValidateCell(model.get(di, colDefs[ci].label), r);
+      };
       const firstCol = editCols.length ? editCols[0] : 0;
       const lastCol = editCols.length ? editCols[editCols.length - 1] : 0;
       // CellChange は、1回の操作（編集・貼り付け・削除・Undo/Redo）につき1回だけ出す。全部のセルは changes に入る（_vjaRun は同じイベントの連続発火を止めるため）
-      const fire = function(changes) {
-        if (!changes || !changes.length) return;
+      const fire = function(changes0) {
+        if (!changes0 || !changes0.length) return;
+        // 検証エラーのセルには error（理由）を足す。モデルの履歴を汚さないよう、写しを作って足す
+        const changes = changes0.map(function(c) {
+          const ci = colDefs.findIndex(function(cd) { return cd.label.toLowerCase() === String(c.column).toLowerCase(); });
+          const er = ci >= 0 ? cellErr(c.row, ci) : "";
+          return er ? Object.assign({}, c, { error: er }) : c;
+        });
         const c0 = changes[0];
         _vjaRun(el.id, "CellChange", null, { type: "cellChange", row: c0.row, column: c0.column, value: c0.value, oldValue: c0.oldValue, changes: changes });
       };
@@ -321,6 +342,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
       const focusProxy = function() { if (el._vjaProxy) { try { el._vjaProxy.focus({ preventScroll: true }); } catch (x) { el._vjaProxy.focus(); } } };
       const paint = function() {
         const g = rng();
+        let tipTd = null;
         Object.keys(el._vjaTds).forEach(function(key) {
           const td = el._vjaTds[key];
           const p = key.split("|"), r = Number(p[0]), c = Number(p[1]);
@@ -333,6 +355,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           td.style.outlineOffset = act ? "-2px" : "";
           if (act) {
             el._vjaSelTd = td;
+            tipTd = td;
             if (el._vjaProxy && td.getBoundingClientRect) {
               // 見えない入力欄を、選択セルの位置へ置く（日本語入力の候補窓がセルの近くに出る）
               const tr0 = td.getBoundingClientRect(), er = el.getBoundingClientRect();
@@ -341,6 +364,17 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
             }
           }
         });
+        // 選択中のセルが検証エラーなら、セルの下に理由の吹き出しを出す（行の高さは固定なので、行ごとの欄は取れない）
+        const tip = el._vjaTip;
+        if (tip) {
+          if (tipTd && tipTd._err && !el._vjaEdit && tipTd.getBoundingClientRect) {
+            const tr1 = tipTd.getBoundingClientRect(), er1 = el.getBoundingClientRect();
+            tip.textContent = "\u26A0 " + tipTd._err;
+            tip.style.left = (tr1.left - er1.left + el.scrollLeft) + "px";
+            tip.style.top = (tr1.top - er1.top + el.scrollTop + rowH) + "px";
+            tip.style.display = "block";
+          } else tip.style.display = "none";
+        }
       };
       el._vjaPaint = paint;
       const reveal = function(r) {
@@ -388,7 +422,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         return inp;
       };
       const startEdit = function(r, c, initial) {
-        if (!model || el._vjaEdit || isNoCol(c)) return;
+        if (!model || el._vjaEdit || isLocked(c)) return;
         el._vjaSel = { r: r, c: c };
         if (!el._vjaAnchor) el._vjaAnchor = { r: r, c: c };
         el._vjaEdit = { r: r, c: c, value: initial };
@@ -409,7 +443,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
       const clearRange = function() {
         const g = rng(); const list = [];
         if (!g) return;
-        for (let r = g.r1; r <= Math.min(g.r2, dLen() - 1); r++) for (let c = g.c1; c <= g.c2; c++) if (!isNoCol(c)) list.push({ r: dRow(r), label: colDefs[c].label, v: "" });
+        for (let r = g.r1; r <= Math.min(g.r2, dLen() - 1); r++) for (let c = g.c1; c <= g.c2; c++) if (!isLocked(c)) list.push({ r: dRow(r), label: colDefs[c].label, v: "" });
         const res = model.setMany(list);
         renderBody();
         fire(res);
@@ -423,7 +457,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         let maxC = 0;
         m.forEach(function(line, i) { line.forEach(function(v, j) {
           const c = c0 + j;
-          if (c > lastCol || isNoCol(c) || r0 + i >= rowLimit()) return;   // 並べ替え中は、既存の行からはみ出した分を切り捨てる
+          if (c > lastCol || isLocked(c) || r0 + i >= rowLimit()) return;   // 並べ替え中は、既存の行からはみ出した分を切り捨てる
           list.push({ r: dRow(r0 + i), label: colDefs[c].label, v: v });
           if (j > maxC) maxC = j;
         }); });
@@ -489,6 +523,10 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
             if (model && !isNoCol(ci)) {
               td._r = i; td._c = ci;
               el._vjaTds[i + "|" + ci] = td;
+              // 検証エラー: 赤い枠と、理由のツールチップ（値はそのまま受け入れる）
+              const er = cellErr(di, ci);
+              td._err = er;
+              if (er) { td.style.boxShadow = "inset 0 0 0 2px #dc2626"; td.title = "\u26A0 " + er + "\n" + td.title; }
               td.addEventListener("dblclick", function() { startEdit(i, ci, cellText(row, cd, i)); });
               const ed = el._vjaEdit;
               if (ed && ed.r === i && ed.c === ci) { td.textContent = ""; td.style.padding = "0"; ed.input = makeEditor(ed); td.appendChild(ed.input); }
@@ -735,6 +773,13 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         p.addEventListener("paste", function(e) { if (el._vjaApi) el._vjaApi.onPaste(e); });
         el.appendChild(p);
         el._vjaProxy = p;
+      }
+      // 検証エラーの吹き出し（選択中のセルの下に出す）
+      if (model && !el._vjaTip) {
+        const tp = document.createElement("div");
+        tp.style.cssText = "position:absolute;left:0;top:0;display:none;z-index:3;background:#fef2f2;color:#b91c1c;border:1px solid #dc2626;font:11px sans-serif;padding:1px 6px;white-space:nowrap;pointer-events:none";
+        el.appendChild(tp);
+        el._vjaTip = tp;
       }
       renderBody();
     }

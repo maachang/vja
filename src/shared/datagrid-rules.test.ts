@@ -1,0 +1,70 @@
+import { describe, expect, test } from "bun:test";
+import { parseColumnRules, validateCell } from "./datagrid-rules";
+
+describe("parseColumnRules", () => {
+    test("1行1列。列名は小文字で引く", () => {
+        const r = parseColumnRules("金額: 必須, 数値, 範囲=0..1000000\nName: 長さ=10\n備考: 編集不可");
+        expect(r["金額"]).toEqual({ required: true, type: "数値", min: 0, max: 1000000, maxLen: null, readonly: false });
+        expect(r["name"].maxLen).toBe(10);
+        expect(r["備考"].readonly).toBe(true);
+    });
+    test("範囲は片側だけでもよい。小数も読む", () => {
+        const r = parseColumnRules("a: 範囲=0.5..\nb: 範囲=..100\nc: 範囲=-1.5..1.5");
+        expect([r.a.min, r.a.max]).toEqual([0.5, null]);
+        expect([r.b.min, r.b.max]).toEqual([null, 100]);
+        expect([r.c.min, r.c.max]).toEqual([-1.5, 1.5]);
+    });
+    test("知らない規則・「:」の無い行・空は無視する", () => {
+        const r = parseColumnRules("x: 選択=A|B, チェック, 必須\nただの文\n\n: 必須");
+        expect(Object.keys(r)).toEqual(["x"]);
+        expect(r.x.required).toBe(true);
+        expect(parseColumnRules("")).toEqual({});
+        expect(parseColumnRules(undefined as any)).toEqual({});
+    });
+    test("同じ列を複数行に分けて書ける", () => {
+        const r = parseColumnRules("a: 必須\na: 整数");
+        expect(r.a.required).toBe(true);
+        expect(r.a.type).toBe("整数");
+    });
+});
+
+describe("validateCell", () => {
+    const rule = (s: string) => parseColumnRules("x: " + s).x;
+    test("規則が無ければ常に通る", () => {
+        expect(validateCell("abc", null)).toBe("");
+    });
+    test("必須: 空と空白だけはエラー。必須でなければ空は通る", () => {
+        expect(validateCell("", rule("必須"))).toBe("必須です");
+        expect(validateCell("  ", rule("必須"))).toBe("必須です");
+        expect(validateCell("", rule("数値"))).toBe("");
+        expect(validateCell(null, rule("必須"))).toBe("必須です");
+    });
+    test("数値・整数（桁区切りのカンマは除いて判定）", () => {
+        expect(validateCell("12.5", rule("数値"))).toBe("");
+        expect(validateCell("1,234", rule("数値"))).toBe("");
+        expect(validateCell("abc", rule("数値"))).toBe("数値を入力してください");
+        expect(validateCell("12.5", rule("整数"))).toBe("整数を入力してください");
+        expect(validateCell("-3", rule("整数"))).toBe("");
+        expect(validateCell(5, rule("整数"))).toBe("");
+    });
+    test("範囲（型の指定が無くても数値として比べる）", () => {
+        expect(validateCell("50", rule("範囲=0..100"))).toBe("");
+        expect(validateCell("101", rule("範囲=0..100"))).toBe("0〜100の範囲で入力してください");
+        expect(validateCell("-1", rule("範囲=0.."))).toBe("0以上で入力してください");
+        expect(validateCell("9", rule("範囲=..5"))).toBe("5以下で入力してください");
+        expect(validateCell("x", rule("範囲=0..5"))).toBe("数値を入力してください");
+    });
+    test("長さ", () => {
+        expect(validateCell("abcde", rule("長さ=5"))).toBe("");
+        expect(validateCell("abcdef", rule("長さ=5"))).toBe("5文字以内で入力してください");
+    });
+    test("日付（YYYY-MM-DD、実在する日だけ）", () => {
+        expect(validateCell("2026-12-19", rule("日付"))).toBe("");
+        expect(validateCell("2024-02-29", rule("日付"))).toBe("");
+        expect(validateCell("2026-02-29", rule("日付"))).toBe("存在しない日付です");
+        expect(validateCell("2026/12/19", rule("日付"))).toBe("日付（YYYY-MM-DD）で入力してください");
+    });
+    test("先頭ゼロの文字列も、数値として通るだけで値は変えない", () => {
+        expect(validateCell("00123", rule("整数"))).toBe("");
+    });
+});
