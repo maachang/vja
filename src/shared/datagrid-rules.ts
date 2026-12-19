@@ -2,7 +2,8 @@
 // 実行時JSへは、各関数の本文を文字列として埋め込む（events-js.ts）ため、外部の変数・importに依存しないこと。
 // 書き方: 1行が1列。「列名: 規則, 規則…」（列名は大文字小文字を区別しない。区切りは半角の「:」と「,」）
 //   必須 / 数値 / 整数 / 日付（YYYY-MM-DD）/ 範囲=最小..最大（片側は省略可。数値として比べる）/ 長さ=最大文字数 / 編集不可
-//   知らない規則は無視する（選択・チェック・色は、後の段階で足す）
+//   選択=A|B|C（プルダウン。区切りは「|」。選択肢に「,」は使えない）/ チェック（チェックボックス。値は true か空）
+//   知らない規則は無視する（色は、後の段階で足す）
 export const parseColumnRules = (text: string) => {
     const out: Record<string, any> = {};
     String(text || "").split("\n").forEach((line) => {
@@ -10,16 +11,20 @@ export const parseColumnRules = (text: string) => {
         if (i <= 0) return;
         const key = line.slice(0, i).trim().toLowerCase();
         if (!key) return;
-        const r = out[key] || (out[key] = { required: false, type: "", min: null, max: null, maxLen: null, readonly: false });
+        const r = out[key] || (out[key] = { required: false, type: "", min: null, max: null, maxLen: null, readonly: false, choices: null, check: false });
         line.slice(i + 1).split(",").forEach((tok) => {
             const t = tok.trim();
             if (t === "必須") r.required = true;
             else if (t === "数値" || t === "整数" || t === "日付") r.type = t;
             else if (t === "編集不可") r.readonly = true;
+            else if (t === "チェック") r.check = true;
             else {
-                const m = /^(範囲|長さ)\s*=\s*(.*)$/.exec(t);
+                const m = /^(範囲|長さ|選択)\s*=\s*(.*)$/.exec(t);
                 if (!m) return;
-                if (m[1] === "長さ") {
+                if (m[1] === "選択") {
+                    const ch = m[2].split("|").map((x) => x.trim()).filter((x) => x !== "");
+                    if (ch.length) r.choices = ch;
+                } else if (m[1] === "長さ") {
                     const n = parseInt(m[2]);
                     if (n > 0) r.maxLen = n;
                 } else {
@@ -40,6 +45,8 @@ export const validateCell = (value: any, rule: any): string => {
     const t = s.trim();
     if (t === "") return rule.required ? "必須です" : "";
     if (rule.maxLen != null && s.length > rule.maxLen) return rule.maxLen + "文字以内で入力してください";
+    if (rule.check) return s === "true" ? "" : "チェック（true）か空にしてください";
+    if (rule.choices && rule.choices.indexOf(s) < 0) return "リストの中から選んでください";
     if (rule.type === "日付") {
         const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
         if (!m) return "日付（YYYY-MM-DD）で入力してください";

@@ -4,7 +4,7 @@ import { parseColumnRules, validateCell } from "./datagrid-rules";
 describe("parseColumnRules", () => {
     test("1行1列。列名は小文字で引く", () => {
         const r = parseColumnRules("金額: 必須, 数値, 範囲=0..1000000\nName: 長さ=10\n備考: 編集不可");
-        expect(r["金額"]).toEqual({ required: true, type: "数値", min: 0, max: 1000000, maxLen: null, readonly: false });
+        expect(r["金額"]).toEqual({ required: true, type: "数値", min: 0, max: 1000000, maxLen: null, readonly: false, choices: null, check: false });
         expect(r["name"].maxLen).toBe(10);
         expect(r["備考"].readonly).toBe(true);
     });
@@ -20,6 +20,14 @@ describe("parseColumnRules", () => {
         expect(r.x.required).toBe(true);
         expect(parseColumnRules("")).toEqual({});
         expect(parseColumnRules(undefined as any)).toEqual({});
+    });
+    test("選択（|区切り）とチェック", () => {
+        const r = parseColumnRules("a: 選択=A| B |C|, 必須\nb: チェック, 編集不可\nc: 選択=");
+        expect(r.a.choices).toEqual(["A", "B", "C"]);
+        expect(r.a.required).toBe(true);
+        expect(r.b.check).toBe(true);
+        expect(r.b.readonly).toBe(true);
+        expect(r.c.choices).toBe(null);
     });
     test("同じ列を複数行に分けて書ける", () => {
         const r = parseColumnRules("a: 必須\na: 整数");
@@ -63,6 +71,22 @@ describe("validateCell", () => {
         expect(validateCell("2024-02-29", rule("日付"))).toBe("");
         expect(validateCell("2026-02-29", rule("日付"))).toBe("存在しない日付です");
         expect(validateCell("2026/12/19", rule("日付"))).toBe("日付（YYYY-MM-DD）で入力してください");
+    });
+    test("選択: リスト外はエラー（大文字小文字・前後の空白も区別）。空は必須でなければ通る", () => {
+        const q = rule("選択=A|B|C");
+        expect(validateCell("A", q)).toBe("");
+        expect(validateCell("D", q)).toBe("リストの中から選んでください");
+        expect(validateCell("a", q)).toBe("リストの中から選んでください");
+        expect(validateCell("", q)).toBe("");
+        expect(validateCell("", rule("選択=A|B, 必須"))).toBe("必須です");
+    });
+    test("チェック: true と空だけが正しい", () => {
+        const q = rule("チェック");
+        expect(validateCell("true", q)).toBe("");
+        expect(validateCell("", q)).toBe("");
+        expect(validateCell("TRUE", q)).toBe("チェック（true）か空にしてください");
+        expect(validateCell("false", q)).toBe("チェック（true）か空にしてください");
+        expect(validateCell("1", q)).toBe("チェック（true）か空にしてください");
     });
     test("先頭ゼロの文字列も、数値として通るだけで値は変えない", () => {
         expect(validateCell("00123", rule("整数"))).toBe("");

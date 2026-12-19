@@ -259,6 +259,9 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
       // 列の規則（datagrid-rules.ts）。編集不可の列は、打ち込み・貼り付け・削除から飛ばす（選択とコピーはできる）
       const ruleOf = function(ci) { return colDefs[ci] ? rules[colDefs[ci].label.toLowerCase()] : null; };
       const isLocked = function(ci) { const r = ruleOf(ci); return isNoCol(ci) || !!(r && r.readonly); };
+      // チェック列（☑/☐。クリックかSpaceで切り替え、文字の編集には入らない）と、選択列（プルダウン）
+      const isCheck = function(ci) { const r = ruleOf(ci); return !!model && !!r && !!r.check; };
+      const choicesOf = function(ci) { const r = ruleOf(ci); return (model && r && r.choices && r.choices.length) ? r.choices : null; };
       // セルの検証（書き込み可能モードの時だけ）。全列が空の行は対象にしない（使っていない空行が、必須で全部エラーになるのを避ける）
       const rowUsed = function(di) { return colDefs.some(function(cd, ci) { return !isNoCol(ci) && String(model.get(di, cd.label)) !== ""; }); };
       const cellErr = function(di, ci) {
@@ -331,6 +334,9 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
       // 表示用の文字列（列に書式があれば、数値を整える。値は変えない）。編集を始める時・コピーは、cellTextの元の値
       const cellShow = function(row, cd, i) {
         const t = cellText(row, cd, i);
+        // チェック列（書き込み可能モードの時だけ）: true は ☑、空は ☐。それ以外の値は、そのまま見せる（検証エラーの印と一緒に見える）
+        const rl = model ? rules[cd.label.toLowerCase()] : null;
+        if (rl && rl.check) return t === "true" ? "\u2611" : (t === "" ? "\u2610" : t);
         return (cd.format && cd.label.toLowerCase() !== "no") ? window._vjaFormatCell(t, cd.format) : t;
       };
       // ── 選択（基準 el._vjaAnchor と 現在位置 el._vjaSel の2点が作る長方形） ──
@@ -353,6 +359,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           const act = !!el._vjaSel && el._vjaSel.r === r && el._vjaSel.c === c;
           td.style.outline = act ? "2px solid #3b82f6" : "";
           td.style.outlineOffset = act ? "-2px" : "";
+          if (td._arrow) td._arrow.style.display = act ? "inline-block" : "none";
           if (act) {
             el._vjaSelTd = td;
             tipTd = td;
@@ -422,7 +429,8 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         return inp;
       };
       const startEdit = function(r, c, initial) {
-        if (!model || el._vjaEdit || isLocked(c)) return;
+        if (!model || el._vjaEdit || isLocked(c) || isCheck(c)) return;
+        closeList();
         el._vjaSel = { r: r, c: c };
         if (!el._vjaAnchor) el._vjaAnchor = { r: r, c: c };
         el._vjaEdit = { r: r, c: c, value: initial };
@@ -468,6 +476,62 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         fire(res);
       };
       const closeMenu = function() { if (el._vjaMenu && el._vjaMenu.parentNode) el._vjaMenu.parentNode.removeChild(el._vjaMenu); el._vjaMenu = null; };
+      // 選択列のリスト（Enter/F2/ダブルクリック/▾で開く。↑↓で動かし、Enterかクリックで確定、Escで閉じる。キーは見えない入力欄が受ける）
+      const closeList = function() { if (el._vjaList && el._vjaList.parentNode) el._vjaList.parentNode.removeChild(el._vjaList); el._vjaList = null; el._vjaListSt = null; };
+      const paintList = function() {
+        const st = el._vjaListSt;
+        if (!st || !el._vjaList) return;
+        Array.from(el._vjaList.children).forEach(function(d, k) { d.style.background = k === st.idx ? "#dbeafe" : ""; });
+      };
+      const commitList = function(v) {
+        const st = el._vjaListSt;
+        if (!st) return;
+        closeList();
+        const res = model.setMany([{ r: dRow(st.r), label: colDefs[st.c].label, v: v }]);
+        renderBody();
+        focusProxy();
+        fire(res);
+      };
+      const openList = function(r, c) {
+        const ch = choicesOf(c);
+        if (!ch || isLocked(c)) return;
+        closeList();
+        const td = el._vjaTds[r + "|" + c];
+        const rc = td && td.getBoundingClientRect ? td.getBoundingClientRect() : { left: 0, bottom: 0 };
+        const cur = String(model.get(dRow(r), colDefs[c].label));
+        const box = document.createElement("div");
+        box.style.cssText = "position:fixed;left:" + (rc.left || 0) + "px;top:" + (rc.bottom || 0) + "px;z-index:99999;background:#fff;color:#000;border:1px solid #999;box-shadow:2px 2px 6px rgba(0,0,0,.3);font:12px sans-serif;min-width:90px;max-height:240px;overflow:auto";
+        ch.forEach(function(v) {
+          const d = document.createElement("div");
+          d.textContent = v;
+          d.style.cssText = "padding:3px 12px;cursor:pointer;white-space:nowrap";
+          d.addEventListener("mousedown", function(ev) { ev.preventDefault(); ev.stopPropagation(); commitList(v); });
+          box.appendChild(d);
+        });
+        document.body.appendChild(box);
+        el._vjaList = box;
+        el._vjaListSt = { r: r, c: c, ch: ch, idx: ch.indexOf(cur) };
+        paintList();
+        setTimeout(function() { document.addEventListener("mousedown", closeList, { once: true }); }, 0);
+      };
+      // チェックの切り替え（true ⇄ 空）。1セル（記号のクリック）と、選択範囲（Space。範囲の左上のチェックセルの反転値に、範囲内のチェックセルを揃える）
+      const toggleCell = function(i, ci) {
+        if (isLocked(ci)) return;
+        const label = colDefs[ci].label, di = dRow(i);
+        const res = model.setMany([{ r: di, label: label, v: String(model.get(di, label)) === "true" ? "" : "true" }]);
+        renderBody();
+        fire(res);
+      };
+      const toggleRange = function() {
+        const g = rng(); const cells = [];
+        if (!g) return;
+        for (let r = g.r1; r <= Math.min(g.r2, rowLimit() - 1); r++) for (let c = g.c1; c <= g.c2; c++) if (isCheck(c) && !isLocked(c)) cells.push({ r: dRow(r), label: colDefs[c].label });
+        if (!cells.length) return;
+        const v = String(model.get(cells[0].r, cells[0].label)) === "true" ? "" : "true";
+        const res = model.setMany(cells.map(function(x) { return { r: x.r, label: x.label, v: v }; }));
+        renderBody();
+        fire(res);
+      };
       const menu = function(x, y) {
         closeMenu();
         const box = document.createElement("div");
@@ -485,6 +549,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         setTimeout(function() { document.addEventListener("mousedown", closeMenu, { once: true }); }, 0);
       };
       const renderBody = function() {
+        closeList();
         const viewH = el.clientHeight || 400;
         const total = vis ? vis.length : (model ? model.extent(viewRowsNow(), el._vjaExtra) : allRows.length);
         const first = Math.max(0, Math.floor((el.scrollTop - headH) / rowH) - OVER);
@@ -517,7 +582,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           })(i);
           colDefs.forEach(function(cd, ci) {
             const td = document.createElement("td");
-            td.style.cssText = tdStyle + (cd.align ? "text-align:" + cd.align + ";" : "");
+            td.style.cssText = tdStyle + (isCheck(ci) ? "text-align:center;" : (cd.align ? "text-align:" + cd.align + ";" : ""));
             td.textContent = cellShow(row, cd, i);
             td.title = td.textContent;
             if (model && !isNoCol(ci)) {
@@ -527,9 +592,28 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
               const er = cellErr(di, ci);
               td._err = er;
               if (er) { td.style.boxShadow = "inset 0 0 0 2px #dc2626"; td.title = "\u26A0 " + er + "\n" + td.title; }
-              td.addEventListener("dblclick", function() { startEdit(i, ci, cellText(row, cd, i)); });
+              td.addEventListener("dblclick", function() { if (isCheck(ci)) return; if (choicesOf(ci)) openList(i, ci); else startEdit(i, ci, cellText(row, cd, i)); });
               const ed = el._vjaEdit;
               if (ed && ed.r === i && ed.c === ci) { td.textContent = ""; td.style.padding = "0"; ed.input = makeEditor(ed); td.appendChild(ed.input); }
+              else if (isCheck(ci) && !isLocked(ci)) {
+                // 記号（☑/☐）だけがクリックに反応する（セルの余白のクリックは、選択だけ）。クリックはRowClickを出さない
+                const sp = document.createElement("span");
+                sp.textContent = td.textContent;
+                sp.style.cssText = "cursor:pointer;padding:0 8px;user-select:none";
+                sp.addEventListener("click", function(ev) { ev.stopPropagation(); toggleCell(i, ci); });
+                td.textContent = "";
+                td.appendChild(sp);
+              } else if (choicesOf(ci) && !isLocked(ci)) {
+                // ▾ は、選択中のセルだけに出す（paintが出し入れする）
+                td.style.position = "relative";
+                const ar = document.createElement("span");
+                ar.textContent = "\u25BE";
+                ar.style.cssText = "position:absolute;right:2px;top:0;line-height:" + rowH + "px;padding:0 4px;font-size:10px;color:#555;background:#e5e7eb;cursor:pointer;display:none";
+                ar.addEventListener("mousedown", function(ev) { ev.stopPropagation(); });
+                ar.addEventListener("click", function(ev) { ev.stopPropagation(); openList(i, ci); });
+                td._arrow = ar;
+                td.appendChild(ar);
+              }
             }
             tr.appendChild(td);
           });
@@ -687,6 +771,19 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         const k = e.key;
         const sh = !!e.shiftKey;
         if (e.isComposing || k === "Process") return;   // 日本語入力の変換中は、確定（compositionend）を待つ
+        // 選択列のリストが開いている間: ↑↓で動かし、Enterで確定、Escで閉じる。他のキーはリストを閉じて、通常どおり動かす
+        if (el._vjaListSt) {
+          const st = el._vjaListSt;
+          if (k === "ArrowDown" || k === "ArrowUp") {
+            e.preventDefault();
+            st.idx = st.idx < 0 ? (k === "ArrowDown" ? 0 : st.ch.length - 1) : Math.max(0, Math.min(st.ch.length - 1, st.idx + (k === "ArrowDown" ? 1 : -1)));
+            paintList();
+            return;
+          }
+          if (k === "Enter") { e.preventDefault(); if (st.idx >= 0) commitList(st.ch[st.idx]); else closeList(); return; }
+          if (k === "Escape") { e.preventDefault(); closeList(); return; }
+          closeList();
+        }
         if (mod && (k === "z" || k === "Z") && !sh) { e.preventDefault(); undo(); }
         else if (mod && (k === "y" || k === "Y" || ((k === "z" || k === "Z") && sh))) { e.preventDefault(); redo(); }
         else if (mod && (k === "a" || k === "A")) {
@@ -707,7 +804,14 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         else if (k === "End") { e.preventDefault(); setSel((el._vjaSel || { r: 0 }).r, lastCol, sh); }
         else if (k === "PageUp") { e.preventDefault(); moveSel(-viewRowsNow(), 0, sh); }
         else if (k === "PageDown") { e.preventDefault(); moveSel(viewRowsNow(), 0, sh); }
-        else if (el._vjaSel && (k === "F2" || k === "Enter")) { e.preventDefault(); startEdit(el._vjaSel.r, el._vjaSel.c, String(model.get(dRow(el._vjaSel.r), colDefs[el._vjaSel.c].label))); }
+        else if (el._vjaSel && (k === "F2" || k === "Enter")) {
+          e.preventDefault();
+          const sc = el._vjaSel.c;
+          if (isCheck(sc)) { /* チェック列は、文字の編集に入らない */ }
+          else if (choicesOf(sc)) openList(el._vjaSel.r, sc);
+          else startEdit(el._vjaSel.r, sc, String(model.get(dRow(el._vjaSel.r), colDefs[sc].label)));
+        }
+        else if (k === " " && el._vjaSel && isCheck(el._vjaSel.c)) { e.preventDefault(); toggleRange(); }
         else if (k === "Delete" || k === "Backspace") { e.preventDefault(); clearRange(); }
       };
       // 打ち始め: 見えない入力欄に入った文字（日本語入力は、確定した文字）で、編集を始める
