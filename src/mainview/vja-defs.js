@@ -512,7 +512,7 @@ const WIDGET_DEFS = {
             sortable: false, filterable: false, showCount: false, resizable: false, frozenCols: 0, csvExport: false, rules: "",
             visible: true, description: "",
         },
-        events: ["Load", "Click", "RowClick", "HeaderClick", "CellChange"],
+        events: ["Load", "Click", "RowClick", "HeaderClick", "CellChange", "RowChange"],
         pdefs: [
             ...PP_POS,
             { sep: "外観" },

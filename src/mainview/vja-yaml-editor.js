@@ -449,7 +449,7 @@ function _isCloudApiCategoryAvailable(key) {
 // 「event」カテゴリを常時有効（OFFにできない）扱いにするイベント名。
 // これらのイベントはvja.event.*（ev.type/getKey()等）を使わないと
 // イベントの中身自体を判別できないため、実質「必須」として扱う。
-const _EVENT_LOCKED_ON_EVENTS = new Set(["KeyDown", "KeyUp", "RowClick", "HeaderClick", "CellChange"]);
+const _EVENT_LOCKED_ON_EVENTS = new Set(["KeyDown", "KeyUp", "RowClick", "HeaderClick", "CellChange", "RowChange"]);
 function isEventCategoryLocked(evName) {
     return _EVENT_LOCKED_ON_EVENTS.has(evName);
 }

@@ -462,8 +462,27 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         const ed = el._vjaEdit;
         if (ed && ed.input) { ed.input.focus(); try { ed.input.setSelectionRange(ed.value.length, ed.value.length); } catch (x) {} }
       };
-      const undo = function() { const res = model.undo(); renderBody(); fire(res); };
-      const redo = function() { const res = model.redo(); renderBody(); fire(res); };
+      // 行の挿入・削除（右クリックメニュー・キー）。並べ替え・絞り込み中（vis がある間）と、選択が無い時は使えない
+      const rowsOpOk = function() { return !!model && !vis && !!el._vjaSel; };
+      // RowChange: type は他のイベントと同じくイベント自身の種類（rowChange）。action が insert / delete、row は先頭の行、count は行数
+      const fireRow = function(op) {
+        _vjaRun(el.id, "RowChange", null, { type: "rowChange", action: op.type, row: op.at, count: op.count });
+      };
+      // kind: "above"（選択行の上へ）/ "below"（下へ）/ "delete"。対象は選択範囲の行すべて（挿入は、選択した行数ぶん足す）
+      const doRows = function(kind) {
+        if (!rowsOpOk()) return;
+        if (el._vjaEdit) endEdit(true);
+        const g = rng(), n = g.r2 - g.r1 + 1;
+        const res = kind === "delete" ? model.deleteRows(g.r1, n) : model.insertRows(kind === "above" ? g.r1 : g.r2 + 1, n);
+        if (!res) return;
+        renderBody();
+        if (res.type === "insert") {   // 足した行を選択する（同じ列の範囲）
+          setSel(res.at, g.c1, false); el._vjaSel = { r: res.at + res.count - 1, c: g.c2 }; paint();
+        } else setSel(Math.min(res.at, Math.max(0, allRows.length - 1)), g.c1, false);
+        fireRow(res);
+      };
+      const undo = function() { const res = model.undo(); renderBody(); fire(res); if (res.rowOp) fireRow(res.rowOp); };
+      const redo = function() { const res = model.redo(); renderBody(); fire(res); if (res.rowOp) fireRow(res.rowOp); };
       const discard = function() { model.discard(); renderBody(); };
       // 選択範囲を、文字列の二次元配列にする（コピー・切り取り用）
       const rangeMatrix = function() {
@@ -562,18 +581,32 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         renderBody();
         fire(res);
       };
-      const menu = function(x, y) {
+      const menu = function(x, y, target) {
         closeMenu();
+        // 右クリックしたセルが今の選択の外なら、そのセルを選び直す（意図しない行への挿入・削除を避ける）
+        const rtd = target && target.closest ? target.closest("td") : null;
+        if (rtd && rtd._r != null) {
+          const g0 = rng();
+          if (!(g0 && rtd._r >= g0.r1 && rtd._r <= g0.r2 && rtd._c >= g0.c1 && rtd._c <= g0.c2)) setSel(rtd._r, rtd._c, false);
+        }
         const box = document.createElement("div");
         box.style.cssText = "position:fixed;left:" + x + "px;top:" + y + "px;z-index:99999;background:#fff;color:#000;border:1px solid #999;box-shadow:2px 2px 6px rgba(0,0,0,.3);font:12px sans-serif;min-width:150px";
-        const items = [["元に戻す  (Ctrl+Z)", model.canUndo(), undo], ["やり直す  (Ctrl+Y)", model.canRedo(), redo], ["変更をすべて破棄", model.hasChanges(), discard]];
+        const items = [["元に戻す  (Ctrl+Z)", model.canUndo(), undo], ["やり直す  (Ctrl+Y)", model.canRedo(), redo], ["変更をすべて破棄", model.hasChanges(), discard], null,
+          ["上に行を挿入  (Ctrl+Shift++)", rowsOpOk(), function() { doRows("above"); }], ["下に行を挿入", rowsOpOk(), function() { doRows("below"); }], ["選択行を削除  (Ctrl+-)", rowsOpOk(), function() { doRows("delete"); }]];
         items.forEach(function(it) {
+          if (!it) { const sp = document.createElement("div"); sp.style.cssText = "border-top:1px solid #ddd;margin:2px 0"; box.appendChild(sp); return; }
           const d = document.createElement("div");
           d.textContent = it[0];
           d.style.cssText = "padding:5px 12px;" + (it[1] ? "cursor:pointer" : "color:#aaa");
           if (it[1]) d.addEventListener("mousedown", function(ev) { ev.preventDefault(); ev.stopPropagation(); closeMenu(); it[2](); });
           box.appendChild(d);
         });
+        if (!rowsOpOk()) {
+          const nt = document.createElement("div");
+          nt.textContent = "\u203B並べ替え・絞り込みを解除すると、行の挿入・削除が使えます";
+          nt.style.cssText = "padding:3px 12px;font-size:11px;color:#888";
+          box.appendChild(nt);
+        }
         document.body.appendChild(box);
         el._vjaMenu = box;
         setTimeout(function() { document.addEventListener("mousedown", closeMenu, { once: true }); }, 0);
@@ -887,6 +920,8 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         }
         if (mod && (k === "z" || k === "Z") && !sh) { e.preventDefault(); undo(); }
         else if (mod && (k === "y" || k === "Y" || ((k === "z" || k === "Z") && sh))) { e.preventDefault(); redo(); }
+        else if (mod && sh && (k === "+" || k === "=") && rowsOpOk()) { e.preventDefault(); doRows("above"); }
+        else if (mod && !sh && k === "-" && rowsOpOk()) { e.preventDefault(); doRows("delete"); }
         else if (mod && (k === "a" || k === "A")) {
           e.preventDefault();
           el._vjaAnchor = { r: 0, c: firstCol };
@@ -959,7 +994,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         el.addEventListener("scroll", function() { if (el._vjaApi) el._vjaApi.onScroll(); });
         el.addEventListener("keydown", function(e) { if (el._vjaApi) el._vjaApi.onFindKey(e); });
         document.addEventListener("mousedown", function(e) { if (el._vjaPanel && el._vjaPanel.contains && !el._vjaPanel.contains(e.target) && el._vjaApi) el._vjaApi.closePanel(); });
-        el.addEventListener("contextmenu", function(e) { if (el._vjaModel && el._vjaApi) { e.preventDefault(); el._vjaApi.menu(e.clientX, e.clientY); } });
+        el.addEventListener("contextmenu", function(e) { if (el._vjaModel && el._vjaApi) { e.preventDefault(); el._vjaApi.menu(e.clientX, e.clientY, e.target); } });
         tbody.addEventListener("mousedown", function(e) { if (el._vjaApi) el._vjaApi.onMouseDown(e); });
         tbody.addEventListener("mouseover", function(e) { if (el._vjaApi) el._vjaApi.onMouseOver(e); });
         document.addEventListener("mouseup", function() { el._vjaDrag = false; });
@@ -1058,8 +1093,8 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
                 // （フォームのLoadと同じ扱い。ウィジェットループはフォームイベント
                 // ループより先に生成されるため、フォームのLoadより必ず先に実行される）。
                 lines.push(`    _vjaRun(${JSON.stringify(w.name)}, ${JSON.stringify(evName)}, null);`);
-            } else if (w.tag === "datagrid" && (evName === "RowClick" || evName === "HeaderClick" || evName === "CellChange")) {
-                // datagridのRowClick/HeaderClick/CellChangeは、行/見出しのクリック処理（_buildDatagridHtml）が
+            } else if (w.tag === "datagrid" && (evName === "RowClick" || evName === "HeaderClick" || evName === "CellChange" || evName === "RowChange")) {
+                // datagridのRowClick/HeaderClick/CellChange/RowChangeは、行/見出しのクリック処理（_buildDatagridHtml）が
                 // row/columnを付けて直接_vjaRunを呼ぶ。DOMのclickとしても登録すると、行・見出し以外
                 // （0件時の空白など）のクリックがイベントデータ無しで届き、ev.column等がundefinedになる
             } else {

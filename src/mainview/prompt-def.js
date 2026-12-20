@@ -405,6 +405,9 @@
             if (eventName === "CellChange") {
                 return "\n- IMPORTANT: This code is for the \"CellChange\" event (an editable datagrid cell was changed by the user). If you call vja.event.get(), ev.type will ALWAYS be exactly 'cellChange', and ev has row (row index), column (column name), value (new value, a string) oldValue, and changes (array of all changed cells {row,column,value,oldValue}; row/column/value/oldValue are the first one). Never use any other value.\n";
             }
+            if (eventName === "RowChange") {
+                return "\n- IMPORTANT: This code is for the \"RowChange\" event (rows of an editable datagrid were inserted or deleted by the user). If you call vja.event.get(), ev.type will ALWAYS be exactly 'rowChange', and ev has action ('insert' or 'delete'), row (index of the first inserted/deleted row) and count (number of rows). Never use any other value.\n";
+            }
             if (eventName === "HeaderClick") {
                 return "\n- IMPORTANT: This code is for the \"HeaderClick\" event. If you call vja.event.get(), ev.type will ALWAYS be exactly 'headerClick'. Never use any other value.\n";
             }

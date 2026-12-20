@@ -432,6 +432,7 @@ function _buildFrontMock(evName, wtag, overrides, widgets, tables) {
     const isRowClickCtx = evName === "RowClick" || (evName === "Click" && wtag === "datagrid");
     const isHeaderClickCtx = evName === "HeaderClick";
     const isCellChangeCtx = evName === "CellChange";
+    const isRowChangeCtx = evName === "RowChange";
     const isKeyCtx = evName === "KeyDown" || evName === "KeyUp";
     function _widgetGetValue(name) {
         if (ov.widgets && Object.prototype.hasOwnProperty.call(ov.widgets, name)) {
@@ -565,6 +566,7 @@ function _buildFrontMock(evName, wtag, overrides, widgets, tables) {
                 if (isRowClickCtx) return { type: "rowClick", row: 0, column: "" };
                 if (isHeaderClickCtx) return { type: "headerClick", column: "" };
                 if (isCellChangeCtx) return { type: "cellChange", row: 0, column: "", value: "", oldValue: "", changes: [] };
+                if (isRowChangeCtx) return { type: "rowChange", action: "insert", row: 0, count: 1 };
                 const t = evName ? evName.charAt(0).toLowerCase() + evName.slice(1) : "";
                 return { type: t };
             },
