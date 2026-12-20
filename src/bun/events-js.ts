@@ -483,7 +483,8 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         inp.addEventListener("input", function() { if (el._vjaEdit === ed) ed.value = inp.value; });
         inp.addEventListener("keydown", function(e) {
           e.stopPropagation();
-          if (e.key === "Enter") { e.preventDefault(); endEdit(true, "down"); }
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); fillEdit(); }
+          else if (e.key === "Enter") { e.preventDefault(); endEdit(true, "down"); }
           else if (e.key === "Tab") { e.preventDefault(); endEdit(true, e.shiftKey ? "left" : "right"); }
           else if (e.key === "Escape") { e.preventDefault(); endEdit(false); }
         });
@@ -535,6 +536,37 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         for (let r = g.r1; r <= Math.min(g.r2, dLen() - 1); r++) for (let c = g.c1; c <= g.c2; c++) if (!isLocked(c)) list.push({ r: dRow(r), label: colDefs[c].label, v: "" });
         const res = model.setMany(list);
         renderBody();
+        fire(res);
+      };
+      // 下・右へのコピー（Ctrl+D / Ctrl+R）。範囲の先頭行（左端列）の値を、残りの行（列）へ入れる。範囲が1行（1列）だけなら、1つ上（左）の値を入れる
+      const fillRange = function(dir) {
+        const g = rng();
+        if (!model || !g) return;
+        const down = dir === "down", list = [];
+        const single = down ? g.r1 === g.r2 : g.c1 === g.c2;
+        const src = (down ? g.r1 : g.c1) - (single ? 1 : 0);
+        if (src < (down ? 0 : firstCol)) return;   // 右コピーの元が、No列より左（編集列の外）になる時は何もしない
+        for (let r = g.r1; r <= Math.min(g.r2, rowLimit() - 1); r++) for (let c = g.c1; c <= g.c2; c++) {
+          if (isLocked(c) || (down ? r === src : c === src)) continue;
+          const sr = down ? src : r, sc = down ? c : src;
+          list.push({ r: dRow(r), label: colDefs[c].label, v: String(model.get(dRow(sr), colDefs[sc].label)) });
+        }
+        if (!list.length) return;
+        const res = model.setMany(list);
+        renderBody();
+        fire(res);
+      };
+      // Ctrl+Enter（編集中）: 入力した値を、選択範囲の全セルへ入れて確定する。1セルだけなら普通のEnter（下へ移動）
+      const fillEdit = function() {
+        const ed = el._vjaEdit, g = rng();
+        if (!ed) return;
+        if (!g || (g.r1 === g.r2 && g.c1 === g.c2)) { endEdit(true, "down"); return; }
+        el._vjaEdit = null;
+        const list = [];
+        for (let r = g.r1; r <= Math.min(g.r2, rowLimit() - 1); r++) for (let c = g.c1; c <= g.c2; c++) if (!isLocked(c) && !isCheck(c)) list.push({ r: dRow(r), label: colDefs[c].label, v: ed.value });
+        const res = model.setMany(list);
+        renderBody();
+        focusProxy();
         fire(res);
       };
       const pasteText = function(text) {
@@ -973,6 +1005,8 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           el._vjaSel = { r: Math.max(0, dLen() - 1), c: lastCol };
           paint();
         }
+        else if (mod && !sh && (k === "d" || k === "D")) { e.preventDefault(); fillRange("down"); }
+        else if (mod && !sh && (k === "r" || k === "R")) { e.preventDefault(); fillRange("right"); }
         else if (mod && (k === "c" || k === "C" || k === "x" || k === "X" || k === "v" || k === "V")) { /* コピー・切り取り・貼り付けは、copy/cut/paste イベントで扱う */ }
         else if (mod && k === "Home") { e.preventDefault(); setSel(0, firstCol, sh); }
         else if (mod && k === "End") { e.preventDefault(); setSel(Math.max(0, dLen() - 1), lastCol, sh); }
