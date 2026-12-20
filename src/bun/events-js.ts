@@ -204,6 +204,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`          hd.title = "ドラッグで列の幅を変える";`);
         lines.push(`          hd.style.cssText = "position:absolute;top:0;right:0;width:6px;height:100%;cursor:col-resize";`);
         lines.push(`          hd.addEventListener("click", function(e) { e.stopPropagation(); });`);
+        lines.push(`          hd.addEventListener("dblclick", function(e) { e.preventDefault(); e.stopPropagation(); el._vjaAutoFit(cd.label.toLowerCase()); });`);
         lines.push(`          hd.addEventListener("mousedown", function(e) { el._vjaStartResize(e, cd.label.toLowerCase()); });`);
         lines.push(`          th.appendChild(hd);`);
         lines.push(`        }`);
@@ -240,6 +241,34 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`        const move = function(ev) { el._vjaColW[key] = Math.max(24, w0 + ev.clientX - x0); el._vjaApplyColW(); };`);
         lines.push(`        const up = function() { document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up); if (el._vjaPaint) el._vjaPaint(); };`);
         lines.push(`        document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);`);
+        lines.push(`      };`);
+        // 自動幅（つまみのダブルクリック）: 見出しと、今描いている行（と集計行）の文字幅の最大に合わせる。上限なし。
+        // 全行は測らない（仮想スクロールのため、描いていない行はDOMに無い）。幅は _vjaColW に入れる（ドラッグと同じ扱い）
+        lines.push(`      el._vjaAutoFit = function(key) {`);
+        lines.push(`        const ti = ths.findIndex(function(t) { return t.cd.label.toLowerCase() === key; });`);
+        lines.push(`        if (ti < 0) return;`);
+        lines.push(`        if (!el._vjaColW) { el._vjaColW = {}; ths.forEach(function(t) { el._vjaColW[t.cd.label.toLowerCase()] = t.th.getBoundingClientRect().width; }); }`);
+        lines.push(`        const probe = document.createElement("span");`);
+        lines.push(`        probe.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap;left:0;top:0";`);
+        lines.push(`        el.appendChild(probe);`);
+        lines.push(`        let max = 0;`);
+        lines.push(`        const grow = function(node, text, bold) {`);
+        lines.push(`          const cs = getComputedStyle(node);`);
+        lines.push(`          probe.style.fontFamily = cs.fontFamily; probe.style.fontSize = cs.fontSize; probe.style.fontStyle = cs.fontStyle;`);
+        lines.push(`          probe.style.fontWeight = bold ? "bold" : cs.fontWeight;`);
+        lines.push(`          probe.textContent = text;`);
+        lines.push(`          max = Math.max(max, probe.getBoundingClientRect().width + (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) + 2);`);
+        lines.push(`        };`);
+        lines.push(`        const t0 = ths[ti];`);
+        lines.push(`        grow(t0.th, t0.lab.textContent, false);`);
+        lines.push(`        if (t0.btn) max += t0.btn.getBoundingClientRect().width + 6;`);
+        lines.push(`        Array.from(el.querySelector("tbody").children).forEach(function(tr) { if (tr._di == null) return; const td = tr.children[ti]; if (td) grow(td, td.textContent, false); });`);
+        lines.push(`        const tf = el.querySelector("tfoot");`);
+        lines.push(`        if (tf && tf.rows[0] && tf.rows[0].cells[ti]) grow(tf.rows[0].cells[ti], tf.rows[0].cells[ti].textContent, true);`);
+        lines.push(`        el.removeChild(probe);`);
+        lines.push(`        el._vjaColW[key] = Math.max(24, Math.ceil(max));`);
+        lines.push(`        el._vjaApplyColW();`);
+        lines.push(`        if (el._vjaPaint) el._vjaPaint();`);
         lines.push(`      };`);
         lines.push(`      if (el._vjaColW) el._vjaApplyColW();`);
         // 並べ替えの印（▲昇順 ▼降順。複数列は番号付き）。見出しクリックのたびに付け替える
