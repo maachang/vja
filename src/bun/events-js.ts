@@ -425,6 +425,15 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         const s = el._vjaSel || { r: 0, c: firstCol };
         setSel(s.r + dr, s.c + dc, extend);
       };
+      // 行全体の選択。基準(anchor)の行 a から、現在位置の行 r まで。現在位置＝打ち始めの対象は、r の行の先頭の編集列
+      const selRowsTo = function(a, r) {
+        const lim = rowLimit() - 1;
+        a = Math.max(0, Math.min(lim, a)); r = Math.max(0, Math.min(lim, r));
+        el._vjaAnchor = { r: a, c: lastCol };
+        el._vjaSel = { r: r, c: firstCol };
+        reveal(r);
+        paint();
+      };
       const endEdit = function(save, move) {
         const ed = el._vjaEdit;
         if (!ed) return;
@@ -589,6 +598,11 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           const g0 = rng();
           if (!(g0 && rtd._r >= g0.r1 && rtd._r <= g0.r2 && rtd._c >= g0.c1 && rtd._c <= g0.c2)) setSel(rtd._r, rtd._c, false);
         }
+        else if (rtd && rtd._nr != null) {
+          // No列を右クリックした行が、今の選択の行の外なら、その行を選び直す
+          const g1 = rng();
+          if (!(g1 && rtd._nr >= g1.r1 && rtd._nr <= g1.r2)) selRowsTo(rtd._nr, rtd._nr);
+        }
         const box = document.createElement("div");
         box.style.cssText = "position:fixed;left:" + x + "px;top:" + y + "px;z-index:99999;background:#fff;color:#000;border:1px solid #999;box-shadow:2px 2px 6px rgba(0,0,0,.3);font:12px sans-serif;min-width:150px";
         const items = [["元に戻す  (Ctrl+Z)", model.canUndo(), undo], ["やり直す  (Ctrl+Y)", model.canRedo(), redo], ["変更をすべて破棄", model.hasChanges(), discard], null,
@@ -747,6 +761,8 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
                 td.appendChild(ar);
               }
             }
+            // No列のセルは、クリックで行全体を選ぶ（_nr＝表示上の行番号。書き込み可能モードの時だけ）
+            if (model && isNoCol(ci)) { td._nr = i; td.style.cursor = "pointer"; }
             tr.appendChild(td);
           });
           tbody.appendChild(tr);
@@ -947,6 +963,14 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           else if (choicesOf(sc)) openList(el._vjaSel.r, sc);
           else startEdit(el._vjaSel.r, sc, String(model.get(dRow(el._vjaSel.r), colDefs[sc].label)));
         }
+        else if (k === " " && el._vjaSel && sh !== mod) {
+          // Shift+Space＝行全体、Ctrl+Space＝列全体（Excelと同じ）。修飾キー付きのSpaceは、チェック列の切り替えに使わない
+          e.preventDefault();
+          const s = el._vjaSel, a = el._vjaAnchor || s;
+          if (sh) { el._vjaAnchor = { r: a.r, c: lastCol }; el._vjaSel = { r: s.r, c: firstCol }; }
+          else { el._vjaAnchor = { r: Math.max(0, dLen() - 1), c: a.c }; el._vjaSel = { r: 0, c: s.c }; }
+          paint();
+        }
         else if (k === " " && el._vjaSel && isCheck(el._vjaSel.c)) { e.preventDefault(); toggleRange(); }
         else if (k === "Delete" || k === "Backspace") { e.preventDefault(); clearRange(); }
       };
@@ -975,6 +999,15 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
       const cellOf = function(e) { const td = e.target && e.target.closest ? e.target.closest("td") : null; return td && td._r != null ? td : null; };
       const onMouseDown = function(e) {
         if (!model || e.button) return;
+        const nt = e.target && e.target.closest ? e.target.closest("td") : null;
+        if (nt && nt._nr != null) {
+          const a = e.shiftKey && el._vjaAnchor ? el._vjaAnchor.r : nt._nr;
+          el._vjaRowA = a;
+          selRowsTo(a, nt._nr);
+          el._vjaDrag = "row";
+          setTimeout(focusProxy, 0);
+          return;
+        }
         const td = cellOf(e);
         if (!td) return;
         setSel(td._r, td._c, !!e.shiftKey);
@@ -983,6 +1016,12 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
       };
       const onMouseOver = function(e) {
         if (!model || !el._vjaDrag) return;
+        if (el._vjaDrag === "row") {
+          const t = e.target && e.target.closest ? e.target.closest("td") : null;
+          const r = t ? (t._nr != null ? t._nr : t._r) : null;
+          if (r != null) selRowsTo(el._vjaRowA, r);
+          return;
+        }
         const td = cellOf(e);
         if (td) setSel(td._r, td._c, true);
       };
