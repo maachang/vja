@@ -946,8 +946,111 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         if (el._vjaFilter.quick) setQuick("");
         focusProxy();
       };
+      // 検索と置換（Ctrl+H。書き込み可能モードのみ。部分一致・大文字小文字は区別しない）。範囲は、開いた時点の選択（複数セルならその範囲、1セルなら表全体）
+      const repHas = function(s, q) { return s.toLowerCase().indexOf(q.toLowerCase()) >= 0; };
+      const repSub = function(s, q, t) {
+        const ls = s.toLowerCase(), lq = q.toLowerCase();
+        let out = "", i = 0, j;
+        while ((j = ls.indexOf(lq, i)) >= 0) { out += s.slice(i, j) + t; i = j + q.length; }
+        return out + s.slice(i);
+      };
+      const repRange = function() {
+        const g = el._vjaRepG, last = dLen() - 1;
+        return g ? { r1: g.r1, r2: Math.min(g.r2, last), c1: g.c1, c2: g.c2 } : { r1: 0, r2: last, c1: firstCol, c2: lastCol };
+      };
+      const repMsg = function(t) { if (el._vjaRepMsg) el._vjaRepMsg.textContent = t; };
+      // 次を検索: 現在のセルの次から、行優先で範囲内を探す（末尾まで行ったら先頭へ戻る）。見つかったセルを選ぶ
+      const repNext = function() {
+        const q = el._vjaRepF.value;
+        if (!q) { repMsg("検索する文字を入れてください"); return false; }
+        const g = repRange(), s = el._vjaSel;
+        const w = g.c2 - g.c1 + 1, n = (g.r2 - g.r1 + 1) * w;
+        const k0 = s && s.r >= g.r1 && s.r <= g.r2 && s.c >= g.c1 && s.c <= g.c2 ? (s.r - g.r1) * w + (s.c - g.c1) + 1 : 0;
+        for (let i = 0; i < n; i++) {
+          const k = (k0 + i) % n, r = g.r1 + Math.floor(k / w), c = g.c1 + k % w;
+          if (repHas(String(model.get(dRow(r), colDefs[c].label)), q)) { setSel(r, c, false); repMsg((r + 1) + " 行目に見つかりました"); return true; }
+        }
+        repMsg("見つかりません");
+        return false;
+      };
+      // 置換: 現在のセルが検索語を含めば、そのセルの中をすべて置換してから、次を検索する。含まなければ、次を検索するだけ
+      const repOne = function() {
+        const q = el._vjaRepF.value, s = el._vjaSel;
+        if (!q) { repMsg("検索する文字を入れてください"); return; }
+        if (s) {
+          const cur = String(model.get(dRow(s.r), colDefs[s.c].label));
+          if (repHas(cur, q)) {
+            if (isLocked(s.c) || isCheck(s.c)) { repNext(); repMsg("このセルは置換できません。" + el._vjaRepMsg.textContent); return; }
+            const res = model.setMany([{ r: dRow(s.r), label: colDefs[s.c].label, v: repSub(cur, q, el._vjaRepT.value) }]);
+            renderBody();
+            fire(res);
+          }
+        }
+        repNext();
+      };
+      const repAllCells = function() {
+        const q = el._vjaRepF.value, t = el._vjaRepT.value;
+        if (!q) { repMsg("検索する文字を入れてください"); return; }
+        const g = repRange(), list = [];
+        let skip = 0;
+        for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) {
+          const cur = String(model.get(dRow(r), colDefs[c].label));
+          if (!repHas(cur, q)) continue;
+          if (isLocked(c) || isCheck(c)) { skip++; continue; }
+          list.push({ r: dRow(r), label: colDefs[c].label, v: repSub(cur, q, t) });
+        }
+        if (list.length) { const res = model.setMany(list); renderBody(); fire(res); }
+        repMsg(list.length + " セルを置換しました" + (skip ? "（置換できないセル " + skip + " 件）" : ""));
+      };
+      const closeReplace = function() {
+        if (el._vjaRepBox) el._vjaRepBox.style.display = "none";
+        focusProxy();
+      };
+      const openReplace = function() {
+        if (!model) return;
+        if (el._vjaEdit) endEdit(true);
+        const g = rng();
+        el._vjaRepG = g && (g.r1 !== g.r2 || g.c1 !== g.c2) ? { r1: g.r1, r2: g.r2, c1: g.c1, c2: g.c2 } : null;
+        if (!el._vjaRepBox) {
+          const box = document.createElement("div");
+          box.style.cssText = "position:sticky;top:" + (headH + 2) + "px;height:0;overflow:visible;z-index:3;display:none";
+          const inner = document.createElement("div");
+          inner.style.cssText = "position:absolute;right:4px;top:0;background:#fff;color:#000;border:1px solid #999;box-shadow:1px 1px 4px rgba(0,0,0,.3);padding:4px 6px;font:12px sans-serif;white-space:nowrap";
+          const mkIn = function(ph) {
+            const inp = document.createElement("input");
+            inp.type = "text"; inp.placeholder = ph; inp.style.cssText = "width:150px;font:inherit;display:block;margin-bottom:3px";
+            inp.addEventListener("keydown", function(e) {
+              e.stopPropagation();
+              if (!el._vjaApi) return;
+              if (e.key === "Escape") el._vjaApi.closeReplace();
+              else if (e.key === "Enter") { e.preventDefault(); el._vjaApi.repNext(); }
+            });
+            return inp;
+          };
+          const fi = mkIn("検索する文字"), ri = mkIn("置換後の文字");
+          const row = document.createElement("div");
+          const mkBtn = function(label, fn) {
+            const b = document.createElement("button");
+            b.textContent = label; b.style.cssText = "font:inherit;margin-right:3px;cursor:pointer";
+            b.addEventListener("click", function() { if (el._vjaApi) el._vjaApi[fn](); });   // setData で作り直された最新の処理を呼ぶ（古い表を触らない）
+            return b;
+          };
+          const bn = mkBtn("次を検索", "repNext"), bo = mkBtn("置換", "repOne"), ba = mkBtn("すべて置換", "repAllCells"), bx = mkBtn("\u2715", "closeReplace");
+          [bn, bo, ba, bx].forEach(function(b) { row.appendChild(b); });
+          const msg = document.createElement("div");
+          msg.style.cssText = "margin-top:3px;color:#555;max-width:260px;white-space:normal";
+          inner.appendChild(fi); inner.appendChild(ri); inner.appendChild(row); inner.appendChild(msg); box.appendChild(inner);
+          el.appendChild(box);
+          el._vjaRepBox = box; el._vjaRepF = fi; el._vjaRepT = ri; el._vjaRepMsg = msg; el._vjaRepBtn = { next: bn, one: bo, all: ba, close: bx };
+        }
+        el._vjaRepBox.style.display = "block";
+        repMsg(el._vjaRepG ? "範囲: 選択範囲" : "範囲: 表全体");
+        el._vjaRepF.focus();
+        if (el._vjaRepF.select) el._vjaRepF.select();
+      };
       const onFindKey = function(e) {
         if (filterable && (e.ctrlKey || e.metaKey) && (e.key === "f" || e.key === "F")) { e.preventDefault(); openQuick(); }
+        if (model && e.ctrlKey && !e.metaKey && (e.key === "h" || e.key === "H")) { e.preventDefault(); openReplace(); }
       };
       // 並べ替え: 昇順→降順→解除（Shiftで複数列）。選択は解除し、先頭へ戻す。HeaderClick の発火は、呼び出し元（見出しのクリック）が後で行う
       const sortBy = function(label, multi) {
@@ -1089,7 +1192,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         if (td) setSel(td._r, td._c, true);
       };
       // setData のたびに最新のクロージャへ差し替え、イベントの登録は1回だけにする
-      el._vjaApi = { openFilter: openFilter, closePanel: closePanel, setColFilter: setColFilter, setQuick: setQuick, closeQuick: closeQuick, onFindKey: onFindKey, sortBy: sortBy, render: renderBody, onScroll: onScroll, onKey: onKey, menu: menu, onProxyInput: onProxyInput, onCopy: onCopy, onPaste: onPaste, onMouseDown: onMouseDown, onMouseOver: onMouseOver };
+      el._vjaApi = { openReplace: openReplace, closeReplace: closeReplace, repNext: repNext, repOne: repOne, repAllCells: repAllCells, openFilter: openFilter, closePanel: closePanel, setColFilter: setColFilter, setQuick: setQuick, closeQuick: closeQuick, onFindKey: onFindKey, sortBy: sortBy, render: renderBody, onScroll: onScroll, onKey: onKey, menu: menu, onProxyInput: onProxyInput, onCopy: onCopy, onPaste: onPaste, onMouseDown: onMouseDown, onMouseOver: onMouseOver };
       el._vjaRenderBody = renderBody;
       if (!el._vjaScrollBound) {
         el._vjaScrollBound = true;
