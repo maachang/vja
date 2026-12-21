@@ -478,6 +478,7 @@ function _buildFrontMock(evName, wtag, overrides, widgets, tables) {
             setSuggestions: (...a) => { _calls.push(["widget.setSuggestions", ...a]); },
             setTableData: (...a) => { _calls.push(["widget.setTableData", ...a]); },
             getAllInputs: () => ({}),
+            getSelectedIndex: () => [],
             setVisible: (...a) => { _calls.push(["widget.setVisible", ...a]); },
             show: (...a) => { _calls.push(["widget.show", ...a]); },
             hide: (...a) => { _calls.push(["widget.hide", ...a]); },

@@ -10,6 +10,7 @@ vja.app.closeWindow: 閉じ|アプリ.{0,4}終了|画面.{0,3}終了|ウィン�
 vja.widget.setVisible: 非表示|隠|表示にする|表示状態|有効|無効|活性|入力不可|押せな|visible|enable|disable
 vja.widget.show: 非表示|隠|表示にする|表示状態|有効|無効|活性|入力不可|押せな|visible|enable|disable
 vja.widget.getAllInputs: (すべて|全て|全)(の)?(入力|項目)|getAllInputs
+vja.widget.getSelectedIndex: 選択した|選択中|選択され|選択行|選択範囲|選んだ|選ばれ
 vja.widget.setSuggestions: 候補|サジェスト|オートコンプリート|予測変換
 vja.trigger.click: クリック|フォーカス|押す|押した|押下|トリガ|カーソル
 vja.trigger.focus: クリック|フォーカス|押す|押した|押下|トリガ|カーソル

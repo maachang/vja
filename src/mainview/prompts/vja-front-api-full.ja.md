@@ -122,6 +122,13 @@
   - 使用例: "const inputs = vja.widget.getAllInputs();"
   - 使用例説明: フォーム内の全入力値を一括取得する
 
+- 関数名: vja.widget.getSelectedIndex(name):
+  - 説明: datagrid で選んでいる行の添字の配列を返す（選択なしは空配列）。添字は vja.widget.get(name) が返す配列の添字
+  - 引数: name: string - datagrid のウィジェット名
+  - 戻り値: "number[] - 選んだ行の添字（昇順）"
+  - 使用例: "const rows = vja.widget.get('tblUsers'); const picked = vja.widget.getSelectedIndex('tblUsers').map(i => rows[i]);"
+  - 使用例説明: データグリッドで選んだ行のデータを取り出す
+
   - 関数名: vja.widget.setVisible(name, visible):
     - 説明: 指定名のウィジェットの表示/非表示を切り替える
     - 引数:

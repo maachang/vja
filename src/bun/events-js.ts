@@ -1191,8 +1191,18 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         const td = cellOf(e);
         if (td) setSel(td._r, td._c, true);
       };
+      // 選択範囲の行を、元データの添字の昇順で返す（並べ替え・絞り込み中でも元データの座標）。
+      // 書き込み可能＝範囲の行すべて、読み取り専用＝クリックした行、選択なしは []
+      const selRows = function() {
+        if (!model) return el._vjaSelRow == null ? [] : [el._vjaSelRow];
+        const g = rng();
+        if (!g) return [];
+        const out = [];
+        for (let r = g.r1; r <= g.r2; r++) out.push(dRow(r));
+        return out.sort(function(a, b) { return a - b; });
+      };
       // setData のたびに最新のクロージャへ差し替え、イベントの登録は1回だけにする
-      el._vjaApi = { openReplace: openReplace, closeReplace: closeReplace, repNext: repNext, repOne: repOne, repAllCells: repAllCells, openFilter: openFilter, closePanel: closePanel, setColFilter: setColFilter, setQuick: setQuick, closeQuick: closeQuick, onFindKey: onFindKey, sortBy: sortBy, render: renderBody, onScroll: onScroll, onKey: onKey, menu: menu, onProxyInput: onProxyInput, onCopy: onCopy, onPaste: onPaste, onMouseDown: onMouseDown, onMouseOver: onMouseOver };
+      el._vjaApi = { selRows: selRows, openReplace: openReplace, closeReplace: closeReplace, repNext: repNext, repOne: repOne, repAllCells: repAllCells, openFilter: openFilter, closePanel: closePanel, setColFilter: setColFilter, setQuick: setQuick, closeQuick: closeQuick, onFindKey: onFindKey, sortBy: sortBy, render: renderBody, onScroll: onScroll, onKey: onKey, menu: menu, onProxyInput: onProxyInput, onCopy: onCopy, onPaste: onPaste, onMouseDown: onMouseDown, onMouseOver: onMouseOver };
       el._vjaRenderBody = renderBody;
       if (!el._vjaScrollBound) {
         el._vjaScrollBound = true;

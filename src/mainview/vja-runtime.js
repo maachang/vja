@@ -235,7 +235,10 @@ import { parseCsvLine, parseTsv } from "../shared/csv-utils";
         // 選択インデックス
         getSelectedIndex(name) {
             const el = _getEl(name);
-            return el ? el.selectedIndex : -1;
+            if (!el) return -1;
+            // datagrid: 選んだ行の、元データの添字の配列（選択なしは []）
+            if (el.dataset.columns !== undefined) return el._vjaApi ? el._vjaApi.selRows() : [];
+            return el.selectedIndex;
         },
         setSelectedIndex(name, idx) {
             const el = _getEl(name);
