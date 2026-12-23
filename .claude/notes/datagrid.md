@@ -55,7 +55,7 @@
 - 実行アプリの保存ダイアログは、最初はホームフォルダ。前回の保存先は起動中だけ覚え、保存しない（Macは毎回ホームフォルダ）。
 
 ### 確認できたこと
-Ctrl+D、Ctrl+R（再読み込みされない）、Ctrl+Enter、Ctrl+Shift++とCtrl+-（拡大縮小されない）、Shift+Space、Ctrl+Space、Ctrl+F・Ctrl+Hのパネル表示、`getSelectedIndex`、条件色、集計行、CSV保存。
+Ctrl+D、Ctrl+R（再読み込みされない）、Ctrl+Enter、Ctrl+Shift++とCtrl+-（拡大縮小されない）、Shift+Space、Ctrl+Space、Ctrl+F・Ctrl+Hのパネル表示、`getSelectedIndex`、条件色、集計行、CSV保存。コンパイル後のアプリ（Linux、`tar.zst`を展開して起動）でのCSV保存と、保存のキャンセル（2026-12-24）。
 
 ### 未確認
-日本語入力、Excelとのコピー・貼り付け、置換の実行、`RowChange`イベント、デスクトップ環境によるキーの横取り、AI生成のコード、読み取り専用の表（罫線の変更後）、`saveJson`・`saveText`、保存のキャンセル、コンパイル後のアプリ、Mac、Windows。
+日本語入力、Excelとのコピー・貼り付け、置換の実行、`RowChange`イベント、デスクトップ環境によるキーの横取り、AI生成のコード、読み取り専用の表（罫線の変更後）、`saveJson`・`saveText`、コンパイル後のアプリのCSV保存以外の操作、Mac、Windows。
