@@ -37,3 +37,25 @@
 - 変えるときに触る場所（①で確認済み）: 実行時HTML`src/bun/index.ts`（widgetのHTML、`data-*`属性）、実行時JS`src/bun/events-js.ts`、`src/mainview/vja-defs.js`（ウィジェット定義・プロパティ欄・プレビュー）、カラム定義エディタ`vja-app-config.js`、ヘルプ・AIプロンプト（イベントや新プロパティを足す段階で説明を追記）、モック`vja-mock-runtime.js`。
 - 注意: `vja-runtime.js`の`get`は`window._vjaDatagridStore[ウィジェット名]`をそのまま返す。編集の書き戻しは、このストアの行へ行う（値のキーは列名と大文字小文字を区別せず探す。`No`列は自動採番かDBの値なので編集不可）。
 - **②の制約は③で解消**: 日本語入力（IME）は、見えない入力欄が受けるので、打ち始めから使える設計（変換中は編集を始めず、確定した文字で編集に入る）。実機で確認が要る（候補窓の位置、確定とEnterの二重処理、右クリックメニュー、フォーカスの外れ、WebViewごとのクリップボードのイベント）。
+
+## 実機確認と修正（2026-12-23、a8f6133）
+
+仮想画面（Xvfb）の中でアプリを動かし、XTestの疑似入力で確認した（この時ユーザーの承認を得て使った。恒久の許可ではない）。環境はLinux（WebKitGTK）。
+
+### 見つかった不具合と原因
+| 事象 | 原因 | 直し方 |
+|---|---|---|
+| 実行ウィンドウで`vja.io.saveCsv`/`saveJson`/`saveText`が保存できない | `saveGenericFileRequest`のハンドラがデザイナー（`index.ts`）にしか無かった | `fs-rpc-handlers.ts`へ移し、`project-runner.ts`にも登録 |
+| Ctrl+F・Ctrl+Hで表が末尾へ飛ぶ | パネルを表の後ろに追加していて`sticky`の`top`が効かず、フォーカスでそこへスクロールした | 表の前に挿入し、`left:0` |
+| 固定列があるとCSVボタンが隠れ、件数が横に流れる | 重なり順と`left`の指定が無かった | `left:0;z-index:3` |
+| 横スクロールで固定列の縦罫線が消える | `border-collapse:collapse` | `separate`＋右と下だけの罫線 |
+| 固定した見出しに後ろの見出しが透ける | `th`に背景色が無かった（色は行だけ） | `th`に`background:inherit` |
+
+- 教訓: 実行ウィンドウで使うRPCは、`index.ts`だけでなく`project-runner.ts`への登録も確認する（擬似DOMの確認では分からなかった）。
+- 実行アプリの保存ダイアログは、最初はホームフォルダ。前回の保存先は起動中だけ覚え、保存しない（Macは毎回ホームフォルダ）。
+
+### 確認できたこと
+Ctrl+D、Ctrl+R（再読み込みされない）、Ctrl+Enter、Ctrl+Shift++とCtrl+-（拡大縮小されない）、Shift+Space、Ctrl+Space、Ctrl+F・Ctrl+Hのパネル表示、`getSelectedIndex`、条件色、集計行、CSV保存。
+
+### 未確認
+日本語入力、Excelとのコピー・貼り付け、置換の実行、`RowChange`イベント、デスクトップ環境によるキーの横取り、AI生成のコード、読み取り専用の表（罫線の変更後）、`saveJson`・`saveText`、保存のキャンセル、コンパイル後のアプリ、Mac、Windows。
