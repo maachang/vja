@@ -3,8 +3,6 @@
 
 import { BrowserWindow, BrowserView, Utils, Screen, ApplicationMenu } from "electrobun/bun";
 import { homedir } from "os";
-import { execFile } from "child_process";
-import { promisify } from "util";
 import { dirname, join } from "path";
 import {
     existsSync,
@@ -29,6 +27,7 @@ import {
     fileReadHandler, fileWriteHandler, fileReadBytesHandler, fileWriteBytesHandler,
     fileExistsHandler, fileDeleteHandler, fileCopyHandler,
     dirCreateHandler, dirDeleteHandler, dirListHandler, dirExistsHandler,
+    saveFileDialog, makeSaveGenericFileHandler,
 } from "./fs-rpc-handlers";
 import { osOpenHandler, osRunHandler } from "./os-handlers";
 import { makeReportPdfHandler, makeReportSchemaHandler } from "./report-handlers";
@@ -62,20 +61,8 @@ const _wizardSystemModelsDir = (): string => {
 };
 
 // 非同ファイル実行用.
-const execFileAsync = promisify(execFile);
 
 // ── コマンド実行ヘルパー ──────────────────────────────
-const execCmd = async (cmd: string[]): Promise<string> => {
-    try {
-        const [bin, ...args] = cmd;
-        const { stdout } = await execFileAsync(bin, args);
-        return (stdout ?? "").trim();
-    } catch (e) {
-        console.debug("[vja] loadLastDir failed:", e);
-        return "";
-    }
-};
-
 // ── アプリデータディレクトリ ──────────────────────────
 const _appName = "VJAFormDesigner";
 const _dataDir = join(homedir(), ".vja-apps", _appName);
@@ -182,38 +169,6 @@ const getDb = (): Database => {
 
 // ── ログ出力 ──────────────────────────────────────────
 // ── 保存ダイアログ ────────────────────────────────────
-const saveFileDialog = async (
-    defaultName: string,
-    ext: string,
-): Promise<string | null> => {
-    const defaultPath = join(_lastDir, defaultName);
-    if (process.platform === "darwin") {
-        const script = `POSIX path of (choose file name default name "${defaultName}" with prompt "保存先を選択" default location (path to home folder))`;
-        const out = await execCmd(["osascript", "-e", script]);
-        if (!out) return null;
-        const p = out.trim();
-        return p && !p.endsWith("." + ext) ? p + "." + ext : p || null;
-    } else if (process.platform === "linux") {
-        const hasZenity = (await execCmd(["which", "zenity"])).length > 0;
-        const hasKdialog = !hasZenity && (await execCmd(["which", "kdialog"])).length > 0;
-        if (hasZenity) {
-            const out = await execCmd([
-                "zenity", "--file-selection", "--save", "--confirm-overwrite",
-                `--filename=${defaultPath}`, "--title=保存先を選択", `--file-filter=*.${ext}`,
-            ]);
-            return out ? (out.endsWith("." + ext) ? out : out + "." + ext) : null;
-        } else if (hasKdialog) {
-            const out = await execCmd(["kdialog", "--getsavefilename", defaultPath, `*.${ext}`]);
-            return out ? (out.endsWith("." + ext) ? out : out + "." + ext) : null;
-        }
-        return null;
-    } else if (process.platform === "win32") {
-        const ps = `Add-Type -AssemblyName System.Windows.Forms\n$d = New-Object System.Windows.Forms.SaveFileDialog\n$d.Filter = "${ext} files (*.${ext})|*.${ext}"\n$d.FileName = "${defaultPath}"\n$d.Title = "保存先を選択"\nif($d.ShowDialog() -eq 'OK'){ $d.FileName }`;
-        return (await execCmd(["powershell", "-Command", ps])) || null;
-    }
-    return null;
-};
-
 // ── RPC 定義 ──────────────────────────────────────────
 // 【重要】requests/messagesの使い分けの方針はsrc/shared/types.tsの
 // コメントを参照。requestsは戻り値をreturnするだけでよく、electrobun側が
@@ -330,7 +285,7 @@ const vjaRPC = BrowserView.defineRPC<VjaRPCType>({
             saveFileRequest: async ({ content, defaultName, lastPath }) => {
                 let savePath = lastPath ?? null;
                 if (!savePath) {
-                    savePath = await saveFileDialog(defaultName ?? "project.vjaproj", "vjaproj");
+                    savePath = await saveFileDialog(_lastDir, defaultName ?? "project.vjaproj", "vjaproj");
                 }
                 if (!savePath) {
                     console.log("[save] cancelled");
@@ -354,25 +309,11 @@ const vjaRPC = BrowserView.defineRPC<VjaRPCType>({
                 }
             },
 
-            // 汎用ファイル保存（マスターCSVダウンロード等、プロジェクト保存以外の任意ファイル書き出し用）
-            saveGenericFileRequest: async ({ content, defaultName, ext }) => {
-                const fileExt = ext || (defaultName?.includes(".") ? defaultName.split(".").pop() : "txt");
-                const savePath = await saveFileDialog(defaultName ?? ("file." + fileExt), fileExt);
-                if (!savePath) {
-                    console.log("[saveGenericFile] cancelled");
-                    return { ok: false, path: null, cancelled: true };
-                }
-                try {
-                    await Bun.write(savePath, content);
-                    _lastDir = dirname(savePath);
-                    await saveLastDir(savePath);
-                    console.log("[saveGenericFile saved]", savePath);
-                    return { ok: true, path: savePath, cancelled: false };
-                } catch (e: any) {
-                    console.error("[saveGenericFile error]", e.message);
-                    return { ok: false, path: null, cancelled: false };
-                }
-            },
+            // 汎用ファイル保存（処理は実行ウィンドウと共通。fs-rpc-handlers.ts）
+            saveGenericFileRequest: makeSaveGenericFileHandler(
+                () => _lastDir,
+                async (savePath) => { _lastDir = dirname(savePath); await saveLastDir(savePath); },
+            ),
 
             // ══ DB: SELECT ════════════════════════════
 
@@ -1339,7 +1280,7 @@ const buildWidgetHtml = (w: any, images: any[] = []): string => {
         case "datagrid": {
             const bc = p.borderColor || "#cccccc";
             const fs = p.fontSize || 12;
-            return `<div ${id} style="${base}overflow:auto;border:1px solid ${bc};box-sizing:border-box;font-size:${fs}px;font-family:${p.fontFamily || ""};font-weight:${p.fontBold ? "bold" : "normal"}" data-columns="${esc2(p.columns || "ID:20\n名前:50\n値:30")}" data-row-bg="${p.rowBg || "#ffffff"}" data-row-alt-bg="${p.rowAltBg || "#f5f5f5"}" data-row-fg="${p.rowFg || "#000000"}" data-border-color="${bc}" data-editable="${p.editable ? 1 : 0}" data-sortable="${p.sortable ? 1 : 0}" data-filterable="${p.filterable ? 1 : 0}" data-show-count="${p.showCount ? 1 : 0}" data-resizable="${p.resizable ? 1 : 0}" data-frozen-cols="${parseInt(p.frozenCols) || 0}" data-csv-export="${p.csvExport ? 1 : 0}" data-rules="${esc2(p.rules || "")}" data-row-height="${p.rowHeight || 24}" data-header-height="${p.headerHeight || 28}" data-header-bg="${p.headerBg || "#4a4a6a"}" data-header-fg="${p.headerFg || "#ffffff"}" data-font-family="${esc2(p.fontFamily || "")}" data-font-bold="${p.fontBold ? "bold" : "normal"}"><table style="width:100%;border-collapse:collapse;table-layout:fixed"><thead></thead><tbody></tbody></table></div>`;
+            return `<div ${id} style="${base}overflow:auto;border:1px solid ${bc};box-sizing:border-box;font-size:${fs}px;font-family:${p.fontFamily || ""};font-weight:${p.fontBold ? "bold" : "normal"}" data-columns="${esc2(p.columns || "ID:20\n名前:50\n値:30")}" data-row-bg="${p.rowBg || "#ffffff"}" data-row-alt-bg="${p.rowAltBg || "#f5f5f5"}" data-row-fg="${p.rowFg || "#000000"}" data-border-color="${bc}" data-editable="${p.editable ? 1 : 0}" data-sortable="${p.sortable ? 1 : 0}" data-filterable="${p.filterable ? 1 : 0}" data-show-count="${p.showCount ? 1 : 0}" data-resizable="${p.resizable ? 1 : 0}" data-frozen-cols="${parseInt(p.frozenCols) || 0}" data-csv-export="${p.csvExport ? 1 : 0}" data-rules="${esc2(p.rules || "")}" data-row-height="${p.rowHeight || 24}" data-header-height="${p.headerHeight || 28}" data-header-bg="${p.headerBg || "#4a4a6a"}" data-header-fg="${p.headerFg || "#ffffff"}" data-font-family="${esc2(p.fontFamily || "")}" data-font-bold="${p.fontBold ? "bold" : "normal"}"><table style="width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed"><thead></thead><tbody></tbody></table></div>`;
         }
         default:
             return `<div ${id} style="${base}"></div>`;

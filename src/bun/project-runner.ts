@@ -5,6 +5,7 @@
 import { BrowserWindow, BrowserView, Utils } from "electrobun/bun";
 import { existsSync, mkdirSync } from "fs";
 import { join, dirname } from "path";
+import { homedir } from "os";
 import { writeLog } from "./logger";
 import { decompressGzip, parseCsvLine, execFetch } from "./bun-utils";
 import { initProjectDb, clearProjectDb, getProjectDb, closeProjectDb, backupProjectDb, restoreProjectDb, importCsvText, importJsonData } from "./db-manager";
@@ -13,6 +14,7 @@ import {
     fileReadHandler, fileWriteHandler, fileReadBytesHandler, fileWriteBytesHandler,
     fileExistsHandler, fileDeleteHandler, fileCopyHandler,
     dirCreateHandler, dirDeleteHandler, dirListHandler, dirExistsHandler,
+    makeSaveGenericFileHandler,
 } from "./fs-rpc-handlers";
 import { osOpenHandler, osRunHandler } from "./os-handlers";
 import { makeReportPdfHandler, makeReportSchemaHandler } from "./report-handlers";
@@ -23,6 +25,9 @@ import { buildRuntimeErrorReport } from "./runtime-error-snippet";
 // BrowserWindowのframe.width/heightにはこの分を上乗せしないと、
 // OSに関係なく#vja-form（cfg.w/h）がタイトルバー分だけ欠けて表示される。
 const CUSTOM_TITLEBAR_HEIGHT = 28;
+
+// 実行中アプリの保存ダイアログの開始フォルダ（起動中だけ覚える。ファイルには残さない）
+let _saveDir = homedir();
 
 // ── 暗号化基盤 ────────────────────────────────────────
 export const _VJA_PASSPHRASE = "vja-form-designer-2024-xK9mPqR7nL2wT5vY";
@@ -363,6 +368,11 @@ export const openProjectWindow = async (htmlPath: string, w: number, h: number, 
                         return { ok: false, error: e.message };
                     }
                 },
+
+                saveGenericFileRequest: makeSaveGenericFileHandler(
+                    () => _saveDir,
+                    (savePath) => { _saveDir = dirname(savePath); },
+                ),
 
                 openFileRequest: async ({ filter, lastPath }) => {
                     try {

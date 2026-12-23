@@ -173,8 +173,8 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`    el._vjaFilter = filterable ? (el._vjaFilter || { cols: {}, quick: "" }) : { cols: {}, quick: "" };`);
         lines.push(`    if (filterable) { el.style.outline = "none"; el.tabIndex = 0; }`);
         lines.push(`    el._vjaSort = sortable ? (el._vjaSort || []) : [];`);
-        lines.push(`    const thStyle = "padding:3px 6px;border:1px solid " + bc + ";text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:" + headH + "px;box-sizing:border-box;" + fontStyle;`);
-        lines.push(`    const tdStyle = "padding:2px 6px;border:1px solid " + bc + ";white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:" + rowH + "px;box-sizing:border-box;" + fontStyle;`);
+        lines.push(`    const thStyle = "padding:3px 6px;border-style:solid;border-width:0 1px 1px 0;border-color:" + bc + ";text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:" + headH + "px;box-sizing:border-box;" + fontStyle;`);
+        lines.push(`    const tdStyle = "padding:2px 6px;border-style:solid;border-width:0 1px 1px 0;border-color:" + bc + ";white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:" + rowH + "px;box-sizing:border-box;" + fontStyle;`);
         lines.push(`    // ── ヘッダー生成（colDefsの定義順） ──`);
         lines.push(`    const thead = el.querySelector("thead");`);
         lines.push(`    if (thead) {`);
@@ -210,7 +210,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`        }`);
         lines.push(`        ths.push({ th: th, cd: cd, lab: lab, btn: btn });`);
         lines.push(`        th.style.cursor = "pointer";`);
-        lines.push(`        if (ci < frozenN) { th.style.position = "sticky"; th.style.zIndex = "1"; if (ci === frozenN - 1) th.style.boxShadow = edgeSh; }`);
+        lines.push(`        if (ci < frozenN) { th.style.position = "sticky"; th.style.zIndex = "1"; th.style.background = "inherit"; if (ci === frozenN - 1) th.style.boxShadow = edgeSh; }`);
         lines.push(`        (function(colName) {`);
         lines.push(`          th.addEventListener("click", function(e) {`);
         lines.push(`            e.stopPropagation();`);
@@ -329,7 +329,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
       if (showCount) {
         if (!el._vjaCountEl) {
           const box = document.createElement("div");
-          box.style.cssText = "position:sticky;bottom:0;height:0;overflow:visible;pointer-events:none";
+          box.style.cssText = "position:sticky;bottom:0;left:0;z-index:3;height:0;overflow:visible;pointer-events:none";
           const sp = document.createElement("span");
           sp.style.cssText = "position:absolute;right:4px;bottom:" + (footH + 2) + "px;background:rgba(255,255,255,.88);color:#333;border:1px solid #ccc;font:11px sans-serif;padding:1px 6px;white-space:nowrap";
           sp.textContent = "";
@@ -342,7 +342,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
       // CSV出力ボタン（左下。「N 件」と同じ作り）。押すと el._vjaExportCsv（setDataのたびに最新の関数へ付け替える）を呼ぶ
       if (csvExport && !el._vjaCsvBox) {
         const cbox = document.createElement("div");
-        cbox.style.cssText = "position:sticky;bottom:0;height:0;overflow:visible;pointer-events:none";
+        cbox.style.cssText = "position:sticky;bottom:0;left:0;z-index:3;height:0;overflow:visible;pointer-events:none";
         const cb = document.createElement("span");
         cb.textContent = "CSV"; cb.title = "表をCSVファイルに書き出す";
         cb.style.cssText = "position:absolute;left:4px;bottom:" + (footH + 2) + "px;background:rgba(255,255,255,.88);color:#333;border:1px solid #999;font:11px sans-serif;padding:1px 8px;cursor:pointer;pointer-events:auto;user-select:none";
@@ -921,7 +921,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         if (!filterable) return;
         if (!el._vjaQuickBox) {
           const box = document.createElement("div");
-          box.style.cssText = "position:sticky;top:" + (headH + 2) + "px;height:0;overflow:visible;z-index:2;display:none";
+          box.style.cssText = "position:sticky;top:" + (headH + 2) + "px;left:0;height:0;overflow:visible;z-index:2;display:none";
           const inner = document.createElement("div");
           inner.style.cssText = "position:absolute;right:4px;top:0;background:#fff;color:#000;border:1px solid #999;box-shadow:1px 1px 4px rgba(0,0,0,.3);padding:2px 4px;font:12px sans-serif;white-space:nowrap";
           const inp = document.createElement("input");
@@ -933,7 +933,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           x.textContent = " \u2715"; x.style.cssText = "cursor:pointer;margin-left:4px";
           x.addEventListener("click", function() { if (el._vjaApi) el._vjaApi.closeQuick(); });
           inner.appendChild(inp); inner.appendChild(x); box.appendChild(inner);
-          el.appendChild(box);
+          el.insertBefore(box, el.firstChild);
           el._vjaQuickBox = box; el._vjaQuickInput = inp;
         }
         el._vjaQuickBox.style.display = "block";
@@ -1013,7 +1013,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         el._vjaRepG = g && (g.r1 !== g.r2 || g.c1 !== g.c2) ? { r1: g.r1, r2: g.r2, c1: g.c1, c2: g.c2 } : null;
         if (!el._vjaRepBox) {
           const box = document.createElement("div");
-          box.style.cssText = "position:sticky;top:" + (headH + 2) + "px;height:0;overflow:visible;z-index:3;display:none";
+          box.style.cssText = "position:sticky;top:" + (headH + 2) + "px;left:0;height:0;overflow:visible;z-index:3;display:none";
           const inner = document.createElement("div");
           inner.style.cssText = "position:absolute;right:4px;top:0;background:#fff;color:#000;border:1px solid #999;box-shadow:1px 1px 4px rgba(0,0,0,.3);padding:4px 6px;font:12px sans-serif;white-space:nowrap";
           const mkIn = function(ph) {
@@ -1040,7 +1040,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           const msg = document.createElement("div");
           msg.style.cssText = "margin-top:3px;color:#555;max-width:260px;white-space:normal";
           inner.appendChild(fi); inner.appendChild(ri); inner.appendChild(row); inner.appendChild(msg); box.appendChild(inner);
-          el.appendChild(box);
+          el.insertBefore(box, el.firstChild);
           el._vjaRepBox = box; el._vjaRepF = fi; el._vjaRepT = ri; el._vjaRepMsg = msg; el._vjaRepBtn = { next: bn, one: bo, all: ba, close: bx };
         }
         el._vjaRepBox.style.display = "block";

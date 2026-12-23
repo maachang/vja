@@ -17,6 +17,75 @@
 //   コンパイル済みプロジェクトにコピーされるため、追加・変更した場合は
 //   COPY_BUILD_FILESへの追記漏れがないか確認すること。
 import { existsSync, readdirSync, rmSync, copyFileSync, mkdirSync } from "fs";
+import { execFile } from "child_process";
+import { promisify } from "util";
+import { join } from "path";
+
+const execFileAsync = promisify(execFile);
+const execCmd = async (cmd: string[]): Promise<string> => {
+    try {
+        const [bin, ...args] = cmd;
+        const { stdout } = await execFileAsync(bin, args);
+        return (stdout ?? "").trim();
+    } catch (e) {
+        console.debug("[vja] execCmd failed:", e);
+        return "";
+    }
+};
+
+// 保存先を選ぶダイアログ（OS別）。キャンセルは null
+export const saveFileDialog = async (
+    lastDir: string,
+    defaultName: string,
+    ext: string,
+): Promise<string | null> => {
+    const defaultPath = join(lastDir, defaultName);
+    if (process.platform === "darwin") {
+        const script = `POSIX path of (choose file name default name "${defaultName}" with prompt "保存先を選択" default location (path to home folder))`;
+        const out = await execCmd(["osascript", "-e", script]);
+        if (!out) return null;
+        const p = out.trim();
+        return p && !p.endsWith("." + ext) ? p + "." + ext : p || null;
+    } else if (process.platform === "linux") {
+        const hasZenity = (await execCmd(["which", "zenity"])).length > 0;
+        const hasKdialog = !hasZenity && (await execCmd(["which", "kdialog"])).length > 0;
+        if (hasZenity) {
+            const out = await execCmd([
+                "zenity", "--file-selection", "--save", "--confirm-overwrite",
+                `--filename=${defaultPath}`, "--title=保存先を選択", `--file-filter=*.${ext}`,
+            ]);
+            return out ? (out.endsWith("." + ext) ? out : out + "." + ext) : null;
+        } else if (hasKdialog) {
+            const out = await execCmd(["kdialog", "--getsavefilename", defaultPath, `*.${ext}`]);
+            return out ? (out.endsWith("." + ext) ? out : out + "." + ext) : null;
+        }
+        return null;
+    } else if (process.platform === "win32") {
+        const ps = `Add-Type -AssemblyName System.Windows.Forms\n$d = New-Object System.Windows.Forms.SaveFileDialog\n$d.Filter = "${ext} files (*.${ext})|*.${ext}"\n$d.FileName = "${defaultPath}"\n$d.Title = "保存先を選択"\nif($d.ShowDialog() -eq 'OK'){ $d.FileName }`;
+        return (await execCmd(["powershell", "-Command", ps])) || null;
+    }
+    return null;
+};
+
+// 汎用ファイル保存（vja.io.saveCsv / saveJson / saveText）。開始フォルダと保存後の記録は呼び出し元が持つ
+export const makeSaveGenericFileHandler = (getDir: () => string, onSaved: (path: string) => void | Promise<void>) =>
+    async ({ content, defaultName, ext }: { content: string; defaultName: string; ext?: string }) => {
+        const fileExt = ext || (defaultName?.includes(".") ? defaultName.split(".").pop()! : "txt");
+        const savePath = await saveFileDialog(getDir(), defaultName ?? ("file." + fileExt), fileExt);
+        if (!savePath) {
+            console.log("[saveGenericFile] cancelled");
+            return { ok: false, path: null, cancelled: true };
+        }
+        try {
+            await Bun.write(savePath, content);
+            await onSaved(savePath);
+            console.log("[saveGenericFile saved]", savePath);
+            return { ok: true, path: savePath, cancelled: false };
+        } catch (e: any) {
+            console.error("[saveGenericFile error]", e.message);
+            return { ok: false, path: null, cancelled: false };
+        }
+    };
 
 export const fileReadHandler = async ({ path }: { path: string }) => {
     try {
