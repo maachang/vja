@@ -1148,6 +1148,19 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         else if (k === " " && el._vjaSel && isCheck(el._vjaSel.c)) { e.preventDefault(); toggleRange(); }
         else if (k === "Delete" || k === "Backspace") { e.preventDefault(); clearRange(); }
       };
+      // 打ち始めの変換中だけ、見えない入力欄をセルの大きさで見せる（入力中の文字を見せる。見た目は編集欄に合わせる）。
+      // 編集できない列・チェック列は、確定しても編集に入らないため見せない
+      const showComp = function(on) {
+        const p = el._vjaProxy, s = el._vjaSel, td = on && s && !el._vjaEdit && !isLocked(s.c) && !isCheck(s.c) ? el._vjaTds[s.r + "|" + s.c] : null;
+        if (!p) return;
+        p.style.width = td ? td.getBoundingClientRect().width + "px" : "1px";
+        p.style.height = td ? rowH + "px" : "1px";
+        p.style.lineHeight = td ? (rowH - 4) + "px" : "";
+        p.style.border = td ? "2px solid #3b82f6" : "0";
+        p.style.padding = td ? "0 4px" : "0";
+        p.style.opacity = td ? "1" : "0";
+        p.style.zIndex = td ? "1" : "";   // 固定列・集計行と同じ層（後ろにあるので手前に出る）。見出し・置換パネルよりは下
+      };
       // 打ち始め: 見えない入力欄に入った文字（日本語入力は、確定した文字）で、編集を始める
       const onProxyInput = function(e) {
         const p = el._vjaProxy;
@@ -1221,7 +1234,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         return out.sort(function(a, b) { return a - b; });
       };
       // setData のたびに最新のクロージャへ差し替え、イベントの登録は1回だけにする
-      el._vjaApi = { selRows: selRows, undo: undo, redo: redo, openReplace: openReplace, closeReplace: closeReplace, repNext: repNext, repOne: repOne, repAllCells: repAllCells, openFilter: openFilter, closePanel: closePanel, setColFilter: setColFilter, setQuick: setQuick, closeQuick: closeQuick, onFindKey: onFindKey, sortBy: sortBy, render: renderBody, onScroll: onScroll, onKey: onKey, menu: menu, onProxyInput: onProxyInput, onCopy: onCopy, onPaste: onPaste, onMouseDown: onMouseDown, onMouseOver: onMouseOver };
+      el._vjaApi = { selRows: selRows, undo: undo, redo: redo, openReplace: openReplace, closeReplace: closeReplace, repNext: repNext, repOne: repOne, repAllCells: repAllCells, openFilter: openFilter, closePanel: closePanel, setColFilter: setColFilter, setQuick: setQuick, closeQuick: closeQuick, onFindKey: onFindKey, sortBy: sortBy, render: renderBody, onScroll: onScroll, onKey: onKey, menu: menu, showComp: showComp, onProxyInput: onProxyInput, onCopy: onCopy, onPaste: onPaste, onMouseDown: onMouseDown, onMouseOver: onMouseOver };
       el._vjaRenderBody = renderBody;
       if (!el._vjaScrollBound) {
         el._vjaScrollBound = true;
@@ -1236,17 +1249,17 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
       // 見えない入力欄（キー・日本語入力・コピー・貼り付けを受ける。書き込み可能モードの時だけ作る）
       if (model && !el._vjaProxy) {
         const p = document.createElement("textarea");
-        p.style.cssText = "position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;padding:0;border:0;margin:0;resize:none;overflow:hidden;pointer-events:none";
+        p.style.cssText = "position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;padding:0;border:0;margin:0;resize:none;overflow:hidden;pointer-events:none;box-sizing:border-box;white-space:pre;font:inherit;background:#fff;color:#000;outline:none";
         p.setAttribute("aria-hidden", "true");
         p.tabIndex = -1;
         p.addEventListener("keydown", function(e) { if (el._vjaApi) el._vjaApi.onKey(e); });
         p.addEventListener("input", function(e) { if (el._vjaApi) el._vjaApi.onProxyInput(e); });
         // 変換を始めずに確定した文字（日本語入力オンのSpaceなど）を direct で見分ける。その時のkeydownはShiftの状態も持たないため、Shiftキー自体で覚える
-        p.addEventListener("compositionstart", function() { el._vjaComp = true; });
-        p.addEventListener("compositionend", function(e) { const d = !el._vjaComp; el._vjaComp = false; if (el._vjaApi) el._vjaApi.onProxyInput({ isComposing: false, direct: d }); });
+        p.addEventListener("compositionstart", function() { el._vjaComp = true; if (el._vjaApi) el._vjaApi.showComp(true); });
+        p.addEventListener("compositionend", function(e) { const d = !el._vjaComp; el._vjaComp = false; if (el._vjaApi) { el._vjaApi.showComp(false); el._vjaApi.onProxyInput({ isComposing: false, direct: d }); } });
         p.addEventListener("keydown", function(e) { if (e.key === "Shift") el._vjaShift = true; });
         p.addEventListener("keyup", function(e) { if (e.key === "Shift") el._vjaShift = false; });
-        p.addEventListener("blur", function() { el._vjaShift = false; el._vjaComp = false; });
+        p.addEventListener("blur", function() { el._vjaShift = false; el._vjaComp = false; if (el._vjaApi) el._vjaApi.showComp(false); });
         p.addEventListener("copy", function(e) { if (el._vjaApi) el._vjaApi.onCopy(e, false); });
         p.addEventListener("cut", function(e) { if (el._vjaApi) el._vjaApi.onCopy(e, true); });
         p.addEventListener("paste", function(e) { if (el._vjaApi) el._vjaApi.onPaste(e); });
