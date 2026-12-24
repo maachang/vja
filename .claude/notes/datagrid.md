@@ -58,7 +58,7 @@
 Ctrl+D、Ctrl+R（再読み込みされない）、Ctrl+Enter、Ctrl+Shift++とCtrl+-（拡大縮小されない）、Shift+Space、Ctrl+Space、Ctrl+F・Ctrl+Hのパネル表示、`getSelectedIndex`、条件色、集計行、CSV保存。コンパイル後のアプリ（Linux、`tar.zst`を展開して起動）でのCSV保存と、保存のキャンセル（2026-12-24）。
 
 ### 未確認
-本物のExcelとのコピー・貼り付け（LibreOfficeは確認済み）、`RowChange`イベント、AI生成のコード、読み取り専用の表（罫線の変更後）、`saveJson`・`saveText`、コンパイル後のアプリのCSV保存以外の操作、Mac、Windows。
+本物のExcelとのコピー・貼り付け（LibreOfficeは確認済み）、AI生成のコード、`Setup.tar.gz`からのインストール、Mac、Windows。
 
 ## 日本語入力・表計算ソフトとの貼り付けの確認と修正（2026-12-24）
 
@@ -76,3 +76,23 @@ Ctrl+D、Ctrl+R（再読み込みされない）、Ctrl+Enter、Ctrl+Shift++とC
 - Macは、ボタンを押してもフォーカスが移らない場合があり、置換パネルのキーが効かない可能性がある（未確認）。
 - 注意: `onKey`へ自作のキー情報を渡す時は、`ctrlKey`・`metaKey`も`false`で明示する（省くと`undefined`になり、`sh !== mod`が真になって列全体の選択に化ける）。
 - 擬似DOMの確認: `.claudeWork/datagrid-imefix-check.ts`。
+
+## 残りの項目の確認（2026-12-25）
+
+最新のコードでコンパイルしたアプリ（Linux）を仮想画面で動かした。次はすべて正常。
+
+- `RowChange`: 2行挿入・1行削除と、そのUndo/Redoで、`action`・`row`・`count`が正しい（挿入のUndoは`delete`、削除のUndoは`insert`）。
+- 読み取り専用の表: 罫線、`RowClick`、`getSelectedIndex`（並べ替え中も元データの添字）、並べ替え、Ctrl+F、列ごとの絞り込みと集計行。文字入力・Deleteでは変わらない。
+- `saveJson`・`saveText`: 編集後の40行、改行・タブ・絵文字入りの文字が元と一致。キャンセルでは作られない。
+- 上の「日本語入力・表計算ソフトとの貼り付け」の修正: コンパイル後も動作する。
+
+見つかった問題（修正済み）:
+
+| 事象 | 原因 | 直し方 |
+|---|---|---|
+| 検索欄の✕が押せない。置換パネルの✕は左端だけ反応する。右端の狭い列の▾も押せない | WebKitGTKの縦スクロールバーは中身に重なる型で、右端のクリックを取る | `[data-columns]::-webkit-scrollbar`（`index.ts`のCSS）で、場所を取る型（12px）にする。パネルごとの余白では、右端のセルや見出しに効かない |
+| 絞り込みの値の一覧で、負の数が逆順（-26、-63、-100） | `distinctValues`の`localeCompare`（`numeric`）は符号を見ない | 全部が数なら数として並べる（判定は`datagrid-sort.ts`と同じ） |
+| 狭い列を並べ替えると、見出しの▾が「…」に隠れる | ▲が増えて幅が足りず、`text-overflow`が末尾の▾から省略する | ▲▼を列名と別の`span`（`mk`）にし、列名だけに`max-width`を付けて省略する。記号の幅はフォントで変わるので実測する |
+
+- 列名を0にしても▲と▾が入らない幅（約43px）の列では、並べ替え中の▾は今も隠れる。
+- 擬似DOMの確認: `.claudeWork/datagrid-header-check.ts`。

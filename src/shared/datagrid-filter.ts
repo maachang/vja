@@ -37,5 +37,10 @@ export const distinctValues = (rows: any[], label: string): { values: string[]; 
         const v = key == null || row[key] == null ? "" : String(row[key]);
         if (v === "") hasBlank = true; else seen.add(v);
     }
-    return { values: Array.from(seen).sort((a, b) => a.localeCompare(b, "ja", { numeric: true })), hasBlank };
+    const values = Array.from(seen);
+    // 全部が数なら、数として並べる（localeCompare は符号を見ないので、負の数が逆順になる）。判定は並べ替え（datagrid-sort.ts）と同じ
+    const num = (s: string) => Number(s.replace(/,/g, ""));
+    if (values.every((s) => /^[+-]?(\d+\.?\d*|\.\d+)$/.test(s.trim().replace(/,/g, "")))) values.sort((a, b) => num(a) - num(b));
+    else values.sort((a, b) => a.localeCompare(b, "ja", { numeric: true }));
+    return { values, hasBlank };
 };

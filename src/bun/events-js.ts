@@ -186,10 +186,12 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`        const fixedW = el._vjaColW && el._vjaColW[cd.label.toLowerCase()];`);
         lines.push(`        th.style.cssText = thStyle + (cd.align ? ";text-align:" + cd.align : "") + ";width:" + (fixedW ? fixedW + "px" : cd.width + "%");`);
         // 絞り込み可の時は、見出しを「文字(span)＋▾(span)」にする（▾のクリックは並べ替え・HeaderClickを出さない）
-        lines.push(`        let lab = th, btn = null;`);
+        lines.push(`        let lab = th, btn = null, hd = null;`);
         lines.push(`        if (!filterable && !resizable) th.textContent = cd.displayName || cd.label;`);
         lines.push(`        else {`);
         lines.push(`          lab = document.createElement("span"); lab.textContent = cd.displayName || cd.label; th.appendChild(lab);`);
+        // 幅が足りない時は列名だけを省略し、▲▼と▾は常に見せる（最大幅は _vjaMarkSort が決める）
+        lines.push(`          lab.style.cssText = "display:inline-block;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom";`);
         lines.push(`          if (filterable && cd.label.toLowerCase() !== "no") {`);
         lines.push(`            btn = document.createElement("span"); btn.textContent = "\u25BE"; btn.title = "絞り込み";`);
         lines.push(`            btn.style.cssText = "cursor:pointer;margin-left:6px;padding:0 3px";`);
@@ -200,7 +202,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         // 列幅変更可: 見出しの右端を掴んでドラッグ（見出しのクリック＝並べ替え・HeaderClickは出さない）
         lines.push(`        if (resizable) {`);
         lines.push(`          th.style.position = "relative";`);
-        lines.push(`          const hd = document.createElement("span");`);
+        lines.push(`          hd = document.createElement("span");`);
         lines.push(`          hd.title = "ドラッグで列の幅を変える";`);
         lines.push(`          hd.style.cssText = "position:absolute;top:0;right:0;width:6px;height:100%;cursor:col-resize";`);
         lines.push(`          hd.addEventListener("click", function(e) { e.stopPropagation(); });`);
@@ -208,7 +210,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`          hd.addEventListener("mousedown", function(e) { el._vjaStartResize(e, cd.label.toLowerCase()); });`);
         lines.push(`          th.appendChild(hd);`);
         lines.push(`        }`);
-        lines.push(`        ths.push({ th: th, cd: cd, lab: lab, btn: btn });`);
+        lines.push(`        ths.push({ th: th, cd: cd, lab: lab, btn: btn, hd: hd, mk: null });`);
         lines.push(`        th.style.cursor = "pointer";`);
         lines.push(`        if (ci < frozenN) { th.style.position = "sticky"; th.style.zIndex = "1"; th.style.background = "inherit"; if (ci === frozenN - 1) th.style.boxShadow = edgeSh; }`);
         lines.push(`        (function(colName) {`);
@@ -262,6 +264,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`        const t0 = ths[ti];`);
         lines.push(`        grow(t0.th, t0.lab.textContent, false);`);
         lines.push(`        if (t0.btn) max += t0.btn.getBoundingClientRect().width + 6;`);
+        lines.push(`        if (t0.mk) max += t0.mk.getBoundingClientRect().width + 4;`);
         lines.push(`        Array.from(el.querySelector("tbody").children).forEach(function(tr) { if (tr._di == null) return; const td = tr.children[ti]; if (td) grow(td, td.textContent, false); });`);
         lines.push(`        const tf = el.querySelector("tfoot");`);
         lines.push(`        if (tf && tf.rows[0] && tf.rows[0].cells[ti]) grow(tf.rows[0].cells[ti], tf.rows[0].cells[ti].textContent, true);`);
@@ -276,7 +279,17 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         lines.push(`        ths.forEach(function(t) {`);
         lines.push(`          const base = t.cd.displayName || t.cd.label;`);
         lines.push(`          const k = el._vjaSort.findIndex(function(x) { return x.label.toLowerCase() === t.cd.label.toLowerCase(); });`);
-        lines.push(`          t.lab.textContent = k < 0 ? base : base + " " + (el._vjaSort[k].dir > 0 ? "\u25B2" : "\u25BC") + (el._vjaSort.length > 1 ? (k + 1) : "");`);
+        lines.push(`          const many = el._vjaSort.length > 1;`);
+        lines.push(`          const mark = k < 0 ? "" : (el._vjaSort[k].dir > 0 ? "\u25B2" : "\u25BC") + (many ? (k + 1) : "");`);
+        lines.push(`          if (t.lab === t.th) { t.lab.textContent = mark ? base + " " + mark : base; return; }`);
+        lines.push(`          if (t.mk) { t.th.removeChild(t.mk); t.mk = null; }`);
+        lines.push(`          if (mark) {`);
+        lines.push(`            t.mk = document.createElement("span"); t.mk.textContent = mark; t.mk.style.cssText = "margin-left:4px";`);
+        lines.push(`            t.th.insertBefore(t.mk, t.btn || t.hd);`);
+        lines.push(`          }`);
+        lines.push(`          // 記号の幅はフォントで変わるので、実際に測る（非表示の間は測れず0になるので、おおよその値を使う）`);
+        lines.push(`          const wd = function(e, gap) { return e ? (e.getBoundingClientRect().width || 12) + gap : 0; };`);
+        lines.push(`          t.lab.style.maxWidth = "calc(100% - " + Math.ceil(wd(t.btn, 6) + wd(t.mk, 4)) + "px)";`);
         lines.push(`        });`);
         lines.push(`      };`);
         lines.push(`      el._vjaMarkSort();`);

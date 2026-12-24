@@ -1086,6 +1086,11 @@ body { overflow: hidden; background: ${esc2(cfg.bg || "#ececec")}; }
     background: ${esc2(cfg.bg || "#ececec")};
     overflow: hidden;
 }
+/* datagrid: 中身に重なる型のスクロールバーは、右端の見出しの▾・検索欄の✕などのクリックを取ってしまうため、場所を取る型にする */
+[data-columns]::-webkit-scrollbar { width: 12px; height: 12px; }
+[data-columns]::-webkit-scrollbar-track, [data-columns]::-webkit-scrollbar-corner { background: #f0f0f0; }
+[data-columns]::-webkit-scrollbar-thumb { background: #b4b4b4; border: 2px solid #f0f0f0; border-radius: 6px; }
+[data-columns]::-webkit-scrollbar-thumb:hover { background: #8c8c8c; }
 /* ── z-index レイヤー管理 ── */
 #dialog-root {
     position: fixed;

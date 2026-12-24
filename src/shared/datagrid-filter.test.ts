@@ -30,5 +30,8 @@ describe("distinctValues", () => {
     test("重複なし・五十音と数の順・空は別扱い", () => {
         expect(distinctValues([{ a: "10" }, { a: "2" }, { a: "10" }, { a: "" }, {}], "A")).toEqual({ values: ["2", "10"], hasBlank: true });
         expect(distinctValues([{ a: "b" }], "a")).toEqual({ values: ["b"], hasBlank: false });
+        // 全部が数なら数の順（負の数・桁区切り）。文字が混ざれば文字の順
+        expect(distinctValues([{ a: -26 }, { a: "1,200" }, { a: 48 }, { a: -100 }, { a: "1.5" }], "a").values).toEqual(["-100", "-26", "1.5", "48", "1,200"]);
+        expect(distinctValues([{ a: "b" }, { a: "10" }, { a: "2" }], "a").values).toEqual(["2", "10", "b"]);
     });
 });
