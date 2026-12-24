@@ -1016,6 +1016,14 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           box.style.cssText = "position:sticky;top:" + (headH + 2) + "px;left:0;height:0;overflow:visible;z-index:3;display:none";
           const inner = document.createElement("div");
           inner.style.cssText = "position:absolute;right:4px;top:0;background:#fff;color:#000;border:1px solid #999;box-shadow:1px 1px 4px rgba(0,0,0,.3);padding:4px 6px;font:12px sans-serif;white-space:nowrap";
+          // ボタンを押した後は、フォーカスがボタンに残る。その間も、Escで閉じ、Ctrl+Z / Ctrl+Y で元に戻す・やり直す（入力欄のキーは、入力欄側で止まる）
+          inner.addEventListener("keydown", function(e) {
+            if (!el._vjaApi) return;
+            const m = e.ctrlKey || e.metaKey, k = String(e.key).toLowerCase();
+            if (e.key === "Escape") { e.preventDefault(); el._vjaApi.closeReplace(); }
+            else if (m && k === "z" && !e.shiftKey) { e.preventDefault(); el._vjaApi.undo(); }
+            else if (m && (k === "y" || k === "z")) { e.preventDefault(); el._vjaApi.redo(); }
+          });
           const mkIn = function(ph) {
             const inp = document.createElement("input");
             inp.type = "text"; inp.placeholder = ph; inp.style.cssText = "width:150px;font:inherit;display:block;margin-bottom:3px";
@@ -1146,6 +1154,13 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         if (!p || e.isComposing) return;
         const t = p.value;
         p.value = "";
+        if (e.inputType === "insertFromPaste") { if (t && !el._vjaEdit) pasteText(t); return; }
+        // 日本語入力がオンの時のSpaceは、キー名が届かず、変換を始めないまま空白だけが確定文字として入る。
+        // Shift+Space（行全体の選択）とチェック列の切り替えは、通常のSpaceキーと同じ処理へ回す
+        if (e.direct && (t === " " || t === "\u3000") && el._vjaSel && !el._vjaEdit && (el._vjaShift || isCheck(el._vjaSel.c))) {
+          onKey({ key: " ", ctrlKey: false, metaKey: false, shiftKey: !!el._vjaShift, preventDefault: function() {} });
+          return;
+        }
         if (t && el._vjaSel && !el._vjaEdit) startEdit(el._vjaSel.r, el._vjaSel.c, t);
       };
       const onCopy = function(e, cut) {
@@ -1158,8 +1173,12 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
       };
       const onPaste = function(e) {
         if (!model || el._vjaEdit) return;
+        // クリップボードに画像も入っていると（表計算ソフトのコピーなど）、文字があっても空で返る（WebKitGTK）。
+        // その時は標準の貼り付けに任せ、見えない入力欄に入った文字を onProxyInput（insertFromPaste）で表へ展開する
+        const t = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
+        if (!t) return;
         e.preventDefault();
-        pasteText(e.clipboardData ? e.clipboardData.getData("text/plain") : "");
+        pasteText(t);
       };
       // マウスでの選択（クリック・Shift+クリック・ドラッグ）。タグの付け替えを避けるため、DOMは作り直さず色だけ塗り替える
       const cellOf = function(e) { const td = e.target && e.target.closest ? e.target.closest("td") : null; return td && td._r != null ? td : null; };
@@ -1202,7 +1221,7 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         return out.sort(function(a, b) { return a - b; });
       };
       // setData のたびに最新のクロージャへ差し替え、イベントの登録は1回だけにする
-      el._vjaApi = { selRows: selRows, openReplace: openReplace, closeReplace: closeReplace, repNext: repNext, repOne: repOne, repAllCells: repAllCells, openFilter: openFilter, closePanel: closePanel, setColFilter: setColFilter, setQuick: setQuick, closeQuick: closeQuick, onFindKey: onFindKey, sortBy: sortBy, render: renderBody, onScroll: onScroll, onKey: onKey, menu: menu, onProxyInput: onProxyInput, onCopy: onCopy, onPaste: onPaste, onMouseDown: onMouseDown, onMouseOver: onMouseOver };
+      el._vjaApi = { selRows: selRows, undo: undo, redo: redo, openReplace: openReplace, closeReplace: closeReplace, repNext: repNext, repOne: repOne, repAllCells: repAllCells, openFilter: openFilter, closePanel: closePanel, setColFilter: setColFilter, setQuick: setQuick, closeQuick: closeQuick, onFindKey: onFindKey, sortBy: sortBy, render: renderBody, onScroll: onScroll, onKey: onKey, menu: menu, onProxyInput: onProxyInput, onCopy: onCopy, onPaste: onPaste, onMouseDown: onMouseDown, onMouseOver: onMouseOver };
       el._vjaRenderBody = renderBody;
       if (!el._vjaScrollBound) {
         el._vjaScrollBound = true;
@@ -1222,7 +1241,12 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
         p.tabIndex = -1;
         p.addEventListener("keydown", function(e) { if (el._vjaApi) el._vjaApi.onKey(e); });
         p.addEventListener("input", function(e) { if (el._vjaApi) el._vjaApi.onProxyInput(e); });
-        p.addEventListener("compositionend", function(e) { if (el._vjaApi) el._vjaApi.onProxyInput({ isComposing: false }); });
+        // 変換を始めずに確定した文字（日本語入力オンのSpaceなど）を direct で見分ける。その時のkeydownはShiftの状態も持たないため、Shiftキー自体で覚える
+        p.addEventListener("compositionstart", function() { el._vjaComp = true; });
+        p.addEventListener("compositionend", function(e) { const d = !el._vjaComp; el._vjaComp = false; if (el._vjaApi) el._vjaApi.onProxyInput({ isComposing: false, direct: d }); });
+        p.addEventListener("keydown", function(e) { if (e.key === "Shift") el._vjaShift = true; });
+        p.addEventListener("keyup", function(e) { if (e.key === "Shift") el._vjaShift = false; });
+        p.addEventListener("blur", function() { el._vjaShift = false; el._vjaComp = false; });
         p.addEventListener("copy", function(e) { if (el._vjaApi) el._vjaApi.onCopy(e, false); });
         p.addEventListener("cut", function(e) { if (el._vjaApi) el._vjaApi.onCopy(e, true); });
         p.addEventListener("paste", function(e) { if (el._vjaApi) el._vjaApi.onPaste(e); });

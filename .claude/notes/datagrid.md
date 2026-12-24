@@ -58,4 +58,20 @@
 Ctrl+D、Ctrl+R（再読み込みされない）、Ctrl+Enter、Ctrl+Shift++とCtrl+-（拡大縮小されない）、Shift+Space、Ctrl+Space、Ctrl+F・Ctrl+Hのパネル表示、`getSelectedIndex`、条件色、集計行、CSV保存。コンパイル後のアプリ（Linux、`tar.zst`を展開して起動）でのCSV保存と、保存のキャンセル（2026-12-24）。
 
 ### 未確認
-日本語入力、Excelとのコピー・貼り付け、置換の実行、`RowChange`イベント、デスクトップ環境によるキーの横取り、AI生成のコード、読み取り専用の表（罫線の変更後）、`saveJson`・`saveText`、コンパイル後のアプリのCSV保存以外の操作、Mac、Windows。
+本物のExcelとのコピー・貼り付け（LibreOfficeは確認済み）、`RowChange`イベント、AI生成のコード、読み取り専用の表（罫線の変更後）、`saveJson`・`saveText`、コンパイル後のアプリのCSV保存以外の操作、Mac、Windows。
+
+## 日本語入力・表計算ソフトとの貼り付けの確認と修正（2026-12-24）
+
+仮想画面で、コンパイル後のアプリ、fcitx5＋mozc、xfwm4、LibreOffice（Excelの代わり）を使って確認した。Linux（WebKitGTK 2.52）のみ。
+
+| 事象 | 原因（イベントの記録で確定） | 直し方 |
+|---|---|---|
+| LibreOfficeからの貼り付けが無反応 | クリップボードに画像（`image/png`）もあると、`getData("text/plain")`が空で返る | 空の時は`preventDefault`せず標準の貼り付けに任せ、見えない入力欄に入った文字（`inputType`が`insertFromPaste`）を表へ展開する。タブ・改行・引用符は元のまま入る |
+| 日本語入力オンのShift+Spaceで編集が始まり、確定すると値が空白で消える。チェック列のSpaceも効かない | そのSpaceの`keydown`は`key`が`Unidentified`、`shiftKey`もfalse。`compositionstart`なしに、空白だけが`compositionend`で確定する | `compositionstart`の有無で見分けて、通常のSpaceと同じ処理（`onKey`）へ回す。ShiftはShiftキー自体の`keydown`/`keyup`で覚える |
+| 置換パネルのボタンを押した後、EscとCtrl+Zが効かない | フォーカスがボタンに残り、キーの処理が無い | パネル全体でEsc・Ctrl+Z・Ctrl+Yを受ける。表へフォーカスを戻す方式は、「次を検索」をEnterで続けて押すと編集が始まるため採らない |
+
+- 正常: 打ち始め・編集欄・置換パネルでの変換と確定・取消、表→LibreOffice、表→表、置換の実行、xfwm4の下でのCtrl+D/R/F/H/Enter、Ctrl+Shift++、Ctrl+-。
+- 残っている点: Ctrl+Space（列全体の選択）は、fcitx5の入力切り替えキーに取られる。打ち始めの変換中は、入力中の文字がセルに見えない（候補窓だけ出る）。
+- Macは、ボタンを押してもフォーカスが移らない場合があり、置換パネルのキーが効かない可能性がある（未確認）。
+- 注意: `onKey`へ自作のキー情報を渡す時は、`ctrlKey`・`metaKey`も`false`で明示する（省くと`undefined`になり、`sh !== mod`が真になって列全体の選択に化ける）。
+- 擬似DOMの確認: `.claudeWork/datagrid-imefix-check.ts`。
