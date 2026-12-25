@@ -739,8 +739,9 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
           body.push(line);
         }
         if (window.vja && vja.io && vja.io.saveCsv) {
-          if (body.length) vja.io.saveCsv(body, (el.id || "grid") + ".csv", head);
-          else vja.io.saveCsv([head], (el.id || "grid") + ".csv");
+          const saving = body.length ? vja.io.saveCsv(body, (el.id || "grid") + ".csv", head) : vja.io.saveCsv([head], (el.id || "grid") + ".csv");
+          // 書き込みに失敗した時だけ知らせる（保存できた時・キャンセルした時は何も出さない）
+          Promise.resolve(saving).catch(function(e) { vja.app.showDialog(e.message); });
         }
       };
       el._vjaExportCsv = exportCsv;

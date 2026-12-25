@@ -95,7 +95,7 @@ export type VjaRPCType = {
             // 汎用ファイル保存（マスターCSVダウンロード等）
             saveGenericFileRequest: {
                 params: { content: string; defaultName: string; ext?: string };
-                response: { ok: boolean; path: string | null; cancelled: boolean };
+                response: { ok: boolean; path: string | null; cancelled: boolean; error?: string };
             };
 
             // ── DB: SELECT ───────────────────────────────

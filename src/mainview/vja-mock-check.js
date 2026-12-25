@@ -514,8 +514,8 @@ function _buildFrontMock(evName, wtag, overrides, widgets, tables) {
         io: {
             openCsv: async () => [{}],
             openJson: async () => ({}),
-            saveCsv: async () => {},
-            saveJson: async () => {},
+            saveCsv: async () => true,
+            saveJson: async () => true,
             parseCsv: () => [{}],
             parseTsv: () => [{}],
             toCsv: () => "",

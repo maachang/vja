@@ -435,8 +435,8 @@ try {
 |-----|------|
 | `await vja.io.openCsv()` | CSVファイルを開いて行配列で返す |
 | `await vja.io.openJson()` | JSONファイルを開いてオブジェクトで返す |
-| `vja.io.saveCsv(rows, filename)` | CSVとしてダウンロード |
-| `vja.io.saveJson(data, filename)` | JSONとしてダウンロード |
+| `await vja.io.saveCsv(rows, filename)` | CSVとして保存（保存できたら`true`、キャンセルなら`false`） |
+| `await vja.io.saveJson(data, filename)` | JSONとして保存（同上） |
 | `await vja.file.read/write(path, ...)` | テキストファイルの読み書き |
 | `await vja.file.readBytes/writeBytes(path, ...)` | バイナリファイルの読み書き |
 | `await vja.file.exists/delete/copy(...)` | ファイル存在確認・削除・コピー |

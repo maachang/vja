@@ -379,23 +379,25 @@
       await vja.http.post('https://example.com/upload', csv);
   - 使用例説明: 行データをCSV文字列に変換してHTTPでアップロードする
 
-- 関数名: vja.io.saveCsv(rows, filename):
-  - 説明: データをCSV形式でダウンロードする
+- 関数名: await vja.io.saveCsv(rows, filename):
+  - 説明: 保存ダイアログを開いて、データをCSV形式で保存する
   - 引数:
     - rows: Record<string, any>[] - 保存する行データの配列
     - filename: string - ダウンロードするファイル名
-  - 戻り値: なし
-  - 使用例: "vja.io.saveCsv(rows, 'users.csv');"
-  - 使用例説明: ユーザーデータをCSVファイルとしてダウンロードする
+  - 戻り値: "boolean - 保存できたらtrue、キャンセルされたらfalse"
+  - 例外: 書き込みに失敗した時はエラーをスロー
+  - 使用例: "if (await vja.io.saveCsv(rows, 'users.csv')) vja.notify.toast('保存しました');"
+  - 使用例説明: ユーザーデータをCSVファイルとして保存し、保存できた時だけ知らせる
 
-- 関数名: vja.io.saveJson(data, filename):
-  - 説明: データをJSON形式でダウンロードする
+- 関数名: await vja.io.saveJson(data, filename):
+  - 説明: 保存ダイアログを開いて、データをJSON形式で保存する
   - 引数:
     - data: any - 保存するデータ
     - filename: string - ダウンロードするファイル名
-  - 戻り値: なし
-  - 使用例: "vja.io.saveJson({ users: rows }, 'backup.json');"
-  - 使用例説明: データをJSONファイルとしてダウンロードする
+  - 戻り値: "boolean - 保存できたらtrue、キャンセルされたらfalse"
+  - 例外: 書き込みに失敗した時はエラーをスロー
+  - 使用例: "if (await vja.io.saveJson({ users: rows }, 'backup.json')) vja.notify.toast('保存しました');"
+  - 使用例説明: データをJSONファイルとして保存し、保存できた時だけ知らせる
 
 ## ファイル操作 (vja.file.*)
 

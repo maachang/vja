@@ -923,28 +923,32 @@ import { parseCsvLine, parseTsv } from "../shared/csv-utils";
 
         // CSV保存（ダウンロード）
         // rows: [{ key: value }, ...] または [[val, val, ...], ...]
+        // 戻り値（saveCsv/saveJson/saveText共通）: Promise<boolean>。保存できたらtrue、キャンセルならfalse。書き込みに失敗したらエラー
         saveCsv(rows, filename = "export.csv", headers = null) {
             const csv = this.toCsv(rows, headers);
-            this._download(csv, filename, "text/csv;charset=utf-8;");
+            return this._download(csv, filename, "text/csv;charset=utf-8;");
         },
 
         // JSON保存（ダウンロード）
         saveJson(data, filename = "export.json") {
             const json = JSON.stringify(data, null, 2);
-            this._download(json, filename, "application/json");
+            return this._download(json, filename, "application/json");
         },
 
         // テキスト保存（ダウンロード）
         saveText(text, filename = "export.txt") {
-            this._download(text, filename, "text/plain;charset=utf-8;");
+            return this._download(text, filename, "text/plain;charset=utf-8;");
         },
 
         // ダウンロード共通処理（差し替え可能な vja._saveFile に委譲）
         // project-bridge.js側で vja._saveFile を上書きすることでネイティブ保存ダイアログに切り替わる
-        _download(content, filename, mimeType) {
+        async _download(content, filename, mimeType) {
             const bom = mimeType.includes("csv") ? "\uFEFF" : "";
             const ext = filename.includes(".") ? filename.split(".").pop() : "txt";
-            return vja._saveFile(bom + content, filename, ext);
+            const res = await vja._saveFile(bom + content, filename, ext);
+            if (res.ok) return true;
+            if (res.cancelled) return false;
+            throw new Error("ファイルを保存できませんでした: " + (res.error || filename));
         },
 
         // 印刷

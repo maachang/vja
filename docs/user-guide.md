@@ -1257,8 +1257,8 @@ if (!valid) {
 
 ```javascript
 const rows = await vja.io.openCsv()          // CSV 読み込み
-vja.io.saveCsv(rows, 'export.csv')           // CSV ダウンロード
-vja.io.saveJson(data, 'backup.json')         // JSON ダウンロード
+await vja.io.saveCsv(rows, 'export.csv')     // CSV 保存（保存できたら true、キャンセルなら false）
+await vja.io.saveJson(data, 'backup.json')   // JSON 保存（同上）
 ```
 
 ### セッション

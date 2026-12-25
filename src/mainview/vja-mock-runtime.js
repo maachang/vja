@@ -224,8 +224,8 @@
             io: {
                 openCsv: async () => [{}],
                 openJson: async () => ({}),
-                saveCsv: async () => {},
-                saveJson: async () => {},
+                saveCsv: async () => true,
+                saveJson: async () => true,
                 parseCsv: () => [{}],
                 parseTsv: () => [{}],
                 toCsv: () => "",

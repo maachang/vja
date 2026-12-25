@@ -58,7 +58,7 @@
 Ctrl+D、Ctrl+R（再読み込みされない）、Ctrl+Enter、Ctrl+Shift++とCtrl+-（拡大縮小されない）、Shift+Space、Ctrl+Space、Ctrl+F・Ctrl+Hのパネル表示、`getSelectedIndex`、条件色、集計行、CSV保存。コンパイル後のアプリ（Linux、`tar.zst`を展開して起動）でのCSV保存と、保存のキャンセル（2026-12-24）。
 
 ### 未確認
-本物のExcelとのコピー・貼り付け（LibreOfficeは確認済み）、AI生成のコード、`Setup.tar.gz`からのインストール、Mac、Windows。
+本物のExcelとのコピー・貼り付け（LibreOfficeは確認済み）、標準モデル（7B）が生成したコード、`Setup.tar.gz`からのインストール、Mac、Windows。
 
 ## 日本語入力・表計算ソフトとの貼り付けの確認と修正（2026-12-24）
 
@@ -96,3 +96,20 @@ Ctrl+D、Ctrl+R（再読み込みされない）、Ctrl+Enter、Ctrl+Shift++とC
 
 - 列名を0にしても▲と▾が入らない幅（約43px）の列では、並べ替え中の▾は今も隠れる。
 - 擬似DOMの確認: `.claudeWork/datagrid-header-check.ts`。
+
+## AI生成コードの確認と、保存関数の修正（2026-12-25）
+
+依頼文→YAML→JSの本物の生成経路で、datagrid用のコードを5件×3回生成し、擬似の`vja`で実行して判定した。モデルはQwen4-35B-A3B（Q4_0）。**標準モデルの7Bは、サーバーが起動しておらず未確認**。
+
+| 依頼 | 結果 |
+|---|---|
+| 表に2行入れる／選んだ行の値を表示（`getSelectedIndex`）／`RowChange`の行数表示 | 各3/3 |
+| `CellChange`で列名と値を「数量: 5」の形で表示 | 2/3（1回は、例の「数量」を固定の文字として書いた。7Bの結果も見て判断する） |
+| 表の内容をJSONで保存 | 修正前0/3 → 修正後6/6 |
+
+- 原因: `vja.io.saveCsv`/`saveJson`/`saveText`が結果を返さず、`await`しても保存の終わりを待たなかった。一方AI向けの説明には`await`必須とあり、生成コードは、保存前やキャンセル時に完了を表示するか、戻り値を見て完了を表示しなかった。
+- 直し方: 保存できたら`true`、キャンセルなら`false`、書き込みの失敗はエラーにする（判定は`_download`に集約）。AI向けの説明には「完了の表示は`true`の時だけ」と書いた。CSVボタンは、失敗した時だけダイアログで知らせる。
+- `await`漏れの検出・自動補完は、`vja-front-api-full.ja.md`の「関数名: await …」の表記から作られる。待つ必要があるAPIは、ここに`await`を書く。
+- 教訓: 自動判定は「正しい引数で呼んだか」だけでは足りない。戻り値の使い方と、キャンセル・失敗の場面も実行して判定する。
+- 未確認: 修正後のアプリで、実際の保存ダイアログを開いた時の戻り値（保存・キャンセル・失敗）。
+- 確認用: `.claudeWork/io-save-check.ts`（関数とCSVボタン）、`.claudeWork/aigen/gen2.ts`（AI生成と判定）。

@@ -83,7 +83,7 @@ export const makeSaveGenericFileHandler = (getDir: () => string, onSaved: (path:
             return { ok: true, path: savePath, cancelled: false };
         } catch (e: any) {
             console.error("[saveGenericFile error]", e.message);
-            return { ok: false, path: null, cancelled: false };
+            return { ok: false, path: null, cancelled: false, error: String(e.message || e) };
         }
     };
 
