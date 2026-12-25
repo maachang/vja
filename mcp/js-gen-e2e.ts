@@ -121,7 +121,7 @@ const WIDGETS: [string, string][] = [
     ["sldQty", "slider"], ["dtpFrom", "datepicker"], ["pbDone", "progressbar"], ["lstItems", "listbox"],
 ];
 const mkWidgets = () => WIDGETS.map(([name, tag], i) => ({
-    id: i + 1, name, tag, x: 10, y: 10 + i * 28, w: 120, h: 24, z: i + 2, props: {}, events: {}, jsCode: {}, docCode: {},
+    id: i + 1, name, tag, x: 10, y: 10 + i * 28, w: 120, h: 24, z: i + 2, props: (tag === "datagrid" ? { columns: "id:10\nname:40\ncategory:40" } : {}) as any, events: {}, jsCode: {}, docCode: {},
 }));
 
 type Call = [string, ...any[]];
@@ -549,7 +549,7 @@ const TEXTS: Record<string, string> = {
 // 生成YAMLの「説明」行の先頭を、プロンプトにYAML本文が入っているかの目印にする（無ければ「アクション」）
 const draftMarker = (y: string) => ((y.match(/^説明:\s*(.+)$/m) || [])[1] || "アクション").trim().slice(0, 15);
 
-const yamlText = (sc: Scenario) => FROM_TEXT ? "" : DROP_ERR_LINE ? sc.yaml.replace("\nエラー終了: ログにエラーを出力", "") : sc.yaml;
+const yamlText = (sc: Scenario) => FROM_TEXT ? (sc.tables ? "利用テーブル:\n  - test_items\n" : "") : DROP_ERR_LINE ? sc.yaml.replace("\nエラー終了: ログにエラーを出力", "") : sc.yaml;
 const results: any[] = [];
 const kindCount: Record<string, number> = {};
 const perScn: Record<string, { ok: number; total: number }> = {};
@@ -578,6 +578,8 @@ for (const sc of SCENARIOS) {
         const logFrom = logSize();
         let marker = sc.marker, draftYaml = "", draftErr = "";
         if (FROM_TEXT) {
+            // 画面と同じく、エディタを開いた状態で依頼文から生成する（利用テーブルは、開いている本文から読まれるため）
+            if (sc.app) await call("testOpenAppEvents", { evName: sc.evName }); else if (sc.form) await call("testOpenFormYaml", { evName: sc.evName }); else await call("testOpenYamlEditor", { wid: src.id, evName: sc.evName });
             const t = await call("testTextToYamlGenerate", { wid: src.id, evName: sc.evName, inputText: TEXTS[sc.id] });
             if (t.ok) { draftYaml = t.yaml; marker = draftMarker(t.yaml); } else draftErr = t.error || "YAMLドラフト生成に失敗";
         }

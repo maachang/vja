@@ -656,6 +656,15 @@ function yamlSetReportOpt(wid, evName, reportName, value) {
     _setReportOptState(wid, evName, _readNamesFromYamlBlock(updated, "利用帳票"));
 }
 
+// AIが作り直したYAMLに、作る前にONだった利用テーブル・利用帳票の行が無ければ補って返す（他の行は変えない）。
+// 7Bはこの行をよく書き忘れる。本文が正なので、抜けたままだとOFF扱いになり、JS生成へ定義が渡らずDBを使わないコードになる
+function keepEnabledNamesInYaml(yamlText, tableNames, reportNames) {
+    let result = yamlText;
+    reportNames.forEach((n) => { result = _toggleNameInYamlBlock(result, "利用帳票", n, true); });
+    tableNames.forEach((n) => { result = _toggleNameInYamlBlock(result, "利用テーブル", n, true); });
+    return result;
+}
+
 /* ── 検証（バリデーション定義、単一選択・YAMLには書かない） ──
    保存先: getProjectData().validationOverrides["wid_evName"] = "定義名"（未選択は""） */
 function getValidationOverride(wid, evName) {
@@ -1116,5 +1125,5 @@ Object.assign(window, {
     isEventCategoryLocked,
     // vja-ai-gen-core.js（AI生成コアロジック）から呼び出すため、
     // CLAUDE.mdの規約に従い`_`無しの名前でグローバル展開する。
-    ensureTableOptInitialized, isAutoMockCheckEnabled, getValidationOverride,
+    ensureTableOptInitialized, keepEnabledNamesInYaml, isAutoMockCheckEnabled, getValidationOverride,
 });

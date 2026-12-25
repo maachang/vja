@@ -40,6 +40,9 @@
 - **プロンプト定義**: `prompt-def.js` の `ENG_TEXT_TO_YAML_SYS_PROMPT` / `ENG_TEXT_TO_YAML_USER_PROMPT`
 - **テスト**: `src/mainview/text-to-yaml-prompt.test.ts` でユニットテスト実装・検証済み
 - **生成後の後処理（`generateTextToYaml`、2026-10-27時点）**: 7Bは例やルールを足すと無関係な依頼が揺れるため、プロンプトを増やさず「検出して1回だけやり直す」形で直す。やり直しは、直った時だけ採用する（悪化させない）。①プレースホルダー流出（`_findLeakedPlaceholders`、`text-to-yaml.retry.user`）②依頼の要件の語の欠落（`_TEXT_TO_YAML_KEEP_WORDS`＝「トランザクション」、`text-to-yaml.retry-keyword.user`）③「全入力値」のウィジェット列挙（`_isAllInputsEnumerated`、`text-to-yaml.retry-allinputs.user`）④山括弧で囲まれた実名の機械除去（`_stripBracketsAroundKnownNames`、やり直しではなく書き換え）。やり直しの条件を足す時は、必ず全87依頼×2回（`mcp/js-gen-e2e.ts --from-text`、約35分）で確認する。経緯と数値は`mcp-test.md`
+- **「利用テーブル」「利用帳票」の行の補完（`keepEnabledNamesInYaml`、2026-12-25）**: 本文が正（保存時に本文を書き換えない、2026-12-19）なので、7BがYAMLドラフトでこの行を書き忘れると、OFF扱いになってJS生成へ定義が渡らず、DBを使わないコード（ダミーデータ等）になる。生成前にONだった名前が抜けていれば、`generateTextToYaml`が補う（保存時の再同期は復活させない）。実測（7B、テーブルを使う25依頼×2回）: 32/50→48/50。修正前は、行がある32回は全てOK、行が無い18回は全てNG。残りはD5（YAMLが「表から該当行を削除する」と書き、DBから消さない）。帳票の補完は単体テストのみで、7Bでは未確認。JS→YAML（`generateJsToYaml`）には入れていない（同じ抜けが起きるかは未確認）
+- **クリックの取り違えのやり直し（`_findWrongClickCalls`、2026-12-25）**: 依頼文の「ボタンを押したら…」を「〜のクリックを呼び出す」と書き、頼んだ処理を落とすことがある。相手が実在しない部品か自分自身なら、指摘して1回だけやり直し、解消した時だけ採用する
+- **datagridの列名はJS生成だけに渡す（`_datagridColumnsCtx`、2026-12-25）**: 渡さないと、行データのキー名を推測して書く（「商品名」→`productName`）。YAMLドラフトの生成にも渡すと、「一覧」を別の部品と取り違えて2件が悪化した
 - **YAMLドラフト→JS生成の周辺の現行仕様（2026-10-29時点、7B全87依頼×2回で174/174）**: 数値と経緯は`mcp-test.md`。要点だけ記す
   - プロンプト側（`text-to-yaml.sys.eng.md`）: 他ウィジェットのイベント呼び出し・キー入力の書き方ルールと例、通常ダイアログ（確認なし）の例、有効な任意APIの**サービス名だけ**を渡す（定義文は写り込むので渡さない）。`showConfirm`の説明には「通常のダイアログ表示は`showDialog`」の使い分けを入れた
   - コンテキスト側: `buildGenPromptContext`のウィジェット一覧は、YAML本文に名前が出るウィジェットがあればそれだけ、無ければ**全件**を渡す（判定を「編集中ウィジェットを足した後のsize」でしていたため常に1件に縮んでいた不具合を修正）。`buildTablesCtxText`は、DynamoDBが有効なイベントだけ「クラウドのテーブル名は依頼文の名前を使う」文言を出す（画面生成・ウィザードは元の`（テーブル未定義）`のまま）

@@ -652,6 +652,15 @@ ${_safeYamlFence(yamlDef)}
         });
     };
     o.TEXT_TO_YAML_RETRY_KEYWORD_USER_PROMPT = ENG_TEXT_TO_YAML_RETRY_KEYWORD_USER_PROMPT;
+    // YAMLの「クリックを呼び出す」の相手が間違っている時の、依頼の処理へ書き直させるやり直し（wrongNames: 相手の名前の配列）
+    const ENG_TEXT_TO_YAML_RETRY_CLICKCALL_USER_PROMPT = function (originalUser, previousYaml, wrongNames) {
+        return _fillTpl(_loadPromptTpl("text-to-yaml.retry-clickcall.user.eng.md"), {
+            originalUser: originalUser.trim(),
+            previousYaml: previousYaml.trim(),
+            wrongNames: wrongNames.join(", "),
+        });
+    };
+    o.TEXT_TO_YAML_RETRY_CLICKCALL_USER_PROMPT = ENG_TEXT_TO_YAML_RETRY_CLICKCALL_USER_PROMPT;
     // 依頼文が「全入力値」なのに、YAMLがウィジェットを1つずつ列挙した時の、1手順へまとめさせるやり直し
     const ENG_TEXT_TO_YAML_RETRY_ALLINPUTS_USER_PROMPT = function (originalUser, previousYaml) {
         return _fillTpl(_loadPromptTpl("text-to-yaml.retry-allinputs.user.eng.md"), {

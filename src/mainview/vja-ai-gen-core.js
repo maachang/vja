@@ -417,6 +417,8 @@ function buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, narrowConte
 
     // ── ② 全ウィジェット一覧 ──
     const allWidgetsCtx = widgetsForCtx.map(ww => "  - " + ww.name + " (" + ww.tag + ")").join("\n") || "  (none)";
+    // JS生成だけは、datagridの列名も渡す（YAMLドラフトの生成に渡すと、7Bが「一覧」を別の部品と取り違える。2026-12-25、2件が悪化）
+    const jsWidgetsCtx = widgetsForCtx.map(ww => "  - " + ww.name + " (" + ww.tag + ")" + _datagridColumnsCtx(ww)).join("\n") || "  (none)";
 
     // ── ③ 画面一覧 ──
     const formsCtx = getProjectData().forms.map((f, i) => {
@@ -522,7 +524,7 @@ function buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, narrowConte
         {
             formName: curForm?.cfg?.name, eventName: evName,
             wname: w?.name, wtag: w?.tag, wdescription: w?.props?.description,
-            inputParamsCtx: inputParamsCtx, allWidgetsCtx: allWidgetsCtx,
+            inputParamsCtx: inputParamsCtx, allWidgetsCtx: jsWidgetsCtx,
             formsCtx: formsCtxGated, globalConstCtx: globalConstCtxGated,
             formConstCtx: formConstCtxGated, tablesCtx: tablesCtx,
             extRuntimeDoc: getProjectData().extRuntime.doc,
@@ -538,7 +540,7 @@ function buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, narrowConte
         {
             formName: curForm?.cfg?.name, eventName: evName,
             wname: w?.name, wtag: w?.tag, wdescription: w?.props?.description,
-            inputParamsCtx: inputParamsCtx, allWidgetsCtx: allWidgetsCtx,
+            inputParamsCtx: inputParamsCtx, allWidgetsCtx: jsWidgetsCtx,
             formsCtx: formsCtxGated, globalConstCtx: globalConstCtxGated,
             formConstCtx: formConstCtxGated, tablesCtx: tablesCtx,
             extRuntimeDoc: getProjectData().extRuntime.doc,
@@ -765,6 +767,14 @@ function _convertTextToYamlEngKeysToJp(yamlText) {
     return result;
 }
 
+// datagridの列名（データのキー名）を、ウィジェット一覧の行の末尾に足す文字列。列名を渡さないと、
+// AIが行データのキー名を推測して書く（「商品名」→productName。2026-12-25、7Bで0/3→列名を渡すと3/3）
+function _datagridColumnsCtx(w) {
+    if (w.tag !== "datagrid" || !w.props?.columns) return "";
+    const names = String(w.props.columns).split(/[;\n]/).map(c => c.split(":")[0].trim()).filter(Boolean);
+    return names.length > 0 ? " columns: " + names.join(", ") : "";
+}
+
 // 生成したイベントYAML（と依頼文）をデータモデルへ書き込み、エディタを開き直す。
 // generateTextToYaml()とgenerateJsToYaml()で共用。docText===undefinedなら依頼文は変更しない。
 function _applyGeneratedEventYaml(wid, evName, yamlText, docText) {
@@ -816,6 +826,17 @@ function _isAllInputsEnumerated(inputText, yamlText) {
     if (!_ALL_INPUTS_WORDS.some((w) => inputText.includes(w))) return false;
     return (yamlText.match(/の(値|状態|テキスト)を取得する/g) || []).length >= 3;
 }
+// YAMLの「〜のクリックを呼び出す」の相手が、実在しないウィジェットか、編集中のクリックイベント自身の時に、その相手の名前を返す。
+// 7Bは依頼文の「ボタンを押したら…したい」を「「保存」ボタンのクリックを呼び出す」と取り違え、頼んだ処理を落とす（2026-12-25、3/3回）
+function _findWrongClickCalls(yamlText, widgetNames, selfClickName) {
+    const found = [];
+    const re = /-\s*「?([^\s「」:]+?)」?\s*(?:ボタン)?の(?:クリック|Click)(?:イベント)?を呼び出す/g;
+    let m;
+    while ((m = re.exec(yamlText)) !== null) {
+        if (m[1] === selfClickName || !widgetNames.includes(m[1])) found.push(m[1]);
+    }
+    return found;
+}
 function _findLeakedPlaceholders(yamlText) {
     return _TEXT_TO_YAML_PLACEHOLDERS.filter((p) => yamlText.includes(p));
 }
@@ -832,6 +853,10 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
     // YAMLドラフト生成時は依頼文にウィジェット名が出てこないケースが多いため、
     // 絞り込みを行わず常にフォーム全体のウィジェット一覧をAIへ渡す
     const { allWidgetsCtx, tablesCtx, imagesCtx, reportsCtx, optionalApiLabels } = buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, false, domOverride);
+
+    // 上でAIへ渡した、ONのテーブル・帳票の名前（作り直したYAMLから行が抜けた時に補う）
+    const enabledTables = ensureTableOptInitialized(wid, evName);
+    const enabledReports = isAppEvent ? [] : ensureReportOptInitialized(wid, evName);
 
     // アプリイベントには画面が無いため、ウィジェット一覧は渡さず、環境の制約をプロンプトで伝える
     const sysPrompt = _PROMPT_DEF.TEXT_TO_YAML_SYS_PROMPT({ widgetsCtx: isAppEvent ? "" : allWidgetsCtx, tablesCtx: tablesCtx, extRuntimeDoc: getProjectData().extRuntime?.doc, imagesCtx: imagesCtx, reportsCtx: reportsCtx, isAppEvent: isAppEvent, optionalApiServices: optionalApiLabels });
@@ -860,6 +885,23 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
                     onError: async () => {},
                 });
                 if (retryYaml && _findLeakedPlaceholders(retryYaml).length < leaked0.length) stripped0 = retryYaml;
+            }
+            // クリックの呼び出しの相手が間違っていたら（依頼の取り違え）、指摘して1回だけやり直す。解消した時だけ採用する
+            const widgetNames = (getProjectData().widgets || []).map((w) => w.name);
+            const selfClickName = evName === "Click" ? getProjectData().widgets.find((w) => w.id === wid)?.name : null;
+            const wrongCalls0 = isAppEvent ? [] : _findWrongClickCalls(stripped0, widgetNames, selfClickName);
+            if (wrongCalls0.length > 0) {
+                window.vja?.log?.debug?.("[AI検証] YAMLドラフトのクリックの呼び出し先が間違っているため、やり直します: " + wrongCalls0.join(", "));
+                let retryYaml = null;
+                await runAiGenerate({
+                    systemPrompt: sysPrompt,
+                    userPrompt: _PROMPT_DEF.TEXT_TO_YAML_RETRY_CLICKCALL_USER_PROMPT(userPrompt, stripped0, wrongCalls0),
+                    loadingMsg: "依頼の処理を書き直して再生成中…",
+                    onSuccess: async (fixed) => { retryYaml = stripFence(fixed); },
+                    onCancel: async () => {},
+                    onError: async () => {},
+                });
+                if (retryYaml && _findWrongClickCalls(retryYaml, widgetNames, selfClickName).length === 0 && _findLeakedPlaceholders(retryYaml).length === 0) stripped0 = retryYaml;
             }
             // 依頼文の要件の語（トランザクション等）がYAMLで落ちたら、指摘して1回だけやり直す。減った時だけ採用する（悪化させない）
             const dropped0 = _findDroppedKeepWords(inputText, stripped0);
@@ -897,7 +939,8 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
             // 崩した箇所を正しい名前へ機械的に戻す（詳細は_fixWidgetNameCase）
             const pd = getProjectData();
             const knownNames = [...(pd.widgets || []).map((w) => w.name), ...(pd.tables || []).map((t) => t.name), ...(pd.images || []).map((im) => im.name)];
-            const stripped = _stripBracketsAroundKnownNames(_fixWidgetNameCase(_convertTextToYamlEngKeysToJp(stripped0), pd.widgets), knownNames);
+            const converted = _stripBracketsAroundKnownNames(_fixWidgetNameCase(_convertTextToYamlEngKeysToJp(stripped0), pd.widgets), knownNames);
+            const stripped = keepEnabledNamesInYaml(converted, enabledTables, enabledReports);
 
             // モーダルを再表示する前にデータモデルに新YAMLと依頼テキストを書き込み
             _applyGeneratedEventYaml(wid, evName, stripped, inputText);
