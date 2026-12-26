@@ -24,7 +24,7 @@ export const WEBVIEW_RUNTIME_LIBS: string[] = [
 // 両方で使う。Electrobunを上げる時は、ここと patches/ 配下のパッチファイル名・package.jsonの
 // patchedDependenciesをあわせて更新すること(パッチ内容: bun 1.4系のJSCallback cstring引数対応)。
 export const ELECTROBUN_PIN_VERSION = "1.18.1";
-export const ELECTROBUN_BUN_VERSION = "1.4.5";
+export const ELECTROBUN_BUN_VERSION = "1.5.0";
 export const ELECTROBUN_PATCH_FILE = `electrobun@${ELECTROBUN_PIN_VERSION}.patch`;
 
 // 帳票のPDF生成（src/bun/report-pdf.ts）が使う依存。vjaで作ったプロジェクトのコンパイル時、生成するpackage.jsonへ
