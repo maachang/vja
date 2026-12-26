@@ -41,11 +41,17 @@ actions:
   - 「保存しました」とダイアログを表示する
   - 画面を閉じる
 
-Example (loop):
+Example (loop with a condition):
 actions:
   - <一覧ウィジェット名> の全行データを取得する
   - 各行に対して以下を繰り返す:
-      - status が「未処理」の場合: orders テーブルの該当レコードを「処理済」に UPDATE する
+      - amount が 1000 以上の場合: orders テーブルの該当レコードの rank を「A」に UPDATE する
+
+Example (loop, no condition in the request):
+actions:
+  - <一覧ウィジェット名> の全行データを取得する
+  - 各行に対して以下を繰り返す:
+      - orders テーブルの該当レコードの status を「処理済」に UPDATE する
 
 Example (call another widget's event):
 actions:

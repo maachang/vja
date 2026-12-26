@@ -104,3 +104,24 @@ describe("fixByteMojibake（バイトがU+FF00+値で返る文字化けの自動
         expect(fix(undefined as any)).toBe(undefined as any);
     });
 });
+
+describe("markEditingWidget（ウィジェット一覧の、編集中の部品の印）", () => {
+    let mark: (ctx: string, w: any, ev: string) => string;
+    beforeAll(() => {
+        const g: any = globalThis;
+        g.window = g;
+        const lenient = (): any => new Proxy(function () { }, { get: (_t, p) => (p === Symbol.toPrimitive ? () => "" : lenient()), apply: () => lenient(), set: () => true });
+        g.document = lenient();
+        g.defaultValueForType = () => "''";
+        (0, eval)(readFileSync(join(import.meta.dir, "vja-ai-gen-core.js"), "utf-8"));
+        mark = g.markEditingWidget;
+    });
+    const ctx = "  - grid (datagrid)\n  - grid2 (datagrid)\n  - btn (button)";
+    it("編集中の部品の行だけに、イベント名つきの印を付ける", () => {
+        expect(mark(ctx, { name: "grid", tag: "datagrid" }, "RowClick")).toBe("  - grid (datagrid) <- this YAML is for its RowClick event\n  - grid2 (datagrid)\n  - btn (button)");
+    });
+    it("ボタンと、部品が無いイベント（フォーム・アプリ）は変えない", () => {
+        expect(mark(ctx, { name: "btn", tag: "button" }, "Click")).toBe(ctx);
+        expect(mark(ctx, null, "Load")).toBe(ctx);
+    });
+});

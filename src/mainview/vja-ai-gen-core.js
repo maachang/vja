@@ -847,6 +847,15 @@ function _stripBracketsAroundKnownNames(yamlText, names) {
     return yamlText.replace(/<([^<>\n]+)>/g, (m, inner) => known.has(inner.trim()) ? inner.trim() : m);
 }
 
+// ウィジェット一覧の、編集中の部品の行に「このイベントを編集中」の印を付ける（YAMLドラフト用）。印が無いと、
+// 行クリックの依頼の「一覧」を、クリックされた表ではなく別の部品と取り違えることがある（R1。2026-12-26、0/5→成功）。
+// ボタンは、依頼文の「〜を押したら」で足りるので付けない（別の節で伝える書き方は、無関係な依頼T2が悪化したため不採用）
+function markEditingWidget(widgetsCtx, w, evName) {
+    if (!w || w.tag === "button") return widgetsCtx;
+    const target = "  - " + w.name + " (" + w.tag + ")";
+    return widgetsCtx.split("\n").map((l) => l === target ? l + " <- this YAML is for its " + evName + " event" : l).join("\n");
+}
+
 async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
     const isAppEvent = isBackAppEvent(wid, evName);
     const isFormEvent = isFormLikeEvent(wid, evName);
@@ -859,7 +868,8 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
     const enabledReports = isAppEvent ? [] : ensureReportOptInitialized(wid, evName);
 
     // アプリイベントには画面が無いため、ウィジェット一覧は渡さず、環境の制約をプロンプトで伝える
-    const sysPrompt = _PROMPT_DEF.TEXT_TO_YAML_SYS_PROMPT({ widgetsCtx: isAppEvent ? "" : allWidgetsCtx, tablesCtx: tablesCtx, extRuntimeDoc: getProjectData().extRuntime?.doc, imagesCtx: imagesCtx, reportsCtx: reportsCtx, isAppEvent: isAppEvent, optionalApiServices: optionalApiLabels });
+    const editing = (isAppEvent || isFormEvent) ? null : getWidget(wid);
+    const sysPrompt = _PROMPT_DEF.TEXT_TO_YAML_SYS_PROMPT({ widgetsCtx: isAppEvent ? "" : markEditingWidget(allWidgetsCtx, editing, evName), tablesCtx: tablesCtx, extRuntimeDoc: getProjectData().extRuntime?.doc, imagesCtx: imagesCtx, reportsCtx: reportsCtx, isAppEvent: isAppEvent, optionalApiServices: optionalApiLabels });
     const userPrompt = _PROMPT_DEF.TEXT_TO_YAML_USER_PROMPT(inputText);
 
     let result = null;
@@ -1217,6 +1227,6 @@ Object.assign(window, {
     buildTablesCtxText, getVjaApiWhitelist, narrowTablesByRequest, buildGenPromptContext,
     findMissingAwaits, fixMissingAwaits, stripTsTypeAnnotations, fixByteMojibake, findUnknownWidgetNames, formatJsCode, escapeRegExp,
     generateEventJs, yamlAiGenerate,
-    generateTextToYaml, textToYamlGenerate,
+    generateTextToYaml, markEditingWidget, textToYamlGenerate,
     generateJsToYaml, jsToYamlGenerate, generateCodeExplain, codeExplainGenerate, findWidgetNamesInCode, isYamlActionsEmpty,
 });
