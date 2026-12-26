@@ -34,3 +34,31 @@ describe("findSqlTablesInCode（コード中のSQLのテーブル名）", () => 
         expect(names("q(`SELECT * FROM ${t}`); toast('Select an item from list'); toast('update failed'); // SELECT * FROM memo")).toEqual([]);
     });
 });
+
+describe("findMissingKeyCheck（YAMLのキーの条件が、コードに無い）", () => {
+    let find: (code: string, ev: string, yaml?: string) => { line: number; message: string }[];
+    beforeAll(() => {
+        const g: any = globalThis;
+        g.window = g;
+        const lenient = (): any => new Proxy(function () { }, { get: (_t, p) => (p === Symbol.toPrimitive ? () => "" : lenient()), apply: () => lenient(), set: () => true });
+        g.document = lenient();
+        (0, eval)(readFileSync(join(import.meta.dir, "vja-mock-check.js"), "utf-8"));
+        find = g.findMissingKeyCheck;
+    });
+    const yaml = "説明: x\nアクション:\n  - Escape キーが押された場合:\n      - 画面を閉じる";
+    it("キーを調べていないコードを指摘する", () => {
+        const r = find("await vja.app.closeWindow();", "KeyDown", yaml);
+        expect(r.length).toBe(1);
+        expect(r[0].message).toContain("Escape");
+        expect(find("await vja.app.closeWindow();", "KeyUp", "アクション:\n  - 「F5」キーが押された場合: 検索する").length).toBe(1);
+    });
+    it("キーを調べていれば指摘しない", () => {
+        for (const c of ["if (vja.event.isEscape()) {}", "if (vja.event.getKey() === 'Escape') {}", "if (vja.event.getKeyCode() === 27) {}", "var ev = vja.event.get(); if (ev.key === 'Escape') {}"]) expect(find(c, "KeyDown", yaml)).toEqual([]);
+    });
+    it("キーの条件が手順に無い・キーを限らない・キー以外のイベント・YAMLなしは対象外", () => {
+        expect(find("a();", "KeyDown", "説明: Escape キーが押された時の処理\nアクション:\n  - 文字数を表示する")).toEqual([]);
+        expect(find("a();", "KeyDown", "アクション:\n  - 何かキーが押された場合: 文字数を表示する")).toEqual([]);
+        expect(find("a();", "Click", yaml)).toEqual([]);
+        expect(find("a();", "KeyDown", undefined)).toEqual([]);
+    });
+});

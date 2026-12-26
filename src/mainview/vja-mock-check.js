@@ -945,6 +945,22 @@ function _findMissingConfirm(code, yamlText) {
     }];
 }
 
+// キーのイベント（KeyDown/KeyUp）で、YAMLの手順に「〜キーが押された場合」があるのに、コードが押されたキーを調べていないものを検出する。
+// 7Bは「Escape キーが押された場合: 画面を閉じる」から、どのキーでも閉じるコードを書くことがある（2026-12-26、7/7回）。
+// 「何かキーが押された場合」のようにキーを限らない手順は対象外。yamlTextが無い呼び出しでは検査しない。
+function findMissingKeyCheck(code, evName, yamlText) {
+    if ((evName !== "KeyDown" && evName !== "KeyUp") || !yamlText) return [];
+    const i = yamlText.search(/^アクション[ \t]*:/m);
+    const m = i < 0 ? null : yamlText.slice(i).match(/([^\s「」:：\-]+)」?\s*キーが(?:押|離)された(?:場合|時|とき|ら)/);
+    if (!m || /^(?:何か|何らか|いずれか|どれか|任意|すべて|全て)/.test(m[1])) return [];
+    if (/\bvja\.event\.(?:getKey|getKeyCode|is[A-Z]\w*)\s*\(|\.(?:key|code|keyCode)\b/.test(code)) return [];
+    return [{
+        line: 1,
+        message: "YAMLに「" + m[1] + " キーが押された場合」の条件がありますが、コードが押されたキーを調べていません（どのキーでも実行されます）。"
+            + "vja.event.isEscape()・vja.event.isEnter()・vja.event.getKey() === \"キー名\" のどれかで調べて、そのキーの時だけ処理を実行してください",
+    }];
+}
+
 // 変数宣言スタイル（var/let/const）の警告を検出する。
 // フロントエンド: varのみ許可（let/constは違反）
 // バックエンド: constのみ禁止（letは許可）
@@ -1156,7 +1172,7 @@ function validateGeneratedJs(code, isAppEvent, evName, wtag, wid, opts) {
     const noTableDb = !!(opts && opts.checkNoTableDb) && Array.isArray(tableState) && tableState.length === 0;
     const unknownApis = _findUnknownApis(code, isAppEvent, disabledCategories, noTableDb);
     const forbiddenPatterns = _findForbiddenPatterns(code).concat(_findSelfTriggerRecursion(code, wid, evName)).concat(_findMisusedSetSuggestions(code, wid, evName))
-        .concat(_findMissingConfirm(code, opts && opts.yamlText)).concat(_findReportCodeIssues(code, isAppEvent, evName, wid, opts))
+        .concat(_findMissingConfirm(code, opts && opts.yamlText)).concat(findMissingKeyCheck(code, evName, opts && opts.yamlText)).concat(_findReportCodeIssues(code, isAppEvent, evName, wid, opts))
         .concat(_findUnknownSqlTables(code, wid, evName, opts));
     const missingAwaits = findMissingAwaits(code, isAppEvent);
     const unknownWidgets = findUnknownWidgetNames(code);
@@ -1699,7 +1715,7 @@ async function runMockRecord(code, evName, wtag, wid, isAppEvent) {
 }
 
 Object.assign(window, {
-    runMockRecord, validateGeneratedJs, findSqlTablesInCode, annotateUnknownApis, showAiValidationWarningBanner,
+    runMockRecord, validateGeneratedJs, findSqlTablesInCode, findMissingKeyCheck, annotateUnknownApis, showAiValidationWarningBanner,
     openAiValidationDetailModal,
     dismissAiValidationBanner, manualRetryAiFix, retryAiFix, manualMockCheck,
     openMockOverrideEditor, saveMockOverrides, mockEditorAddRow, mockEditorOnTypeChange,
