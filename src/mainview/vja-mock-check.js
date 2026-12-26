@@ -1092,6 +1092,57 @@ function _findReportCodeIssues(code, isAppEvent, evName, wid, opts) {
     return window.REPORT_AI.findReportCodeIssues(code, defs);
 }
 
+// コード中のSQL（文字列リテラル）に書かれたテーブル名を {line, name} の配列で返す（純粋関数。重複は最初の1つだけ）。
+// 対象は、SQLの動詞（大文字か小文字でそろったもの）を含む文字列だけ。「Select an item from …」のような文章は拾わない。
+// 副問い合わせ・WITHの別名・コード内でCREATEした表・テーブル関数（json_each等）・sqlite_で始まる表・${…}で組み立てた名前は対象外
+function findSqlTablesInCode(code) {
+    const found = [];
+    const excluded = new Set();
+    const strRe = /`(?:\\[\s\S]|[^`\\])*`|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
+    const q = "[\"`\\[]?([A-Za-z_\\u0080-\\uffff][\\w\\u0080-\\uffff]*)[\"`\\]]?";
+    let s;
+    while ((s = strRe.exec(code)) !== null) {
+        const text = s[0];
+        if (text[0] === "/" || !/\b(SELECT|INSERT|UPDATE|DELETE|REPLACE|CREATE|select|insert|update|delete|replace|create)\b/.test(text)) continue;
+        let m;
+        const exRe = new RegExp("\\bCREATE\\s+(?:TEMP(?:ORARY)?\\s+)?TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?" + q + "|(?:\\bWITH\\s+(?:RECURSIVE\\s+)?|,\\s*)" + q + "\\s*(?:\\([^()]*\\)\\s*)?AS\\s*\\(", "gi");
+        while ((m = exRe.exec(text)) !== null) excluded.add((m[1] || m[2]).toLowerCase());
+        const selectRe = /\b(?:SELECT|DELETE|select|delete)\b/.test(text) ? "\\b(?:FROM|JOIN|from|join)\\s+" + q + "(?!\\w|\\s*\\()|" : "";
+        const re = new RegExp(selectRe + "\\b(?:INSERT|REPLACE|insert|replace)\\s+(?:OR\\s+\\w+\\s+|or\\s+\\w+\\s+)?(?:INTO|into)\\s+" + q + "|\\b(?:UPDATE|update)\\s+" + q + "\\s+(?:SET|set)\\b", "g");
+        while ((m = re.exec(text)) !== null) {
+            const name = m.slice(1).find(Boolean);
+            if (!/^sqlite_/i.test(name)) found.push({ line: code.slice(0, s.index + m.index).split("\n").length, name });
+        }
+    }
+    const seen = new Set();
+    return found.filter(({ name }) => {
+        const k = name.toLowerCase();
+        if (excluded.has(k) || seen.has(k)) return false;
+        seen.add(k);
+        return true;
+    });
+}
+
+// SQLがプロジェクトに無いテーブルを使っている箇所を {line, message} で返す（禁止パターンと同じ形で、再生成の指摘に流れる）。
+// 7Bは「一覧（testResultGrid）の全行を取得する」を「SELECT * FROM test_result_grid」と書くことがある（2026-12-26）。
+// AI生成・AI修正の経路でのみ（opts.checkNoTableDb）検査する。利用テーブルが0件の時は、DB呼び出し自体を別に指摘するため重ねない
+function _findUnknownSqlTables(code, wid, evName, opts) {
+    const enabled = (getProjectData().tableOptOverrides || {})[wid + "_" + evName];
+    if (!(opts && opts.checkNoTableDb) || !Array.isArray(enabled) || enabled.length === 0 || !/\bvja\.db\./.test(code)) return [];
+    const known = new Set((getProjectData().tables || []).map((t) => t.name.toLowerCase()));
+    const plain = (n) => String(n || "").toLowerCase().replace(/_/g, "");
+    return findSqlTablesInCode(code).filter(({ name }) => !known.has(name.toLowerCase())).map(({ line, name }) => {
+        const w = (getProjectData().widgets || []).find((ww) => plain(ww.name) === plain(name));
+        return {
+            line,
+            // 部品との取り違えでは、使えるテーブルを並べない（7Bが、一覧の代わりにテーブルの全件を読むコードに直すため）
+            message: "テーブル「" + name + "」はデータベースにありません。" + (w
+                ? "「" + w.name + "」は画面の部品です。その内容は、SQLを使わず vja.widget.get(\"" + w.name + "\") で取得してください"
+                : "使えるテーブル: " + (enabled.filter((n) => known.has(n.toLowerCase())).join(", ") || "なし")),
+        };
+    });
+}
+
 // 生成コードを検証する。戻り値: { ok, syntaxError, unknownApis, forbiddenPatterns, ... }
 // opts.checkNoTableDb: trueの場合、利用テーブルが0件なのにvja.db.*を使っているコードをNGにする。
 //   AI生成・AI修正の経路でのみ指定する（人が書いたコードのモック実行等では、利用テーブルを
@@ -1105,7 +1156,8 @@ function validateGeneratedJs(code, isAppEvent, evName, wtag, wid, opts) {
     const noTableDb = !!(opts && opts.checkNoTableDb) && Array.isArray(tableState) && tableState.length === 0;
     const unknownApis = _findUnknownApis(code, isAppEvent, disabledCategories, noTableDb);
     const forbiddenPatterns = _findForbiddenPatterns(code).concat(_findSelfTriggerRecursion(code, wid, evName)).concat(_findMisusedSetSuggestions(code, wid, evName))
-        .concat(_findMissingConfirm(code, opts && opts.yamlText)).concat(_findReportCodeIssues(code, isAppEvent, evName, wid, opts));
+        .concat(_findMissingConfirm(code, opts && opts.yamlText)).concat(_findReportCodeIssues(code, isAppEvent, evName, wid, opts))
+        .concat(_findUnknownSqlTables(code, wid, evName, opts));
     const missingAwaits = findMissingAwaits(code, isAppEvent);
     const unknownWidgets = findUnknownWidgetNames(code);
     const eventTypeMismatches = _findEventTypeMismatch(code, evName, wtag);
@@ -1647,7 +1699,7 @@ async function runMockRecord(code, evName, wtag, wid, isAppEvent) {
 }
 
 Object.assign(window, {
-    runMockRecord, validateGeneratedJs, annotateUnknownApis, showAiValidationWarningBanner,
+    runMockRecord, validateGeneratedJs, findSqlTablesInCode, annotateUnknownApis, showAiValidationWarningBanner,
     openAiValidationDetailModal,
     dismissAiValidationBanner, manualRetryAiFix, retryAiFix, manualMockCheck,
     openMockOverrideEditor, saveMockOverrides, mockEditorAddRow, mockEditorOnTypeChange,

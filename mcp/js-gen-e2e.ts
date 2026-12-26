@@ -189,7 +189,9 @@ const SCENARIOS: Scenario[] = [
         intent: (code, c) => !/\b(for|forEach|while|\.length)\b/.test(code) ? "繰り返し/lengthが無い" : toW(c, "msgLabel").length ? "" : "msgLabelへ渡していない" }),
     S({ id: "L2-行ごと更新", widget: "btnSave", evName: "Click", tables: true, marker: "全行",
         yaml: yamlOf("一覧の全行の分類を「済」に更新する", "なし", ["testResultGridの全行を取得する", "全行に対して繰り返し: test_itemsのcategoryを「済」に更新する(idが一致する行)", "「完了」とトースト表示する"]),
-        intent: (code) => !/\b(for|forEach)\b/.test(code) ? "繰り返しが無い" : hasDb(code, /UPDATE\s+test_items/i) ? "" : "UPDATEが無い" }),
+        // 一覧の名前をDBの表と取り違える（SELECT … FROM testResultGrid）、依頼に無い条件（「未処理」の行だけ）を足す、の2つはUPDATEの有無だけでは見えない
+        intent: (code) => !/\b(for|forEach)\b/.test(code) ? "繰り返しが無い" : !hasDb(code, /UPDATE\s+test_items/i) ? "UPDATEが無い"
+            : /\bFROM\s+test_?result_?grid/i.test(code) ? "一覧の部品をDBの表として検索している" : !/widget\.get(?:Value)?\s*\(\s*["'`]testResultGrid/.test(code) ? "一覧の行を読んでいない" : /未処理/.test(code) ? "依頼に無い条件（未処理の行だけ）がある" : "" }),
     S({ id: "N1-画面遷移", apis: ["form"], widget: "btnBack", evName: "Click", tables: false, marker: "戻る",
         yaml: yamlOf("前の画面へ戻る", "なし", ["前の画面へ戻る"]),
         intent: (code) => /vja\.form\.back\s*\(/.test(code) ? "" : "form.backが無い" }),
@@ -549,7 +551,8 @@ const TEXTS: Record<string, string> = {
 // 生成YAMLの「説明」行の先頭を、プロンプトにYAML本文が入っているかの目印にする（無ければ「アクション」）
 const draftMarker = (y: string) => ((y.match(/^説明:\s*(.+)$/m) || [])[1] || "アクション").trim().slice(0, 15);
 
-const yamlText = (sc: Scenario) => FROM_TEXT ? (sc.tables ? "利用テーブル:\n  - test_items\n" : "") : DROP_ERR_LINE ? sc.yaml.replace("\nエラー終了: ログにエラーを出力", "") : sc.yaml;
+// 利用テーブルは本文が正なので、使う依頼では、どちらの方式でも本文の先頭に書く
+const yamlText = (sc: Scenario) => (sc.tables ? "利用テーブル:\n  - test_items\n" : "") + (FROM_TEXT ? "" : DROP_ERR_LINE ? sc.yaml.replace("\nエラー終了: ログにエラーを出力", "") : sc.yaml);
 const results: any[] = [];
 const kindCount: Record<string, number> = {};
 const perScn: Record<string, { ok: number; total: number }> = {};

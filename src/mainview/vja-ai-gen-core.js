@@ -1036,6 +1036,12 @@ async function generateJsToYaml(wid, evName, jsCode, domOverride = null) {
     // 全ウィジェット・全テーブルを渡す（コードに出てくる名前の絞り込みはAI任せ）
     const { allWidgetsCtx, tablesCtx } = buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, false, domOverride);
 
+    // 作るYAMLから行が抜けた時に補う名前: ONのテーブル・帳票と、JSのSQLに出てくる登録済みのテーブル
+    const tablesInCode = findSqlTablesInCode(jsCode).map((f) => f.name.toLowerCase());
+    const enabledTables = ensureTableOptInitialized(wid, evName);
+    const keepTables = enabledTables.concat((getProjectData().tables || []).map((t) => t.name).filter((n) => !enabledTables.includes(n) && tablesInCode.includes(n.toLowerCase())));
+    const enabledReports = isAppEvent ? [] : ensureReportOptInitialized(wid, evName);
+
     const sysPrompt = _PROMPT_DEF.JS_TO_YAML_SYS_PROMPT({ widgetsCtx: allWidgetsCtx, tablesCtx: tablesCtx });
     const userPrompt = _PROMPT_DEF.JS_TO_YAML_USER_PROMPT(jsCode, findWidgetNamesInCode(jsCode));
 
@@ -1064,7 +1070,7 @@ async function generateJsToYaml(wid, evName, jsCode, domOverride = null) {
                 });
                 if (retryYaml && namesInCode.filter(n => !retryYaml.includes(n)).length < missing0.length) stripped0 = retryYaml;
             }
-            const stripped = _convertTextToYamlEngKeysToJp(stripped0);
+            const stripped = keepEnabledNamesInYaml(_convertTextToYamlEngKeysToJp(stripped0), keepTables, enabledReports);
             let docText;
             if (!getEventField(wid, evName, "doc").trim()) {
                 const m = stripped.match(/^説明[ \t]*:[ \t]*(.+)$/m);

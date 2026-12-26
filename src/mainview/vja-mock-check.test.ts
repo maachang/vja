@@ -1,0 +1,36 @@
+import { describe, expect, it, beforeAll } from "bun:test";
+import { readFileSync } from "fs";
+import { join } from "path";
+
+describe("findSqlTablesInCode（コード中のSQLのテーブル名）", () => {
+    let names: (c: string) => string[];
+    let find: (c: string) => { line: number; name: string }[];
+    beforeAll(() => {
+        const g: any = globalThis;
+        g.window = g;
+        const lenient = (): any => new Proxy(function () { }, { get: (_t, p) => (p === Symbol.toPrimitive ? () => "" : lenient()), apply: () => lenient(), set: () => true });
+        g.document = lenient();
+        (0, eval)(readFileSync(join(import.meta.dir, "vja-mock-check.js"), "utf-8"));
+        find = g.findSqlTablesInCode;
+        names = (c) => find(c).map((f) => f.name);
+    });
+    it("SELECT・INSERT・UPDATE・DELETE・JOINの表を、行番号つきで返す", () => {
+        expect(find('var a = 1;\nawait vja.db.query("SELECT * FROM users u JOIN orders o ON u.id = o.uid");')).toEqual([{ line: 2, name: "users" }, { line: 2, name: "orders" }]);
+        expect(names("vja.db.execute('INSERT INTO items(name) VALUES (?)'); vja.db.execute('INSERT OR REPLACE INTO logs (a) VALUES (1)');")).toEqual(["items", "logs"]);
+        expect(names("vja.db.execute(`UPDATE items\n SET a = ?`); vja.db.execute('delete from old_items where id = ?');")).toEqual(["items", "old_items"]);
+    });
+    it("複数行のSQLは、名前のある行を返す", () => {
+        expect(find("var s = `SELECT *\n  FROM users`;")).toEqual([{ line: 2, name: "users" }]);
+    });
+    it("引用符つきの名前・日本語の名前も返す", () => {
+        expect(names("q('SELECT * FROM \"users\"'); q('SELECT * FROM [orders]'); q('SELECT * FROM 商品');")).toEqual(["users", "orders", "商品"]);
+    });
+    it("副問い合わせ・WITHの別名・作った表・テーブル関数・sqlite_の表は除く", () => {
+        expect(names("q('WITH t AS (SELECT * FROM users), t2(a) AS (SELECT 1) SELECT * FROM t JOIN t2')")).toEqual(["users"]);
+        expect(names("q('SELECT * FROM (SELECT id FROM users) x'); q('SELECT * FROM json_each(?)'); q('SELECT name FROM sqlite_master');")).toEqual(["users"]);
+        expect(names("q('CREATE TEMP TABLE IF NOT EXISTS w (id)'); q('SELECT * FROM w');")).toEqual([]);
+    });
+    it("変数で組み立てた名前・文章・コメントは対象にしない", () => {
+        expect(names("q(`SELECT * FROM ${t}`); toast('Select an item from list'); toast('update failed'); // SELECT * FROM memo")).toEqual([]);
+    });
+});
