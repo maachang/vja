@@ -62,3 +62,31 @@ describe("findMissingKeyCheck（YAMLのキーの条件が、コードに無い�
         expect(find("a();", "KeyDown", undefined)).toEqual([]);
     });
 });
+
+describe("findUnreadGrids（YAMLの「一覧の全行を取得」が、コードに無い）", () => {
+    let find: (code: string, yaml: string | undefined, grids: string[], req?: string) => { line: number; message: string }[];
+    beforeAll(() => {
+        const g: any = globalThis;
+        g.window = g;
+        const lenient = (): any => new Proxy(function () { }, { get: (_t, p) => (p === Symbol.toPrimitive ? () => "" : lenient()), apply: () => lenient(), set: () => true });
+        g.document = lenient();
+        g.escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        (0, eval)(readFileSync(join(import.meta.dir, "vja-mock-check.js"), "utf-8"));
+        find = g.findUnreadGrids;
+    });
+    const yaml = "説明: x\nアクション:\n  - grid1 の全行データを取得する\n  - 各行に対して以下を繰り返す:\n      - 名前 を \"★\" + 名前 に UPDATE する";
+    const sel = "var rows = await vja.db.query('SELECT * FROM t');";
+    it("一覧を読まずにSELECTしているコードを指摘する（依頼文が空ならYAMLに従う）", () => {
+        for (const req of ["一覧の各行について、名前に★を付けたい", "一覧に出ている行を全部更新したい", "grid1の行を更新したい", "", undefined]) expect(find(sel, yaml, ["grid1"], req).length).toBe(1);
+        expect(find(sel, yaml, ["grid1"], "")[0].message).toContain("grid1");
+    });
+    it("一覧を読んでいれば指摘しない", () => {
+        for (const c of ["vja.widget.get('grid1')", 'vja.widget.getValue( "grid1" )']) expect(find(c, yaml, ["grid1"], "一覧の行")).toEqual([]);
+    });
+    it("依頼文が一覧の行の話でない・手順に無い・別の名前・YAMLなしは対象外", () => {
+        for (const req of ["名前が一致する行の分類を更新したい", "テーブルを全件取得して、一覧に表示したい", "一覧の更新を実行したい"]) expect(find(sel, yaml, ["grid1"], req)).toEqual([]);
+        expect(find(sel, "アクション:\n  - t テーブルの全行データを取得する", ["grid1"], "一覧の行")).toEqual([]);
+        expect(find(sel, yaml, ["rid1", "grid"], "一覧の行")).toEqual([]);
+        expect(find(sel, undefined, ["grid1"], "一覧の行")).toEqual([]);
+    });
+});

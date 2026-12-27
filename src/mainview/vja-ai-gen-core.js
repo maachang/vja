@@ -957,7 +957,7 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
             const pd = getProjectData();
             const knownNames = [...(pd.widgets || []).map((w) => w.name), ...(pd.tables || []).map((t) => t.name), ...(pd.images || []).map((im) => im.name)];
             const converted = _stripBracketsAroundKnownNames(_fixWidgetNameCase(_convertTextToYamlEngKeysToJp(stripped0), pd.widgets), knownNames);
-            const stripped = keepEnabledNamesInYaml(converted, enabledTables, enabledReports);
+            const stripped = addTableNameToUpdateSteps(keepEnabledNamesInYaml(converted, enabledTables, enabledReports));
 
             // モーダルを再表示する前にデータモデルに新YAMLと依頼テキストを書き込み
             _applyGeneratedEventYaml(wid, evName, stripped, inputText);

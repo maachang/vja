@@ -961,6 +961,27 @@ function findMissingKeyCheck(code, evName, yamlText) {
     }];
 }
 
+// YAMLの手順に「〜の全行データを取得する」（〜は表の部品）があるのに、コードがその部品を読んでいないものを検出する。
+// 7Bは「一覧の各行について、名前の前に★を付けて更新」で、一覧を読まずにテーブルの全件をSELECTし、一覧に出ていない行まで
+// 更新することがある（2026-12-27）。gridNames=表の部品（datagrid）の名前。yamlTextが無い呼び出しでは検査しない。
+// requestText=依頼文。依頼文があるのに「一覧の〜行」等の言葉が無い時は対象外（「名前が一致する行を更新」「テーブルを全件取得」を、
+// YAMLの方が一覧の行と書き違えることがあり、指摘すると正しいコードを悪化させるため）。依頼文が空（YAMLを手書き）ならYAMLに従う。
+function findUnreadGrids(code, yamlText, gridNames, requestText) {
+    const i = (yamlText || "").search(/^アクション[ \t]*:/m);
+    if (i < 0) return [];
+    const steps = yamlText.slice(i);
+    return (gridNames || []).filter((name) => {
+        const n = escapeRegExp(name);
+        if (requestText && !new RegExp("(?:一覧|グリッド|表(?!示)|" + n + ")[^、。\\n]*(?<!実)行(?![ういっわえ])").test(requestText)) return false;
+        return new RegExp("(?<![A-Za-z0-9_$])" + n + "」?\\s*の(?:全行|全ての行|すべての行)(?:の?データ)?を取得").test(steps)
+            && !new RegExp("\\bvja\\.widget\\.get(?:Value)?\\s*\\(\\s*([\"'`])" + n + "\\1").test(code);
+    }).map((name) => ({
+        line: 1,
+        message: "YAMLに「" + name + " の全行データを取得する」手順がありますが、コードが " + name + " を読んでいません（テーブルをSELECTすると、一覧に出ていない行まで対象になります）。"
+            + "行の取得は SELECT ではなく vja.widget.get(\"" + name + "\") を使ってください",
+    }));
+}
+
 // 変数宣言スタイル（var/let/const）の警告を検出する。
 // フロントエンド: varのみ許可（let/constは違反）
 // バックエンド: constのみ禁止（letは許可）
@@ -1172,7 +1193,8 @@ function validateGeneratedJs(code, isAppEvent, evName, wtag, wid, opts) {
     const noTableDb = !!(opts && opts.checkNoTableDb) && Array.isArray(tableState) && tableState.length === 0;
     const unknownApis = _findUnknownApis(code, isAppEvent, disabledCategories, noTableDb);
     const forbiddenPatterns = _findForbiddenPatterns(code).concat(_findSelfTriggerRecursion(code, wid, evName)).concat(_findMisusedSetSuggestions(code, wid, evName))
-        .concat(_findMissingConfirm(code, opts && opts.yamlText)).concat(findMissingKeyCheck(code, evName, opts && opts.yamlText)).concat(_findReportCodeIssues(code, isAppEvent, evName, wid, opts))
+        .concat(_findMissingConfirm(code, opts && opts.yamlText)).concat(findMissingKeyCheck(code, evName, opts && opts.yamlText))
+        .concat(findUnreadGrids(code, opts && opts.yamlText, isAppEvent ? [] : (getProjectData().widgets || []).filter((w) => w.tag === "datagrid").map((w) => w.name), getEventField(wid, evName, "doc"))).concat(_findReportCodeIssues(code, isAppEvent, evName, wid, opts))
         .concat(_findUnknownSqlTables(code, wid, evName, opts));
     const missingAwaits = findMissingAwaits(code, isAppEvent);
     const unknownWidgets = findUnknownWidgetNames(code);
@@ -1715,7 +1737,7 @@ async function runMockRecord(code, evName, wtag, wid, isAppEvent) {
 }
 
 Object.assign(window, {
-    runMockRecord, validateGeneratedJs, findSqlTablesInCode, findMissingKeyCheck, annotateUnknownApis, showAiValidationWarningBanner,
+    runMockRecord, validateGeneratedJs, findSqlTablesInCode, findMissingKeyCheck, findUnreadGrids, annotateUnknownApis, showAiValidationWarningBanner,
     openAiValidationDetailModal,
     dismissAiValidationBanner, manualRetryAiFix, retryAiFix, manualMockCheck,
     openMockOverrideEditor, saveMockOverrides, mockEditorAddRow, mockEditorOnTypeChange,

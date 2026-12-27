@@ -665,6 +665,17 @@ function keepEnabledNamesInYaml(yamlText, tableNames, reportNames) {
     return result;
 }
 
+// AIが作ったYAMLの手順「分類 を「B」に UPDATE する」のようにテーブル名の無い更新へ、「○○ テーブルの該当レコードの」を補って返す。
+// テーブル名が無いと、7BはJSで一覧の表示だけを書き換えたり、テーブルの全件を読んだりする（2026-12-27）。
+// 補うのは、利用テーブルが1つだけ（補う名前が決まる）で、その行にテーブルの話が無い時だけ。
+function addTableNameToUpdateSteps(yamlText) {
+    const names = _readNamesFromYamlBlock(yamlText, "利用テーブル");
+    const i = yamlText.search(/^アクション[ \t]*:/m);
+    if (names.length !== 1 || i < 0) return yamlText;
+    return yamlText.slice(0, i) + yamlText.slice(i).replace(/^([ \t]*- (?:[^:\n]*の場合:[ \t]*)?)([^:\n]+を[^:\n]+に[ \t]*UPDATE[ \t]*する)/gm,
+        (m, head, step) => step.includes("テーブル") || step.includes(names[0]) ? m : head + names[0] + " テーブルの該当レコードの " + step);
+}
+
 /* ── 検証（バリデーション定義、単一選択・YAMLには書かない） ──
    保存先: getProjectData().validationOverrides["wid_evName"] = "定義名"（未選択は""） */
 function getValidationOverride(wid, evName) {
@@ -1125,5 +1136,5 @@ Object.assign(window, {
     isEventCategoryLocked,
     // vja-ai-gen-core.js（AI生成コアロジック）から呼び出すため、
     // CLAUDE.mdの規約に従い`_`無しの名前でグローバル展開する。
-    ensureTableOptInitialized, keepEnabledNamesInYaml, isAutoMockCheckEnabled, getValidationOverride,
+    ensureTableOptInitialized, keepEnabledNamesInYaml, addTableNameToUpdateSteps, isAutoMockCheckEnabled, getValidationOverride,
 });
