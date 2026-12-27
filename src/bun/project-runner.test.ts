@@ -30,6 +30,8 @@ const setup = (onStartCode: string) => {
         cloudInfras: [], onStartCode, onExitCode: "", vjaPass: "",
     });
 };
+// 実際の起動と同じ順（DBの準備→OnStart）で動かす
+const start = async () => { await runner.prepareProjectDb(); await runner.runOnStart(); };
 const rows = () => getProjectDb(join(_dir, "db")).query("SELECT id, name FROM items ORDER BY id").all() as any[];
 
 beforeEach(() => {
@@ -46,7 +48,7 @@ describe("アプリイベントのvja.db.importCsv / importJson", () => {
         const csv = join(_dir, "items.csv");
         writeFileSync(csv, "id,name\r\n1,りんご\r\n2,みかん\r\n");
         setup(`await vja.db.importCsv('items', ${JSON.stringify(csv)});`);
-        await runner.runOnStart();
+        await start();
         expect(rows()).toEqual([{ id: 1, name: "りんご" }, { id: 2, name: "みかん" }]);
     });
 
@@ -54,14 +56,14 @@ describe("アプリイベントのvja.db.importCsv / importJson", () => {
         const json = join(_dir, "items.json");
         writeFileSync(json, JSON.stringify([{ id: 1, name: "りんご" }, { id: 2, name: "みかん" }]));
         setup(`await vja.db.importJson('items', ${JSON.stringify(json)});`);
-        await runner.runOnStart();
+        await start();
         expect(rows()).toEqual([{ id: 1, name: "りんご" }, { id: 2, name: "みかん" }]);
     });
 
     test("存在しないファイルなら実行エラーとして記録され、runOnStart自体は落ちない", async () => {
         const err = spyOn(console, "error").mockImplementation(() => { });
         setup(`await vja.db.importCsv('items', ${JSON.stringify(join(_dir, "none.csv"))});`);
-        await runner.runOnStart();
+        await start();
         expect(rows()).toEqual([]);
         expect(err.mock.calls.some((c) => String(c[0]).includes("onStart 実行エラー"))).toBe(true);
         err.mockRestore();
@@ -71,7 +73,7 @@ describe("アプリイベントのvja.db.importCsv / importJson", () => {
 describe("アプリイベントのvja.session.clear", () => {
     test("ユーザーのキーは消え、内部キー(__始まり)は残る", async () => {
         setup(`vja.session.set('a', '1'); vja.session.set('__mine', 'x'); vja.session.clear(); vja.session.set('after', vja.session.get('a') === null ? 'cleared' : 'kept');`);
-        await runner.runOnStart();
+        await start();
         expect(runner._session.get("a")).toBeUndefined();
         expect(runner._session.get("after")).toBe("cleared");
         expect(runner._session.get("__mine")).toBe("x");
@@ -80,8 +82,8 @@ describe("アプリイベントのvja.session.clear", () => {
 
     test("OnStart内でsession.clearを呼んでも、runOnStartの二重実行防止が外れない", async () => {
         setup(`vja.db.execute("INSERT INTO items (name) VALUES ('x')"); vja.session.clear();`);
-        await runner.runOnStart();
-        await runner.runOnStart();
+        await start();
+        await start();
         expect(rows().length).toBe(1);
     });
 });
@@ -96,10 +98,46 @@ describe("ドキュメント(プロンプト)と実行環境のズレ防止", ()
         expect(documented.length).toBeGreaterThan(5);
         // 実行環境のvjaが持つ名前を、OnStartのコードからセッションへ書き出して取り出す
         setup(`const names = []; for (const ns of Object.keys(vja)) for (const k of Object.keys(vja[ns])) names.push(ns + '.' + k); vja.session.set('names', JSON.stringify(names));`);
-        await runner.runOnStart();
+        await start();
         const actual: string[] = JSON.parse(runner._session.get("names") || "[]");
         const missing = documented.filter((n) => !actual.includes(n));
         expect(missing).toEqual([]);
+    });
+});
+
+describe("runDbTransaction", () => {
+    test("全て成功したら確定する", async () => {
+        setup("");
+        await start();
+        runner.runDbTransaction([{ sql: "INSERT INTO items VALUES(?,?)", params: [1, "りんご"] }, { sql: "UPDATE items SET name='みかん'" }]);
+        expect(rows()).toEqual([{ id: 1, name: "みかん" }]);
+    });
+    test("途中で失敗したら例外になり、それまでの変更も取り消す", async () => {
+        setup("");
+        await start();
+        runner.runDbTransaction([{ sql: "INSERT INTO items VALUES(1,'りんご')" }]);
+        const err = spyOn(console, "error").mockImplementation(() => {});
+        try {
+            expect(() => runner.runDbTransaction([{ sql: "DELETE FROM items" }, { sql: "INSERT INTO no_table VALUES(1)" }])).toThrow("no_table");
+            expect(err).toHaveBeenCalledTimes(1);
+        } finally { err.mockRestore(); }
+        expect(rows()).toEqual([{ id: 1, name: "りんご" }]);
+    });
+});
+
+describe("prepareProjectDb", () => {
+    test("OnStartより前に、テーブルの作成とマスターCSVの取り込みが終わる", async () => {
+        const data = Buffer.from(Bun.gzipSync(Buffer.from("id,name\n1,りんご\n2,みかん\n"))).toString("base64");
+        runner.setProjectData({
+            forms: [], tables: [{ ...tables[0], masterCsv: { data } }] as any, name: "t", dbDir: join(_dir, "db"), extRuntime: "",
+            cloudInfras: [], onStartCode: "vja.session.set('ran', '1');", onExitCode: "", vjaPass: "",
+        });
+        await runner.prepareProjectDb();
+        expect(runner._session.get("ran")).toBeUndefined();
+        expect(rows()).toHaveLength(2);
+        // 2回目は、データが入っているので取り込み直さない
+        await runner.prepareProjectDb();
+        expect(rows()).toHaveLength(2);
     });
 });
 

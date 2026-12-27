@@ -140,6 +140,20 @@ const _dbExecute = (sql: string, params?: any[]): any => {
     catch (e: any) { console.error("[db] execute failed:", e.message); return null; }
 };
 
+// 複数のSQLを1つのトランザクションで実行する。1つでも失敗したら、全て取り消して例外を投げる
+// 【AIメモ】ここで_dbExecuteを使わないこと。例外を止めてnullを返すため、失敗に気づかず途中までの変更が確定する
+export const runDbTransaction = (statements: { sql: string; params?: any[] }[]): void => {
+    const db = getProjectDb(_currentProjectDbDir);
+    try {
+        db.transaction(() => {
+            for (const { sql, params } of statements) db.run(sql, ...(params || []));
+        })();
+    } catch (e: any) {
+        console.error("[db] transaction failed:", e.message);
+        throw e;
+    }
+};
+
 // 実行時エラーをデザイナーへ報告するコールバック（openProjectWindowで設定。OnExitはウィンドウが閉じた後に動くため、設定は保持する）
 let _onRuntimeError: ((report: Record<string, any>) => void) | undefined;
 
@@ -182,10 +196,10 @@ const _runAppEventCode = async (name: string, code: string): Promise<void> => {
     }
 };
 
-export const runOnStart = async (): Promise<void> => {
-    if (_session.get("__onStart_done__")) return;
-    _session.set("__onStart_done__", "1");
-
+// テーブルの作成・更新と、マスターCSVの取り込み
+// 【AIメモ】フォームのLoadがDBを使うため、必ずウィンドウを開く前に終わらせる（以前はrunOnStartの中にあり、
+// 初回起動ではLoadが先に動いて「unable to open database file」になっていた）
+export const prepareProjectDb = async (): Promise<void> => {
     // テーブル定義があればDB初期化
     if (_currentProjectDbDir && _currentProjectTables.length > 0) {
         if (!existsSync(_currentProjectDbDir)) mkdirSync(_currentProjectDbDir, { recursive: true });
@@ -226,6 +240,11 @@ export const runOnStart = async (): Promise<void> => {
             console.error(`[db] マスターCSVインポートエラー (${tbl.name}):`, e.message);
         }
     }
+};
+
+export const runOnStart = async (): Promise<void> => {
+    if (_session.get("__onStart_done__")) return;
+    _session.set("__onStart_done__", "1");
 
     const code = _onStartCode.trim();
     if (code) await _runAppEventCode("onStart", code);
@@ -290,6 +309,8 @@ export const openProjectWindow = async (htmlPath: string, w: number, h: number, 
     _session.clear();
     _onRuntimeError = onRuntimeError;
 
+    await prepareProjectDb();
+
     _projectRPC = BrowserView.defineRPC<VjaRPCType>({
         // タイムアウト無し（Infinity）。理由はsrc/bun/index.tsの同項目コメント参照。
         maxRequestTime: Infinity,
@@ -348,10 +369,7 @@ export const openProjectWindow = async (htmlPath: string, w: number, h: number, 
                 },
                 dbTransactionRequest: async ({ statements }) => {
                     try {
-                        const db = getProjectDb(_currentProjectDbDir);
-                        db.transaction(() => {
-                            for (const { sql, params } of statements) _dbExecute(sql, params);
-                        })();
+                        runDbTransaction(statements);
                         return { ok: true };
                     } catch (e: any) {
                         return { ok: false, error: e.message };
@@ -359,10 +377,7 @@ export const openProjectWindow = async (htmlPath: string, w: number, h: number, 
                 },
                 dbInitRequest: async ({ ddlStatements }) => {
                     try {
-                        const db = getProjectDb(_currentProjectDbDir);
-                        db.transaction(() => {
-                            for (const ddl of ddlStatements) _dbExecute(ddl);
-                        })();
+                        runDbTransaction(ddlStatements.map((sql: string) => ({ sql })));
                         return { ok: true };
                     } catch (e: any) {
                         return { ok: false, error: e.message };
