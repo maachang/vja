@@ -1591,7 +1591,7 @@ async function manualMockCheck(isAppEvent, evName, wtag, wid) {
 // runtimeError: 実行時エラー一覧（vja-runtime-errors.js）から呼ぶ場合の報告。指定時は、静的検証・モック実行がOKでも
 // 修正依頼を行い、実行時エラーを「問題の1種」としてプロンプトへ加える。
 async function retryAiFix(wid, evName, isAppEvent, isFormEvent, currentCode, runtimeError) {
-    const { sysPrompt, userPrompt, validationName, wtag } = buildGenPromptContext(wid, evName, isAppEvent, isFormEvent);
+    const { sysPrompt, userPrompt, validationName, wtag, yamlCur, addPrompt } = buildGenPromptContext(wid, evName, isAppEvent, isFormEvent);
     let code = _stripValidationWrapper(currentCode || "", validationName);
     code = fixMissingAwaits(guardHttpJsonParse(stripWidgetValueAccess(code)), isAppEvent);
 
@@ -1614,7 +1614,7 @@ async function retryAiFix(wid, evName, isAppEvent, isFormEvent, currentCode, run
         userPrompt: fixUserPrompt,
         loadingMsg: "検出した問題を自動修正中…",
         onSuccess: async (fixed) => {
-            fixed = await formatJsCode(fixMissingAwaits(guardHttpJsonParse(stripWidgetValueAccess(stripTsTypeAnnotations(fixed))), isAppEvent));
+            fixed = await formatJsCode(fixMissingAwaits(guardHttpJsonParse(stripWidgetValueAccess(stripTsTypeAnnotations(fixEventCodeGlyphs(fixed, wid, evName, yamlCur, addPrompt)))), isAppEvent));
             let revalidated = validateGeneratedJs(fixed, isAppEvent, evName, wtag, wid, { checkNoTableDb: true });
             revalidated = await augmentWithMockCheck(revalidated, fixed, isAppEvent, evName, wtag, wid, { checkNoTableDb: true });
             const fixedCode = revalidated.code || fixed;

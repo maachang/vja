@@ -224,6 +224,12 @@ function fixByteMojibake(text) {
     });
 }
 
+// AIが生成したJSの文字列に混ざった中国語の字体（「处理済」等）を、このイベントの依頼文・YAML・追加指示にある語へ戻す
+// （規則の詳細は src/shared/kanji-fix.ts）
+function fixEventCodeGlyphs(code, wid, evName, yamlText, addPrompt) {
+    return window.KANJI_FIX.fixChineseGlyphs(code, [yamlText, addPrompt, getEventField(wid, evName, "doc")].join("\n"));
+}
+
 // AI生成コード（1行べた書き・インデント不揃い等）をPrettier(bun側)で整形する。
 // Prettierが構文エラー等で失敗した場合は、整形前のコードをそのまま返す
 // （整形は品質向上のための後処理であり、失敗しても検証フロー自体は止めない）。
@@ -552,7 +558,7 @@ function buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, narrowConte
         }
     );
 
-    return { sysPrompt, userPrompt, validationName, wtag: w?.tag, allWidgetsCtx, tablesCtx, imagesCtx, reportsCtx, optionalApiLabels, yamlCur };
+    return { sysPrompt, userPrompt, validationName, wtag: w?.tag, allWidgetsCtx, tablesCtx, imagesCtx, reportsCtx, optionalApiLabels, yamlCur, addPrompt };
 }
 
 // async function handleXxx() { ... } のラッパーを自動除去
@@ -578,7 +584,8 @@ function _unwrapAiFunctionWrapper(code) {
 // 戻り値: { finalCode, validation }（失敗時はnull）。
 async function generateEventJs(wid, evName, isAppEvent, isFormEvent, temperatureOverride, domOverride = null) {
     const w = (isAppEvent || isFormEvent) ? null : getWidget(wid);
-    const { sysPrompt, userPrompt, validationName, yamlCur } = buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, true, domOverride);
+    const { sysPrompt, userPrompt, validationName, yamlCur, addPrompt } = buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, true, domOverride);
+    const fixGlyphs = (code) => fixEventCodeGlyphs(code, wid, evName, yamlCur, addPrompt);
     // 検証へ渡すオプション。yamlTextはモーダルが生きているこの時点で読んだYAML（onSuccess内でDOMを読まないため）
     const validateOpts = { checkNoTableDb: true, yamlText: yamlCur };
 
@@ -588,7 +595,7 @@ async function generateEventJs(wid, evName, isAppEvent, isFormEvent, temperature
         userPrompt: userPrompt,
         temperatureOverride: temperatureOverride,
         onSuccess: async (clean) => {
-            let unwrapped = fixMissingAwaits(guardHttpJsonParse(stripWidgetValueAccess(stripTsTypeAnnotations(_unwrapAiFunctionWrapper(clean)))), isAppEvent);
+            let unwrapped = fixMissingAwaits(guardHttpJsonParse(stripWidgetValueAccess(stripTsTypeAnnotations(fixGlyphs(_unwrapAiFunctionWrapper(clean))))), isAppEvent);
             // 1行べた書き・インデント不揃いを、検証（行番号ベース）の前に整形しておく
             unwrapped = await formatJsCode(unwrapped);
 
@@ -618,7 +625,7 @@ async function generateEventJs(wid, evName, isAppEvent, isFormEvent, temperature
                     loadingMsg: "検出した問題を自動修正中…",
                     temperatureOverride: temperatureOverride,
                     onSuccess: async (fixed) => {
-                        retryCode = await formatJsCode(fixMissingAwaits(guardHttpJsonParse(stripWidgetValueAccess(stripTsTypeAnnotations(_unwrapAiFunctionWrapper(fixed)))), isAppEvent));
+                        retryCode = await formatJsCode(fixMissingAwaits(guardHttpJsonParse(stripWidgetValueAccess(stripTsTypeAnnotations(fixGlyphs(_unwrapAiFunctionWrapper(fixed))))), isAppEvent));
                     },
                     onCancel: async () => { },
                     onError: async () => { },
@@ -1225,7 +1232,7 @@ async function codeExplainGenerate(wid, evName) {
 
 Object.assign(window, {
     buildTablesCtxText, getVjaApiWhitelist, narrowTablesByRequest, buildGenPromptContext,
-    findMissingAwaits, fixMissingAwaits, stripTsTypeAnnotations, fixByteMojibake, findUnknownWidgetNames, formatJsCode, escapeRegExp,
+    findMissingAwaits, fixMissingAwaits, stripTsTypeAnnotations, fixByteMojibake, fixEventCodeGlyphs, findUnknownWidgetNames, formatJsCode, escapeRegExp,
     generateEventJs, yamlAiGenerate,
     generateTextToYaml, markEditingWidget, textToYamlGenerate,
     generateJsToYaml, jsToYamlGenerate, generateCodeExplain, codeExplainGenerate, findWidgetNamesInCode, isYamlActionsEmpty,
