@@ -777,9 +777,12 @@ function _convertTextToYamlEngKeysToJp(yamlText) {
 // datagridの列名（データのキー名）を、ウィジェット一覧の行の末尾に足す文字列。列名を渡さないと、
 // AIが行データのキー名を推測して書く（「商品名」→productName。2026-12-25、7Bで0/3→列名を渡すと3/3）
 function _datagridColumnsCtx(w) {
-    if (w.tag !== "datagrid" || !w.props?.columns) return "";
-    const names = String(w.props.columns).split(/[;\n]/).map(c => c.split(":")[0].trim()).filter(Boolean);
+    const names = datagridColumnNames(w);
     return names.length > 0 ? " columns: " + names.join(", ") : "";
+}
+function datagridColumnNames(w) {
+    if (w.tag !== "datagrid" || !w.props?.columns) return [];
+    return String(w.props.columns).split(/[;\n]/).map(c => c.split(":")[0].trim()).filter(Boolean);
 }
 
 // 生成したイベントYAML（と依頼文）をデータモデルへ書き込み、エディタを開き直す。
@@ -844,6 +847,23 @@ function _findWrongClickCalls(yamlText, widgetNames, selfClickName) {
     }
     return found;
 }
+// 依頼は「保存ダイアログから保存」なのに、YAMLが「〜とダイアログを表示する」「保存先を選択」等の別の手順に分けている時に真。
+// 保存ダイアログは保存の関数が自分で出すため、分けるとJSが余分なダイアログを出す・別の方法で保存する（2026-12-28、7Bで5/6回）
+function isSaveDialogSplit(inputText, yamlText) {
+    if (!asksSaveDialog(inputText)) return false;
+    return !/^\s*-.*保存ダイアログ(?:から|で|を使).*(?:保存|書き出|出力)/m.test(yamlText);
+}
+// CellChangeの依頼文の例（「数量: 5」「列名: 値」の形で／「単価を300に変更しました」のように）の列名と数値を、
+// 「変更された列の名前」「変更後の値」へ置き換えて返す。7Bは例の列だけの処理だと取り違えるため（2026-12-28、修正前0/4回）。
+// AIへ渡す文だけに使い、保存する依頼文は変えない。gridColumns=表の部品の列名
+function generalizeCellChangeExample(evName, inputText, gridColumns) {
+    if (evName !== "CellChange" || !asksChangedColumnName(inputText)) return inputText;
+    return inputText.replace(/「([^」]*)」(?=の(?:形|よう)|みたい|という(?:形|感じ))/g, (all, ex) => {
+        const col = [...gridColumns].sort((a, b) => b.length - a.length).find((c) => ex.includes(c)) || ex.match(/列の?名前?/)?.[0];
+        if (!col) return all;
+        return "「" + ex.replace(col, "{変更された列の名前}").replace(/[0-9０-９][0-9０-９,.]*|(?:変更後の|新しい)?値/, "{変更後の値}") + "」";
+    });
+}
 function _findLeakedPlaceholders(yamlText) {
     return _TEXT_TO_YAML_PLACEHOLDERS.filter((p) => yamlText.includes(p));
 }
@@ -877,7 +897,8 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
     // アプリイベントには画面が無いため、ウィジェット一覧は渡さず、環境の制約をプロンプトで伝える
     const editing = (isAppEvent || isFormEvent) ? null : getWidget(wid);
     const sysPrompt = _PROMPT_DEF.TEXT_TO_YAML_SYS_PROMPT({ widgetsCtx: isAppEvent ? "" : markEditingWidget(allWidgetsCtx, editing, evName), tablesCtx: tablesCtx, extRuntimeDoc: getProjectData().extRuntime?.doc, imagesCtx: imagesCtx, reportsCtx: reportsCtx, isAppEvent: isAppEvent, optionalApiServices: optionalApiLabels });
-    const userPrompt = _PROMPT_DEF.TEXT_TO_YAML_USER_PROMPT(inputText);
+    const gridColumns = (getProjectData().widgets || []).flatMap(datagridColumnNames);
+    const userPrompt = _PROMPT_DEF.TEXT_TO_YAML_USER_PROMPT(generalizeCellChangeExample(evName, inputText, gridColumns));
 
     let result = null;
     await runAiGenerate({
@@ -949,6 +970,20 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
                 });
                 if (retryYaml && !_isAllInputsEnumerated(inputText, retryYaml) && _findLeakedPlaceholders(retryYaml).length === 0 && _findDroppedKeepWords(inputText, retryYaml).length <= _findDroppedKeepWords(inputText, stripped0).length) stripped0 = retryYaml;
             }
+            // 「保存ダイアログから保存」を別々の手順に分けていたら、1手順へまとめさせて1回だけやり直す。解消した時だけ採用する
+            if (!isAppEvent && isSaveDialogSplit(inputText, stripped0)) {
+                window.vja?.log?.debug?.("[AI検証] YAMLドラフトが保存ダイアログを別の手順に分けたため、やり直します");
+                let retryYaml = null;
+                await runAiGenerate({
+                    systemPrompt: sysPrompt,
+                    userPrompt: _PROMPT_DEF.TEXT_TO_YAML_RETRY_SAVEDIALOG_USER_PROMPT(userPrompt, stripped0),
+                    loadingMsg: "保存ダイアログの手順を書き直して再生成中…",
+                    onSuccess: async (fixed) => { retryYaml = stripFence(fixed); },
+                    onCancel: async () => {},
+                    onError: async () => {},
+                });
+                if (retryYaml && !isSaveDialogSplit(inputText, retryYaml) && _findLeakedPlaceholders(retryYaml).length === 0 && _findDroppedKeepWords(inputText, retryYaml).length <= _findDroppedKeepWords(inputText, stripped0).length) stripped0 = retryYaml;
+            }
             // AIへの出力キー指示は英語表記（description/tables等）にしているため
             // （日本語キーだと一部ローカルLLM＋サーバー環境で応答パースエラーが
             // 発生する事象への対策）、実際のVJAイベントYAML仕様（日本語キー）へ変換する
@@ -957,7 +992,9 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
             const pd = getProjectData();
             const knownNames = [...(pd.widgets || []).map((w) => w.name), ...(pd.tables || []).map((t) => t.name), ...(pd.images || []).map((im) => im.name)];
             const converted = _stripBracketsAroundKnownNames(_fixWidgetNameCase(_convertTextToYamlEngKeysToJp(stripped0), pd.widgets), knownNames);
-            const stripped = addTableNameToUpdateSteps(keepEnabledNamesInYaml(converted, enabledTables, enabledReports));
+            // 依頼文の語の字体・仮名が変わっていたら戻す（「りんご」→「リンゴ」等）。実在の名前も根拠に含め、名前の方は変えない
+            const fixedText = window.KANJI_FIX.fixTextGlyphs(converted, [inputText, ...knownNames, ...gridColumns].join("\n"));
+            const stripped = addTableNameToUpdateSteps(keepEnabledNamesInYaml(fixedText, enabledTables, enabledReports));
 
             // モーダルを再表示する前にデータモデルに新YAMLと依頼テキストを書き込み
             _applyGeneratedEventYaml(wid, evName, stripped, inputText);
@@ -1232,7 +1269,7 @@ async function codeExplainGenerate(wid, evName) {
 
 Object.assign(window, {
     buildTablesCtxText, getVjaApiWhitelist, narrowTablesByRequest, buildGenPromptContext,
-    findMissingAwaits, fixMissingAwaits, stripTsTypeAnnotations, fixByteMojibake, fixEventCodeGlyphs, findUnknownWidgetNames, formatJsCode, escapeRegExp,
+    findMissingAwaits, fixMissingAwaits, stripTsTypeAnnotations, fixByteMojibake, fixEventCodeGlyphs, isSaveDialogSplit, generalizeCellChangeExample, datagridColumnNames, findUnknownWidgetNames, formatJsCode, escapeRegExp,
     generateEventJs, yamlAiGenerate,
     generateTextToYaml, markEditingWidget, textToYamlGenerate,
     generateJsToYaml, jsToYamlGenerate, generateCodeExplain, codeExplainGenerate, findWidgetNamesInCode, isYamlActionsEmpty,

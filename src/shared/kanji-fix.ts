@@ -2,6 +2,7 @@
 // 【AIメモ】標準モデル（qwen2.5-coder-7b）は、YAMLに「処理済」と正しく書いてあっても、JSで「处理済」と書くことがある。
 // そのままだとDBへ誤った文字が入り、検索で見つからなくなる。例文によらず出るため、プロンプトではなくコードで戻す。
 // 置き換えるのは、直した語が依頼文・YAMLに実在する時だけ（根拠の無い語は触らない）。コメント・変数名も触らない。
+// 仮名の表記（「りんご」→「リンゴ」）と、混ざったハングル（「ばな나」）も、同じ考え方で戻す。
 
 // 「中国の字体＋日本の字体」の2文字ずつの並び。中国の字体は、JIS X 0208に無い字だけ（日本語の文章では普通使わない字）
 const ONE =
@@ -20,7 +21,9 @@ const ONE =
     "还還这這进進远遠违違连連迟遅适適选選逊遜递逓遗遺邮郵邻隣郑鄭鄉郷酱醤酿醸醬醤释釈鉴鑑銳鋭錄録针針钉釘钏釧钓釣钝鈍钢鋼钦欽钩鈎钱銭钲鉦钴鈷钵鉢铁鉄铃鈴铅鉛铎鐸铜銅铠鎧铣銑铫銚铭銘铳銃银銀铸鋳锁鎖锄鋤锅鍋" +
     "锈錆锋鋒锐鋭锖錆错錯锚錨锡錫锥錐锦錦锭錠键鍵锯鋸锷鍔锹鍬锻鍛镀鍍镇鎮镜鏡镝鏑镫鐙长長閱閲门門闪閃闭閉问問闰閏闲閑间間闷悶闻聞阀閥阁閣阅閲队隊阳陽阴陰阵陣阶階际際陆陸陈陳险険隐隠难難雏雛雞鶏雾霧韩韓頰頬" +
     "页頁顶頂顷頃项項顺順须須顽頑顾顧顿頓颁頒预預领領颇頗颊頬频頻颕頴颖穎题題颚顎颜顔额額颠顛风風飞飛飨饗饥飢饭飯饮飲饰飾饱飽饲飼饴飴饵餌饼餅饿餓馆館马馬驯馴驰馳驱駆驳駁驹駒驻駐驾駕驿駅骂罵验験骏駿骑騎骚騒" +
-    "鱼魚鲁魯鲇鮎鲋鮒鲑鮭鲔鮪鲛鮫鲜鮮鲣鰹鲤鯉鲭鯖鲷鯛鲸鯨鳄鰐鳅鰍鳍鰭鳕鱈鳗鰻鳞鱗鳟鱒鸟鳥鸠鳩鸡鶏鸢鳶鸣鳴鸨鴇鸭鴨鸳鴛鸿鴻鹄鵠鹈鵜鹉鵡鹏鵬鹤鶴鹫鷲鹭鷺鹰鷹黑黒齐斉齿歯龄齢龟亀";
+    "鱼魚鲁魯鲇鮎鲋鮒鲑鮭鲔鮪鲛鮫鲜鮮鲣鰹鲤鯉鲭鯖鲷鯛鲸鯨鳄鰐鳅鰍鳍鰭鳕鱈鳗鰻鳞鱗鳟鱒鸟鳥鸠鳩鸡鶏鸢鳶鸣鳴鸨鴇鸭鴨鸳鴛鸿鴻鹄鵠鹈鵜鹉鵡鹏鵬鹤鶴鹫鷲鹭鷺鹰鷹黑黒齐斉齿歯龄齢龟亀" +
+    // JIS X 0208にあるが、日本語の文章では普通使わない字（「单价」。2026-12-28に7Bで確認）
+    "价価";
 // 日本の字体の候補が複数ある字（先頭が中国の字体、残りが候補）
 const MULTI = "历歴暦 发発髪 叹嘆歎 复復複 枪槍鎗 泷瀧滝 胁脅脇 获獲穫 钟鍾鐘 铺鋪舗 锤錘鎚 龙龍竜";
 
@@ -35,12 +38,54 @@ const toJapaneseForms = (word: string): string[] =>
 // コメントか文字列（コメントの中の引用符を文字列の始まりと取り違えないよう、コメントも一緒に拾って素通しする）
 const COMMENT_OR_STRING = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`/g;
 
-// source=依頼文・YAML（正しい字体の根拠）。直した形が1つに決まらない語は触らない
+// 漢字の並びの中の中国の字体を、sourceにある語へ戻す。直した形が1つに決まらない語は触らない。
+// 並び全体が無ければ、長い順に一部（2文字以上）で探す（「单价列」の「单价」だけが依頼文にある時）
+const fixGlyphWord = (word: string, source: string): string => {
+    if (![...word].some((ch) => TO_JP.has(ch)) || source.includes(word)) return word;
+    for (let len = word.length; len >= Math.min(2, word.length); len--) {
+        for (let i = 0; i + len <= word.length; i++) {
+            const part = word.slice(i, i + len);
+            if (![...part].some((ch) => TO_JP.has(ch)) || source.includes(part)) continue;
+            const hits = toJapaneseForms(part).filter((f) => source.includes(f));
+            if (hits.length === 1) return fixGlyphWord(word.slice(0, i), source) + hits[0] + fixGlyphWord(word.slice(i + len), source);
+        }
+    }
+    return word;
+};
+const fixGlyphRuns = (text: string, source: string): string => text.replace(/[\u4E00-\u9FFF]+/g, (word) => fixGlyphWord(word, source));
+
+const HANGUL = /[\uAC00-\uD7A3]/;
+// 比べるために、片仮名を平仮名へそろえる（文字数は変わらない）
+const foldKana = (s: string): string => s.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+
+// 仮名の表記の違い（「りんご」→「リンゴ」）と、混ざったハングル（「ばなな」→「ばな나」）を、sourceにある語へ戻す。
+// 3文字以上の語だけを対象にする（「から」と「カラ」のような短い語は、別の言葉のことがある）。候補が1つに決まらない語は触らない
+const fixKanaRuns = (text: string, source: string): string => {
+    const folded = foldKana(source);
+    return text.replace(/[ぁ-ゖァ-ヶー\uAC00-\uD7A3]{3,}/g, (word) => {
+        if (source.includes(word)) return word;
+        const chars = [...foldKana(word)];
+        // ハングルは「何か仮名1文字」として探す。残りの仮名が2文字以上ある時だけ
+        if (chars.filter((c) => !HANGUL.test(c)).length < 2) return word;
+        const re = new RegExp("(?=(" + chars.map((c) => HANGUL.test(c) ? "[ぁ-ゖー]" : c).join("") + "))", "g");
+        const hits = new Set([...folded.matchAll(re)].map((m) => source.slice(m.index, m.index! + word.length)));
+        return hits.size === 1 ? [...hits][0] : word;
+    });
+};
+
+// 文章（YAMLドラフト）の字体・仮名を、source（依頼文と、部品・列などの実在の名前）にある語へ戻す
+export const fixTextGlyphs = (text: string, source: string): string =>
+    text && source ? fixKanaRuns(fixGlyphRuns(text, source), source) : text;
+
+// 生成JSの字体・仮名を、source（依頼文・YAML）にある語へ戻す。
+// 対象は文字列と、列の名前になるキー（{ 单价: 100 } と row.单价）。キーは字体だけを直す
 export const fixChineseGlyphs = (code: string, source: string): string => {
     if (!code || !source) return code;
-    return code.replace(COMMENT_OR_STRING, (tok) => tok[0] === "/" ? tok : tok.replace(/[\u4E00-\u9FFF]+/g, (word) => {
-        if (![...word].some((ch) => TO_JP.has(ch)) || source.includes(word)) return word;
-        const hits = toJapaneseForms(word).filter((f) => source.includes(f));
-        return hits.length === 1 ? hits[0] : word;
-    }));
+    let out = "", last = 0;
+    const keys = (s: string) => s.replace(/(?<=[{,]\s*|\.)[\u4E00-\u9FFF]+(?=\s*:)|(?<=\.)[\u4E00-\u9FFF]+/g, (w) => fixGlyphRuns(w, source));
+    for (const m of code.matchAll(COMMENT_OR_STRING)) {
+        out += keys(code.slice(last, m.index)) + (m[0][0] === "/" ? m[0] : fixTextGlyphs(m[0], source));
+        last = m.index! + m[0].length;
+    }
+    return out + keys(code.slice(last));
 };

@@ -90,3 +90,64 @@ describe("findUnreadGrids（YAMLの「一覧の全行を取得」が、コード
         expect(find(sel, undefined, ["grid1"], "一覧の行")).toEqual([]);
     });
 });
+
+describe("findGridCodeIssues（表の部品を使うコードの誤り）", () => {
+    let find: (code: string, ev: string, yaml: string | undefined, grids: string[], req: string | undefined, canSave: boolean) => { line: number; message: string }[];
+    beforeAll(() => {
+        const g: any = globalThis;
+        g.window = g;
+        const lenient = (): any => new Proxy(function () { }, { get: (_t, p) => (p === Symbol.toPrimitive ? () => "" : lenient()), apply: () => lenient(), set: () => true });
+        g.document = lenient();
+        g.escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        (0, eval)(readFileSync(join(import.meta.dir, "vja-mock-check.js"), "utf-8"));
+        find = g.findGridCodeIssues;
+    });
+    const cell = (code: string, req: string) => find(code, "CellChange", "", ["tbl"], req, true).length;
+    const reqName = "表のセルが変更されたら、変更された列の名前と値を「数量: 5」の形で表示したい";
+    it("列の名前を使わず、例の「数量」を固定の文字で書いたコードを指摘する", () => {
+        expect(cell(`var ev = vja.event.get();\nvar column = ev.column;\nvja.widget.set("m", "数量: " + ev.value);`, reqName)).toBe(1);
+        expect(cell(`var ev = vja.event.get();\nif (ev.column === "単価") { vja.widget.set("m", "単価を" + ev.value); }`, "変更した列と新しい値を表示したい")).toBe(1);
+        expect(cell(`var ev = vja.event.get(); var r = vja.widget.get("tbl")[ev.row]; vja.widget.set("m", "数量: " + r[ev.column]);`, reqName)).toBe(1);
+    });
+    it("列の名前を表示していれば指摘しない（変数・分割代入・changes）", () => {
+        for (const c of ['var ev = vja.event.get(); vja.widget.set("m", ev.column + ": " + ev.value);', 'var c = vja.event.get().column;\nvja.widget.set("m", `${c}: 1`);',
+            'var { column, value } = vja.event.get(); vja.widget.set("m", `${column}: ${value}`);', 'vja.widget.set("m", vja.event.get().changes.map((x) => x.column).join());']) expect(cell(c, reqName)).toBe(0);
+    });
+    it("特定の列の時だけの依頼で、列を調べていないコードを指摘する。調べていれば指摘しない", () => {
+        const req = "数量の列が変更された時だけ、「変わりました」と表示したい";
+        expect(cell(`vja.widget.set("m", "変わりました");`, req)).toBe(1);
+        expect(cell(`if (vja.event.get().column === "数量") vja.widget.set("m", "変わりました");`, req)).toBe(0);
+    });
+    it("列の話でない依頼、CellChange以外のイベントは対象外", () => {
+        expect(cell(`vja.widget.set("m", vja.event.get().value);`, "セルが変更されたら、変更後の値を表示したい")).toBe(0);
+        expect(find(`f();`, "Click", "", ["tbl"], reqName, true)).toEqual([]);
+    });
+    const save = (code: string, req = "表の内容をa.jsonに、保存ダイアログから保存したい", can = true) => find(code, "Click", "", ["tbl"], req, can).length;
+    it("保存ダイアログからの保存で、vja.io.saveJson を使わない・別の保存もするコードを指摘する", () => {
+        expect(save(`await vja.file.write("a.json", s);`)).toBe(1);
+        expect(save(`await vja.file.write("a.json", s); await vja.io.saveJson(d, "a.json");`)).toBe(1);
+        expect(save(`await vja.io.saveCsv(d, "a.csv");`)).toBe(1);
+        expect(save(`await vja.io.saveJson(d, "a.json");`)).toBe(0);
+    });
+    it("保存先を聞くだけの別のダイアログも指摘する。確認の依頼・ほかの知らせは指摘しない", () => {
+        expect(save(`var p = await vja.app.showPrompt("保存先を選択"); await vja.io.saveJson(d, "a.json");`)).toBe(1);
+        expect(save(`if (await vja.app.showConfirm("保存しますか？")) await vja.io.saveJson(d, "a.json");`, "確認してから、保存ダイアログでa.jsonに保存したい")).toBe(0);
+        expect(save(`if (await vja.io.saveJson(d, "a.json")) await vja.app.showDialog("保存しました");`)).toBe(0);
+    });
+    it("保存ダイアログの話でない依頼、保存の関数を使えないイベントは対象外", () => {
+        expect(save(`await vja.file.write("a.json", s);`, "a.jsonに保存して、「保存しました」とダイアログを出したい")).toBe(0);
+        expect(save(`await vja.file.write("a.json", s);`, undefined, false)).toBe(0);
+    });
+    it("saveJsonに、文字列にしたデータを渡すコードを指摘する", () => {
+        const req = "JSONで保存したい";
+        expect(save(`var t = JSON.stringify(d);\nawait vja.io.saveJson(t, "a.json");`, req)).toBe(1);
+        expect(save(`await vja.io.saveJson(JSON.stringify(d), "a.json");`, req)).toBe(1);
+        expect(save(`var t = JSON.stringify(d); await vja.io.saveJson(d, "a.json");`, req)).toBe(0);
+    });
+    it("表の値に、配列に無い関数を呼ぶコードを指摘する。配列の関数・別の変数は指摘しない", () => {
+        const g = (code: string) => find(code, "Click", "", ["tbl"], "x", true).map((x) => x.line);
+        expect(g(`var t = vja.widget.get("tbl");\nt.addRow({ a: 1 });`)).toEqual([2]);
+        expect(g(`vja.widget.get('tbl').clear();`)).toEqual([1]);
+        expect(g(`var t = vja.widget.get("tbl") || [];\nt.push({ a: 1 }); t.map((r) => r.a.trim()); x.t.addRow(); u.addRow();`)).toEqual([]);
+    });
+});

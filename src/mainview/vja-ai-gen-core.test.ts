@@ -125,3 +125,33 @@ describe("markEditingWidget（ウィジェット一覧の、編集中の部品�
         expect(mark(ctx, null, "Load")).toBe(ctx);
     });
 });
+
+describe("YAMLドラフトの取り違え（保存ダイアログ・CellChangeの例）", () => {
+    let g: any;
+    beforeAll(() => {
+        g = globalThis;
+        g.window = g;
+        const lenient = (): any => new Proxy(function () { }, { get: (_t, p) => (p === Symbol.toPrimitive ? () => "" : lenient()), apply: () => lenient(), set: () => true });
+        g.document = lenient();
+        for (const f of ["vja-mock-check.js", "vja-ai-gen-core.js"]) (0, eval)(readFileSync(join(import.meta.dir, f), "utf-8"));
+    });
+    it("保存ダイアログを別の手順に分けたYAMLだけを見つける", () => {
+        const req = "表の内容を、保存ダイアログからa.jsonに保存したい";
+        expect(g.isSaveDialogSplit(req, "actions:\n  - 「保存します」とダイアログを表示する\n  - a.json に保存する")).toBe(true);
+        expect(g.isSaveDialogSplit(req, "actions:\n  - tbl の内容を、保存ダイアログから a.json に保存する")).toBe(false);
+        expect(g.isSaveDialogSplit("保存して「保存しました」とダイアログを出したい", "actions:\n  - 保存する")).toBe(false);
+    });
+    it("CellChangeの依頼文の例の、列名と数値を置き換える", () => {
+        const f = (t: string, ev = "CellChange") => g.generalizeCellChangeExample(ev, t, ["商品名", "単価", "数量"]);
+        expect(f("変更した列と値を「単価を1,300に変更しました」のように出したい")).toBe("変更した列と値を「{変更された列の名前}を{変更後の値}に変更しました」のように出したい");
+        expect(f("変わった列の名前を「商品名が変わりました」みたいに出したい")).toBe("変わった列の名前を「{変更された列の名前}が変わりました」みたいに出したい");
+    });
+    it("「列名: 値」の形も置き換える", () => {
+        expect(g.generalizeCellChangeExample("CellChange", "「列名: 値」の形で表示したい", ["単価"])).toBe("「{変更された列の名前}: {変更後の値}」の形で表示したい");
+    });
+    it("特定の列の依頼、例でない「」、列名の無い例、CellChange以外は変えない", () => {
+        const f = (t: string, ev = "CellChange") => g.generalizeCellChangeExample(ev, t, ["単価", "数量"]);
+        for (const t of ["数量の列が変更された時だけ「数量が変わりました」と出したい", "変更された列の名前が「数量」なら合計を出したい", "変更された列の名前を「変更: 5」の形で出したい"]) expect(f(t)).toBe(t);
+        expect(f("変更した列を「単価: 5」の形で出したい", "Click")).toBe("変更した列を「単価: 5」の形で出したい");
+    });
+});

@@ -982,6 +982,73 @@ function findUnreadGrids(code, yamlText, gridNames, requestText) {
     }));
 }
 
+// 依頼文が、変更された列の名前を出すことを求めているか（「変更した列と値を表示」「列の名前」等。CellChange用）
+function asksChangedColumnName(req) {
+    return /(?:変更|編集|修正|書き換え|変わっ)(?:した|された|られた|た)?(?:列|項目)|列の?名/.test(req || "");
+}
+// 依頼文が、保存ダイアログからの保存を求めているか（「保存しました」とダイアログを出す、は含まない）
+function asksSaveDialog(req) {
+    return /保存ダイアログ|(?:保存|出力)先[^。\n]*(?:選|ダイアログ)/.test(req || "");
+}
+
+// 表の部品（datagrid）を使うコードの誤りを検出する（2026-12-28、標準モデルの7Bで確認したもの）。戻り値は禁止パターンと同じ形。
+// requestText=依頼文（空ならYAMLで判断する）。canSaveDialog=保存の関数（vja.io.save*）を使えるイベントか
+function findGridCodeIssues(code, evName, yamlText, gridNames, requestText, canSaveDialog) {
+    const req = (requestText || "").trim() || yamlText || "";
+    const found = [];
+    const lineOf = (i) => code.slice(0, i).split("\n").length;
+
+    // ① CellChangeで、変更された列の名前を使っていない（依頼文の例「数量: 5」の「数量」を固定の文字として書く）
+    if (evName === "CellChange" && req) {
+        // 列の名前を入れた変数（var c = ev.column; / var { column } = ev;）も、同じものとして数える
+        const names = ["column", ...[...code.matchAll(/\b(?:var|let|const)\s+([\w$]+)\s*=\s*[^;\n]*\.column\s*;/g)].map((m) => escapeRegExp(m[1]))];
+        const use = "(?:[\\w$\\])]\\s*\\??\\.\\s*)*\\b(?:" + names.join("|") + ")\\b";
+        const body = code.replace(/\b(?:var|let|const)\s+(?:[\w$]+\s*=\s*[^;\n]*\.column|\{[^}]*\}\s*=[^;\n]*)\s*;/g, "");
+        const used = new RegExp(use).test(body);
+        // 比較（=== "単価"）と、行データの添字（row[ev.column]）を除いた使い方＝名前そのものを出している
+        const shown = new RegExp(use).test(body.replace(new RegExp("[\\w$.]*\\b(?:" + names.join("|") + ")\\b\\s*[!=]==?|[!=]==?\\s*[\\w$.]*\\b(?:" + names.join("|") + ")\\b|\\[[\\w$.]*\\b(?:" + names.join("|") + ")\\b\\s*\\]", "g"), " "));
+        if (asksChangedColumnName(req) && !shown) {
+            found.push({ line: 1, message: "変更された列の名前を使っていません。依頼文にある列の名前は表示の例です。固定の文字で書かず、どの列が変更された時も、"
+                + "列の名前は vja.event.get().column、変更後の値は vja.event.get().value で取得して表示してください（特定の列だけに絞る if も書かない）" });
+        } else if (/列[^、。\n]*(?:時|とき|場合)/.test(req) && !used) {
+            found.push({ line: 1, message: "どの列が変更されたかを調べていません（どの列の変更でも実行されます）。vja.event.get().column === \"列の名前\" で調べて、その列の時だけ処理を実行してください" });
+        }
+    }
+
+    // ② 保存ダイアログからの保存なのに、ダイアログを出す関数を使っていない（保存先を聞かずに書き込む、二重に保存する）
+    if (canSaveDialog && asksSaveDialog(req)) {
+        const w = code.search(/\bvja\.file\.(?:write|append)\w*\s*\(/);
+                const fn = /json/i.test(req) ? "vja.io.saveJson(データ, \"ファイル名.json\")" : /csv/i.test(req) ? "vja.io.saveCsv(行の配列, \"ファイル名.csv\")" : null;
+        // 保存先を聞く・保存すると知らせるだけの、別のダイアログ（依頼が「確認」を求めている時は対象外）
+        const extra = /確認/.test(req) ? -1 : code.search(/\bvja\.app\.show(?:Prompt|Dialog|Confirm)\s*\(\s*["'`][^"'`]*(?:保存先|保存します|に保存["'`])/);
+        if (fn && (w >= 0 || extra >= 0 || !code.includes(fn.split(" ")[0].split("(")[0] + "("))) {
+            found.push({ line: w >= 0 ? lineOf(w) : extra >= 0 ? lineOf(extra) : 1, message: "保存ダイアログからの保存は、await " + fn + " を1回呼ぶだけで行います（この関数がダイアログを出して保存まで行う）。"
+                + "vja.file.write と、保存の前の vja.app.showDialog・showConfirm・showPrompt は削除してください。データは文字列にせず、そのまま渡してください" });
+        }
+    }
+
+    // vja.io.saveJson は中でJSONの文字列にする。文字列にしてから渡すと、二重に変換された内容が保存される
+    const texts = [...code.matchAll(/\b(?:var|let|const)\s+([\w$]+)\s*=\s*(?:JSON\.stringify|vja\.io\.toCsv)\s*\(/g)].map((x) => escapeRegExp(x[1]));
+    const enc = code.match(new RegExp("\\bvja\\.io\\.saveJson\\s*\\(\\s*(?:" + ["JSON\\.stringify\\s*\\(", "vja\\.io\\.toCsv\\s*\\(", ...texts.map((t) => t + "\\s*,")].join("|") + ")"));
+    if (enc) {
+        found.push({ line: lineOf(enc.index), message: "vja.io.saveJson には、文字列にする前のデータ（配列やオブジェクト）をそのまま渡してください。JSON.stringify や vja.io.toCsv は使わないでください（二重に変換されます）" });
+    }
+
+    // ③ 表の値（行の配列）に、配列に無い関数を呼んでいる（tblOrder.addRow(...) 等）
+    (gridNames || []).forEach((name) => {
+        const get = "vja\\.widget\\.get(?:Value)?\\s*\\(\\s*[\"'`]" + escapeRegExp(name) + "[\"'`]\\s*\\)";
+        const vars = [...code.matchAll(new RegExp("\\b(?:var|let|const)\\s+([\\w$]+)\\s*=\\s*(?:await\\s+)?" + get + "\\s*(?:\\|\\|\\s*\\[\\s*\\]\\s*)?;", "g"))].map((m) => escapeRegExp(m[1]));
+        const target = "(?:" + [get, ...vars.map((v) => "(?<![\\w$.])" + v)].join("|") + ")";
+        for (const m of code.matchAll(new RegExp(target + "\\s*\\??\\.\\s*([A-Za-z_$][\\w$]*)\\s*\\(", "g"))) {
+            const fn = m[1];
+            if (fn in Array.prototype) continue;
+            found.push({ line: lineOf(m.index), message: "表 " + name + " の値は行の配列です。" + fn + " という関数はありません。行を足す時は、配列に push({ 列名: 値 }) してから、"
+                + "vja.widget.set(\"" + name + "\", 配列) で表に入れてください" });
+        }
+    });
+    return found;
+}
+
 // 変数宣言スタイル（var/let/const）の警告を検出する。
 // フロントエンド: varのみ許可（let/constは違反）
 // バックエンド: constのみ禁止（letは許可）
@@ -1192,10 +1259,12 @@ function validateGeneratedJs(code, isAppEvent, evName, wtag, wid, opts) {
     const tableState = (getProjectData().tableOptOverrides || {})[wid + "_" + evName];
     const noTableDb = !!(opts && opts.checkNoTableDb) && Array.isArray(tableState) && tableState.length === 0;
     const unknownApis = _findUnknownApis(code, isAppEvent, disabledCategories, noTableDb);
+    const gridNames = isAppEvent ? [] : (getProjectData().widgets || []).filter((w) => w.tag === "datagrid").map((w) => w.name);
     const forbiddenPatterns = _findForbiddenPatterns(code).concat(_findSelfTriggerRecursion(code, wid, evName)).concat(_findMisusedSetSuggestions(code, wid, evName))
         .concat(_findMissingConfirm(code, opts && opts.yamlText)).concat(findMissingKeyCheck(code, evName, opts && opts.yamlText))
-        .concat(findUnreadGrids(code, opts && opts.yamlText, isAppEvent ? [] : (getProjectData().widgets || []).filter((w) => w.tag === "datagrid").map((w) => w.name), getEventField(wid, evName, "doc"))).concat(_findReportCodeIssues(code, isAppEvent, evName, wid, opts))
-        .concat(_findUnknownSqlTables(code, wid, evName, opts));
+        .concat(findUnreadGrids(code, opts && opts.yamlText, gridNames, getEventField(wid, evName, "doc"))).concat(_findReportCodeIssues(code, isAppEvent, evName, wid, opts))
+        .concat(_findUnknownSqlTables(code, wid, evName, opts))
+        .concat(findGridCodeIssues(code, evName, opts && opts.yamlText, gridNames, getEventField(wid, evName, "doc"), !isAppEvent && !disabledCategories.has("io")));
     const missingAwaits = findMissingAwaits(code, isAppEvent);
     const unknownWidgets = findUnknownWidgetNames(code);
     const eventTypeMismatches = _findEventTypeMismatch(code, evName, wtag);
@@ -1737,7 +1806,7 @@ async function runMockRecord(code, evName, wtag, wid, isAppEvent) {
 }
 
 Object.assign(window, {
-    runMockRecord, validateGeneratedJs, findSqlTablesInCode, findMissingKeyCheck, findUnreadGrids, annotateUnknownApis, showAiValidationWarningBanner,
+    runMockRecord, validateGeneratedJs, findSqlTablesInCode, findMissingKeyCheck, findUnreadGrids, findGridCodeIssues, asksChangedColumnName, asksSaveDialog, annotateUnknownApis, showAiValidationWarningBanner,
     openAiValidationDetailModal,
     dismissAiValidationBanner, manualRetryAiFix, retryAiFix, manualMockCheck,
     openMockOverrideEditor, saveMockOverrides, mockEditorAddRow, mockEditorOnTypeChange,
