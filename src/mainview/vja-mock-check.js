@@ -1227,7 +1227,28 @@ function _findReportCodeIssues(code, isAppEvent, evName, wid, opts) {
         return found;
     }
     const defs = (getProjectData().reports || []).filter(r => names.includes(r.name));
-    return window.REPORT_AI.findReportCodeIssues(code, defs);
+    const formNames = (getProjectData().forms || []).map((f) => f.cfg?.name || f.cfg?.title);
+    return window.REPORT_AI.findReportCodeIssues(code, defs).concat(findReportNavigations(code, defs.map((r) => r.name).filter((n) => !formNames.includes(n))));
+}
+
+// 帳票を画面と取り違えて開いているもの（vja.form.navigate("商品一覧表")）を検出する（2026-12-28）
+function findReportNavigations(code, reportNames) {
+    return [...code.matchAll(/\bvja\.form\.navigate\s*\(\s*(["'`])([^"'`]*)\1/g)].filter((m) => reportNames.includes(m[2])).map((m) => ({
+        line: code.slice(0, m.index).split("\n").length,
+        message: "「" + m[2] + "」は帳票で、画面ではありません。vja.form.navigate では開けないので、この行を削除してください（帳票は vja.report.begin と doc.pdf() で作ります）",
+    }));
+}
+
+// YAMLの手順に「〜を UPDATE する」等があるのに、コードがその更新をしていないものを検出する（2026-12-28。7Bが手順を飛ばす）。
+// 利用テーブルが無い時（表の部品への行の追加を、テーブルへのINSERTと書くことがある）と、クラウドのテーブル（vja.aws.*）を使うコードは対象外
+function findMissingDbWrites(code, yamlText) {
+    const i = (yamlText || "").search(/^アクション[ \t]*:/m);
+    if (i < 0 || !/^利用テーブル[ \t]*:[ \t]*(?:#.*)?\r?\n[ \t]*- /m.test(yamlText) || /\bvja\.aws\./.test(code)) return [];
+    const steps = yamlText.slice(i);
+    return [["UPDATE", /\bUPDATE\b|\bREPLACE\b/i], ["DELETE", /\bDELETE\b|\bclearTable\b/i], ["INSERT", /\bINSERT\b|\bREPLACE\b|\bimport(?:Csv|Json)\b/i]].flatMap(([verb, done]) => {
+        const step = steps.match(new RegExp("^[ \\t]*-[ \\t]*(.*テーブル.*\\b" + verb + "[ \\t]*する.*)$", "m"));
+        return step && !done.test(code) ? [{ line: 1, message: "YAMLの手順「" + step[1].trim() + "」が、コードにありません。vja.db.execute で " + verb + " を実行する処理を足してください" }] : [];
+    });
 }
 
 // コード中のSQL（文字列リテラル）に書かれたテーブル名を {line, name} の配列で返す（純粋関数。重複は最初の1つだけ）。
@@ -1309,7 +1330,7 @@ function validateGeneratedJs(code, isAppEvent, evName, wtag, wid, opts) {
     const forbiddenPatterns = _findForbiddenPatterns(code).concat(_findSelfTriggerRecursion(code, wid, evName)).concat(_findMisusedSetSuggestions(code, wid, evName))
         .concat(_findMissingConfirm(code, opts && opts.yamlText)).concat(findMissingKeyCheck(code, evName, opts && opts.yamlText))
         .concat(findUnreadGrids(code, opts && opts.yamlText, gridNames, getEventField(wid, evName, "doc"))).concat(_findReportCodeIssues(code, isAppEvent, evName, wid, opts))
-        .concat(_findUnknownSqlTables(code, wid, evName, opts)).concat(opts && opts.checkNoTableDb && !isAppEvent ? findInventedGridColumns(code, _gridsWithColumns(), _columnNameSources(wid, evName, opts)) : [])
+        .concat(findMissingDbWrites(code, opts && opts.yamlText)).concat(_findUnknownSqlTables(code, wid, evName, opts)).concat(opts && opts.checkNoTableDb && !isAppEvent ? findInventedGridColumns(code, _gridsWithColumns(), _columnNameSources(wid, evName, opts)) : [])
         .concat(findGridCodeIssues(code, evName, opts && opts.yamlText, gridNames, getEventField(wid, evName, "doc"), !isAppEvent && !disabledCategories.has("io")));
     const missingAwaits = findMissingAwaits(code, isAppEvent);
     const unknownWidgets = findUnknownWidgetNames(code);
@@ -1852,7 +1873,7 @@ async function runMockRecord(code, evName, wtag, wid, isAppEvent) {
 }
 
 Object.assign(window, {
-    runMockRecord, validateGeneratedJs, findSqlTablesInCode, findMissingKeyCheck, findUnreadGrids, findGridCodeIssues, findInventedGridColumns, asksChangedColumnName, asksSaveDialog, annotateUnknownApis, showAiValidationWarningBanner,
+    runMockRecord, validateGeneratedJs, findSqlTablesInCode, findMissingKeyCheck, findUnreadGrids, findGridCodeIssues, findInventedGridColumns, findReportNavigations, findMissingDbWrites, asksChangedColumnName, asksSaveDialog, annotateUnknownApis, showAiValidationWarningBanner,
     openAiValidationDetailModal,
     dismissAiValidationBanner, manualRetryAiFix, retryAiFix, manualMockCheck,
     openMockOverrideEditor, saveMockOverrides, mockEditorAddRow, mockEditorOnTypeChange,

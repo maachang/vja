@@ -222,7 +222,7 @@ export const parseHexColor = (c: any): [number, number, number] | null => {
     return m ? [parseInt(m[1], 16) / 255, parseInt(m[2], 16) / 255, parseInt(m[3], 16) / 255] : null;
 };
 
-const tablesOf = (p: ReportPage): ReportTable[] => (Array.isArray(p.tables) ? p.tables : []);
+export const tablesOf = (p: ReportPage): ReportTable[] => (Array.isArray(p.tables) ? p.tables : []);
 
 // 帳票定義の形を検査する（描画前）。表の名前の必須・重複、一覧ページの表が1つ、列名の重複を調べる。
 // デザイナーでも入力時に防ぐが、手書きの定義やAIの出力に備えて、描画の前にも確かめる

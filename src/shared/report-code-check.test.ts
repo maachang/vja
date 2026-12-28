@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { findReportCodeIssues } from "./report-code-check";
+import { findReportCodeIssues, fixReportHeaderRows, removeInventedReportFields } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -47,5 +47,27 @@ describe("findReportCodeIssues", () => {
     test("変数で渡された名前・帳票を使わないコードは調べない", () => {
         expect(findReportCodeIssues("const doc = await vja.report.begin('請求書');\ndoc.field(k, 1);\ndoc.cell(t, i, c, 1);", [def()])).toEqual([]);
         expect(findReportCodeIssues("obj.field('x', 1);", [def()])).toEqual([]);
+    });
+});
+
+describe("見出しをデータとして書く・作り物の差し込み（2026-12-28）", () => {
+    const def: any = { name: "表A", pages: [{ kind: "list", items: [{ type: "field", key: "作成者", x: 0, y: 0 }], tables: [{ name: "明細", x: 0, y: 0, headerH: 7, rowH: 7, rows: 5, columns: [{ key: "name", title: "商品名", w: 10 }, { key: "分類", title: "分類", w: 10 }] }] }] };
+    const B = 'const doc = await vja.report.begin("表A");\n';
+    test("0行目に列名・見出しを書いたら指摘する。データや変数は指摘しない", () => {
+        for (const v of ["分類", "商品名"]) expect(findReportCodeIssues(B + `doc.cell("明細", 0, "name", "${v}");`, [def]).map((x) => x.line)).toEqual([2]);
+        expect(findReportCodeIssues(B + 'doc.cell("明細", 0, "name", "りんご");\ndoc.cell("明細", 0, "分類", x.分類);', [def])).toEqual([]);
+    });
+    test("見出しの行と +1 をまとめて直す。ほかの書き込みが混ざる時は変えない", () => {
+        const H = 'doc.cell("明細", 0, "name", "商品名");\ndoc.cell("明細", 0, "分類", "分類");\n', D = (n: string) => `for (var i = 0; i < a.length; i++) {\n  doc.cell("明細", ${n}, "name", a[i].name);\n}`;
+        expect(fixReportHeaderRows(B + H + D("i + 1"), [def])).toBe(B + D("i"));
+        for (const c of [B + H + D("i"), B + D("i + 1"), B + H + D("i + 1") + '\ndoc.cell("明細", 9, "name", total);']) expect(fixReportHeaderRows(c, [def])).toBe(c);
+    });
+    test("根拠の無い文字だけの差し込みを取り除く", () => {
+        const c = B + 'doc.field("作成者", "ユーザー名");\nf();';
+        expect(removeInventedReportFields(c, "表Aを印刷したい\n  - 作成者: <ユーザー名>")).toBe(B + "f();");
+        // 依頼・YAMLに値か名前があれば残す
+        for (const s of ["作成者を入れて表Aを印刷したい", "  - 作成者: ユーザー名"]) expect(removeInventedReportFields(c, s)).toBe(c);
+        // 変数・式・別のオブジェクトは残す
+        for (const l of ['doc.field("作成者", name);', 'doc.field("作成者", `${a}様`);', 'x.field("作成者", "山田");']) expect(removeInventedReportFields(B + l, "")).toBe(B + l);
     });
 });

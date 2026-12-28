@@ -132,6 +132,7 @@ CLAUDE.mdは毎セッション全文が読み込まれるため、規約・全�
 | src/mainview/prompts/ | AIプロンプト本文（.md、`{{変数名}}`プレースホルダー形式）。prompt-def.jsが起動時に同期XHRで読み込む。詳細は`.claude/notes/prompts.md`を参照 |
 | src/shared/types.ts | types.tsファイル |
 | src/shared/event-fields.ts | イベントの値（YAML・JS・依頼文・解説・ハッシュ）の保存キーの表と読み書き・削除・列挙除外（ウィジェット/フォーム/アプリイベントで保存キーの形が違う差をここだけに閉じ込める。デザイナーは`vja-editor-utils.js`の`getEventField`等、コンパイルは`events-js.ts`が使う。2026-12-04） |
+| src/shared/event-code-fix.ts | AIが生成したイベントJSの、直し方が1つに決まる誤りをコードで直す純粋関数（2026-12-28）。詳細は`.claude/notes/ai-generation.md` |
 | src/shared/csv-utils.ts | CSVパース共通処理（Bun側・webview側・project-bridge.tsで共有） |
 | src/wizard-system-models/ | ウィザードのシステムモデル定義（AIヒント用マークダウン）。詳細は`.claude/notes/wizard.md`を参照 |
 | *.test.ts | 各対象ファイルと同じディレクトリに置くユニットテスト（bun test）。対象はユニットテスト（bun test）節を参照 |

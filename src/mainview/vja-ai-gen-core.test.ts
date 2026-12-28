@@ -155,3 +155,38 @@ describe("YAMLドラフトの取り違え（保存ダイアログ・CellChange�
         expect(f("変更した列を「単価: 5」の形で出したい", "Click")).toBe("変更した列を「単価: 5」の形で出したい");
     });
 });
+
+describe("findDroppedInputs / findLeakedExampleTables（YAMLドラフトの抜けと写り込み）", () => {
+    const w = [{ name: "edtName", tag: "inputtype" }, { name: "btn", tag: "button" }];
+    const y = (s: string) => "説明: x\nアクション:\n  - " + s;
+    const g: any = globalThis;
+    it("依頼文の入力欄が、手順に出てこなければ返す", () => {
+        expect(g.findDroppedInputs("商品テーブルから分類の入力欄と同じ分類の商品を取得して、印刷したい", y("印刷する"), w)).toEqual(["商品テーブルから分類の入力欄と同じ分類の商品を取得して"]);
+        for (const s of ["edtName の値を取得する", "分類の入力値で絞り込む"]) expect(g.findDroppedInputs("名前の入力欄の値で検索したい", y(s), w)).toEqual([]);
+        expect(g.findDroppedInputs("全件を印刷したい", y("印刷する"), w)).toEqual([]);
+    });
+    it("例文のordersは、実在しない時だけ返す", () => {
+        expect(g.findLeakedExampleTables(y("orders テーブルの該当レコードを UPDATE する"), ["items"])).toEqual(["orders テーブル"]);
+        expect(g.findLeakedExampleTables(y("orders テーブルを UPDATE する"), ["orders"])).toEqual([]);
+        expect(g.findLeakedExampleTables(y("work_orders テーブルを UPDATE する"), ["work_orders"])).toEqual([]);
+    });
+});
+
+describe("trimReportApiDoc（使う帳票に無い金額・税の例を除く）", () => {
+    const doc = readFileSync(join(import.meta.dir, "prompts/vja-front-api-optional.report.eng.md"), "utf-8");
+    const rep = (cols: string[], tax?: any) => [{ name: "r", pages: [{ tables: [{ name: "t", tax, columns: cols.map((key) => ({ key })) }] }] }];
+    const g: any = globalThis;
+    it("金額も税も無ければ両方、税だけ無ければ税だけ除く。ほかの説明は残す", () => {
+        const none = g.trimReportApiDoc(doc, rep(["品名"]));
+        expect(none).not.toContain("'amount'");
+        expect(none).not.toContain("'tax'");
+        for (const s of ["doc.cell('明細', i, '品名', x.name); });", "do NOT split rows into pages yourself.", "A wrong field, table or column name throws an error."]) expect(none).toContain(s);
+        const amount = g.trimReportApiDoc(doc, rep(["品名", "amount"]));
+        expect(amount).toContain("'amount', x.price");
+        expect(amount).not.toContain("x.tax_class");
+    });
+    it("税の集計がある・使う帳票が決まっていない時は変えない", () => {
+        expect(g.trimReportApiDoc(doc, rep(["品名", "amount"], { classes: [] }))).toBe(doc);
+        expect(g.trimReportApiDoc(doc, [])).toBe(doc);
+    });
+});

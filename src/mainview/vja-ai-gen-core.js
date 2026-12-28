@@ -225,9 +225,14 @@ function fixByteMojibake(text) {
 }
 
 // AIが生成したJSの文字列に混ざった中国語の字体（「处理済」等）を、このイベントの依頼文・YAML・追加指示にある語へ戻す
-// （規則の詳細は src/shared/kanji-fix.ts）
+// （規則の詳細は src/shared/kanji-fix.ts）。
+// 直し方が1つに決まる誤りも、ここで直す（src/shared/event-code-fix.ts、report-code-check.ts）
 function fixEventCodeGlyphs(code, wid, evName, yamlText, addPrompt) {
-    return window.KANJI_FIX.fixChineseGlyphs(code, [yamlText, addPrompt, getEventField(wid, evName, "doc")].join("\n"));
+    const source = [yamlText, addPrompt, getEventField(wid, evName, "doc")].join("\n");
+    const R = window.REPORT_AI;
+    const grids = (getProjectData().widgets || []).filter((w) => w.tag === "datagrid").map((w) => w.name);
+    const fixed = window.EVENT_CODE_FIX.fixGridArrayAccess(R.removeInventedReportFields(window.KANJI_FIX.fixChineseGlyphs(code, source), source), grids);
+    return window.EVENT_CODE_FIX.fixAsyncForEach(R.fixReportHeaderRows(R.fixReportRowNumbers(fixed), getProjectData().reports || []));
 }
 
 // AI生成コード（1行べた書き・インデント不揃い等）をPrettier(bun側)で整形する。
@@ -512,7 +517,7 @@ function buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, narrowConte
         if (targetTables.length > 0 && _PROMPT_DEF.VJA_FRONT_API_DB_ENG) {
             blocks.push("## データベース (vja.db.*)\n" + _PROMPT_DEF.VJA_FRONT_API_DB_ENG);
         }
-        optionalApiDocCtx = blocks.join("\n\n");
+        optionalApiDocCtx = trimReportApiDoc(blocks.join("\n\n"), (getProjectData().reports || []).filter((r) => ((getProjectData().reportOptOverrides || {})[wid + "_" + evName] || []).includes(r.name)));
     }
     window.vja?.log?.debug?.(
         "[AI生成] 追加VJAランタイム(任意API) — 有効カテゴリ: "
@@ -826,7 +831,15 @@ const _TEXT_TO_YAML_PLACEHOLDERS = ["<一覧ウィジェット名>", "<選択ボ
 // 実測: 初回0/12、指摘してやり直すと12/12残る。2026-10-26）。語を足す時は全依頼の回帰で確認すること
 const _TEXT_TO_YAML_KEEP_WORDS = ["トランザクション"];
 function _findDroppedKeepWords(inputText, yamlText) {
-    return _TEXT_TO_YAML_KEEP_WORDS.filter((w) => inputText.includes(w) && !yamlText.includes(w));
+    return _TEXT_TO_YAML_KEEP_WORDS.filter((w) => inputText.includes(w) && !yamlText.includes(w)).concat(findDroppedInputs(inputText, yamlText, getProjectData().widgets || []));
+}
+// 依頼文に「分類の入力欄と同じ分類の」とあるのに、YAMLが入力欄を1つも使っていない時、その部分を返す。落ちると、絞り込みの
+// 無いコードになる（2026-12-28、7Bで2/2）。YAMLに入力の部品の名前か「入力」「選択」の語があれば、書いてあるとみなす
+function findDroppedInputs(inputText, yamlText, widgets) {
+    const m = inputText.match(/[^、。\n「」]*の(?:入力欄|選択ボックス)[^、。\n]*/);
+    const steps = yamlText.slice(Math.max(0, yamlText.search(/^(?:アクション|actions)[ \t]*:/m)));
+    if (!m || /入力|選択/.test(steps) || widgets.some((w) => !["button", "label", "datagrid"].includes(w.tag) && steps.includes(w.name))) return [];
+    return [m[0].trim()];
 }
 // 依頼文が「画面の全入力値」を求めているのに、YAMLが入力ウィジェットを1つずつ「〜の値を取得する」と列挙している時に真。
 // 7Bは全入力値を1手順にせず列挙し、JSが`getAllInputs`でなく`widget.get`の羅列になる（Z1。実測: 初回の列挙8/12、
@@ -865,7 +878,11 @@ function generalizeCellChangeExample(evName, inputText, gridColumns) {
     });
 }
 function _findLeakedPlaceholders(yamlText) {
-    return _TEXT_TO_YAML_PLACEHOLDERS.filter((p) => yamlText.includes(p));
+    return _TEXT_TO_YAML_PLACEHOLDERS.filter((p) => yamlText.includes(p)).concat(findLeakedExampleTables(yamlText, (getProjectData().tables || []).map((t) => t.name)));
+}
+// 例文（text-to-yaml.sys.eng.md）のテーブル名 orders が、実在しないのに写り込んだもの（2026-12-28。JSがその手順を飛ばす）
+function findLeakedExampleTables(yamlText, tableNames) {
+    return !tableNames.includes("orders") && /(?<![A-Za-z0-9_])orders\s*テーブル/.test(yamlText) ? ["orders テーブル"] : [];
 }
 // AIが実名を山括弧で囲んで書く（<testResultGrid>）ことがある（例文のプレースホルダー化の副作用。全83依頼で20/166回）。
 // 山括弧の中身が、実在するウィジェット名・テーブル名・画像名に完全一致する時だけ、括弧を外す（それ以外は触らない）
@@ -881,6 +898,20 @@ function markEditingWidget(widgetsCtx, w, evName) {
     if (!w || w.tag === "button") return widgetsCtx;
     const target = "  - " + w.name + " (" + w.tag + ")";
     return widgetsCtx.split("\n").map((l) => l === target ? l + " <- this YAML is for its " + evName + " event" : l).join("\n");
+}
+
+// 帳票APIの説明から、使う帳票に無い列（amount=金額、tax=税区分）の例と規則を除く。金額の列が無い帳票でも、7Bが例を写して
+// doc.cell('明細', i, 'amount', x.price) と書き、実行時エラーになるため（2026-12-28、3/3回）。reports=使う帳票の定義（空なら変えない）
+function trimReportApiDoc(doc, reports) {
+    const tables = (reports || []).flatMap((r) => (r.pages || []).flatMap((p) => p.tables || []));
+    if (tables.length === 0) return doc;
+    const hasTax = tables.some((t) => t.tax);
+    let out = doc;
+    if (!hasTax) out = out.replace(/ doc\.cell\('明細', i, 'tax', [^)]*\);/, "");
+    if (!hasTax && !tables.some((t) => (t.columns || []).some((c) => c.key === "amount"))) {
+        out = out.replace(/ doc\.cell\('明細', i, 'amount', [^)]*\);/, "").replace(/ A table row key 'amount' is [^.]*\./, "");
+    }
+    return out;
 }
 
 async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
@@ -1269,7 +1300,7 @@ async function codeExplainGenerate(wid, evName) {
 
 Object.assign(window, {
     buildTablesCtxText, getVjaApiWhitelist, narrowTablesByRequest, buildGenPromptContext,
-    findMissingAwaits, fixMissingAwaits, stripTsTypeAnnotations, fixByteMojibake, fixEventCodeGlyphs, isSaveDialogSplit, generalizeCellChangeExample, datagridColumnNames, findUnknownWidgetNames, formatJsCode, escapeRegExp,
+    findMissingAwaits, fixMissingAwaits, stripTsTypeAnnotations, fixByteMojibake, fixEventCodeGlyphs, isSaveDialogSplit, generalizeCellChangeExample, findDroppedInputs, findLeakedExampleTables, trimReportApiDoc, datagridColumnNames, findUnknownWidgetNames, formatJsCode, escapeRegExp,
     generateEventJs, yamlAiGenerate,
     generateTextToYaml, markEditingWidget, textToYamlGenerate,
     generateJsToYaml, jsToYamlGenerate, generateCodeExplain, codeExplainGenerate, findWidgetNamesInCode, isYamlActionsEmpty,

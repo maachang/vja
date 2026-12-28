@@ -180,3 +180,32 @@ describe("findInventedGridColumns（一覧の行に無い列を読んでいる�
         expect(find(G + "var o = { cid: 1 };\nf(o.cid);")).toEqual([]);
     });
 });
+
+describe("findMissingDbWrites / findReportNavigations（手順の更新が無い・帳票を画面として開く）", () => {
+    let g: any;
+    beforeAll(() => {
+        g = globalThis;
+        g.window = g;
+        const lenient = (): any => new Proxy(function () { }, { get: (_t, p) => (p === Symbol.toPrimitive ? () => "" : lenient()), apply: () => lenient(), set: () => true });
+        g.document = lenient();
+        g.escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        (0, eval)(readFileSync(join(import.meta.dir, "vja-mock-check.js"), "utf-8"));
+    });
+    const y = (step: string, head = "利用テーブル:\n  - t1\n") => head + "アクション:\n  - 一覧を読む\n  - " + step + "\n";
+    it("YAMLにある更新・削除・登録が、コードに無ければ指摘する", () => {
+        for (const v of ["UPDATE", "DELETE", "INSERT"]) expect(g.findMissingDbWrites('await vja.db.query("SELECT 1");', y("t1 テーブルの行を " + v + " する")).length).toBe(1);
+    });
+    it("別の書き方で行っている・利用テーブルが無い・クラウド・手順に無い時は指摘しない", () => {
+        const ok = (code: string, yaml: string) => expect(g.findMissingDbWrites(code, yaml)).toEqual([]);
+        ok('vja.db.execute("update t1 set a=1")', y("t1 テーブルの行を UPDATE する"));
+        ok('vja.db.clearTable("t1")', y("t1 テーブルの行を DELETE する"));
+        ok('vja.db.importCsv("t1", p)', y("t1 テーブルに INSERT する"));
+        ok("f();", y("tbl テーブルに INSERT する", ""));
+        ok("vja.aws.dynamodb.put();", y("t1 テーブルに INSERT する"));
+        ok("f();", y("値を表示する"));
+        ok("f();", "");
+    });
+    it("帳票の名前でnavigateしたら指摘する。画面の名前なら指摘しない", () => {
+        expect(g.findReportNavigations('f();\nvja.form.navigate("商品一覧表");\nvja.form.navigate("Second");', ["商品一覧表"]).map((x: any) => x.line)).toEqual([2]);
+    });
+});
