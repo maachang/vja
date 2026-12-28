@@ -8,8 +8,15 @@ import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
+// ウィンドウを開いた時点で行う確認（openProjectWindowのテストが設定する）
+let _onOpen: () => void = () => { };
+let _fireClose: () => void = () => { }; // 最後に開いたウィンドウを閉じた時の通知
 mock.module("electrobun/bun", () => ({
-    BrowserWindow: class {},
+    BrowserWindow: class {
+        webview = { setNavigationRules: () => { }, loadURL: () => { } };
+        constructor() { _onOpen(); }
+        on(_name: string, fn: () => void) { _fireClose = fn; }
+    },
     BrowserView: { defineRPC: () => ({}) },
     Utils: {},
 }));
@@ -138,6 +145,45 @@ describe("prepareProjectDb", () => {
         // 2回目は、データが入っているので取り込み直さない
         await runner.prepareProjectDb();
         expect(rows()).toHaveLength(2);
+    });
+});
+
+// OnStartと最初のフォームのLoadの順番。ウィンドウを開くとLoadが動くため、開く前にOnStartが終わっていること
+describe("openProjectWindow", () => {
+    const open = async (onStartCode: string, onError?: (r: any) => void) => {
+        const seen: any[] = [];
+        _onOpen = () => { seen.push([runner._session.get("k"), rows().length]); };
+        setup(onStartCode);
+        try { await runner.openProjectWindow(join(_dir, "f.html"), 100, 100, undefined, onError); }
+        finally { _onOpen = () => { }; }
+        return seen;
+    };
+
+    test("時間のかかるOnStartでも、終わってからウィンドウを開く", async () => {
+        const seen = await open(`await new Promise((r) => setTimeout(r, 50));
+            vja.db.execute("INSERT INTO items (name) VALUES ('x')"); vja.session.set("k", "v");`);
+        expect(seen).toEqual([["v", 1]]);
+    });
+
+    test("前回のOnExitが終わる前に再実行しても、OnStartの値が消えない", async () => {
+        await open("");
+        runner.setProjectData({
+            forms: [], tables: tables as any, name: "t", dbDir: join(_dir, "db"), extRuntime: "", cloudInfras: [],
+            onStartCode: "", onExitCode: "await new Promise((r) => setTimeout(r, 50));", vjaPass: "",
+        });
+        _fireClose();
+        await open(`vja.session.set("k", "v");`);
+        await new Promise((r) => setTimeout(r, 100));
+        expect(runner._session.get("k")).toBe("v");
+    });
+
+    test("OnStartが失敗しても、エラーを報告してウィンドウを開く", async () => {
+        const err = spyOn(console, "error").mockImplementation(() => { });
+        const reports: any[] = [];
+        const seen = await open(`vja.session.set("k", "v"); null.foo;`, (r) => reports.push(r));
+        err.mockRestore();
+        expect(seen).toEqual([["v", 0]]);
+        expect(reports.map((r) => [r.widgetName, r.eventName])).toEqual([["appev", "onStart"]]);
     });
 });
 

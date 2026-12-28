@@ -724,7 +724,7 @@ if (!await vja.validate.run('ログイン入力チェック')) return;
 
 ### onStart（起動時）
 
-アプリ起動時に1度だけ実行されます。マスターデータの INSERT 後に実行されます。
+アプリ起動時に1度だけ実行されます。マスターデータの INSERT 後、最初の画面を開く前に実行されます。OnStartで用意した値やデータは、最初の画面の Load イベントで使えます（OnStart に時間がかかると、画面が出るのも遅くなります）。
 
 ```typescript
 // 起動時に実行されるコード（Bun.js / TypeScript）

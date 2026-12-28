@@ -289,8 +289,13 @@ export const closeProjectWindow = (): void => {
     catch (e) { console.error("[project] closeProjectWindow エラー:", e); }
 };
 
+// 終了処理（OnExitと後始末）の完了。次の実行は、これを待ってから始める
+// 【AIメモ】待たないと、OnExitに時間のかかるアプリをすぐ再実行した時、前回の後始末（_session.clear()等）が
+// 新しい実行のOnStartの値を消す
+let _closing: Promise<void> = Promise.resolve();
+
 const _onProjectWindowClosed = (): void => {
-    (async () => {
+    _closing = (async () => {
         try { await runOnExit(); }
         catch (err: any) { console.error("[close] 終了トリガーエラー:", err); }
         finally {
@@ -306,10 +311,14 @@ const _onProjectWindowClosed = (): void => {
 export const openProjectWindow = async (htmlPath: string, w: number, h: number, onStop?: () => void,
     // 実行ウィンドウから報告された実行時エラーを、デザイナーへ中継するコールバック
     onRuntimeError?: (report: Record<string, any>) => void): Promise<void> => {
+    await _closing;
     _session.clear();
     _onRuntimeError = onRuntimeError;
 
     await prepareProjectDb();
+    // 【AIメモ】OnStartは、必ずウィンドウを開く前に終わらせる。以前は開いた300ミリ秒後にタイマーで動かしており、
+    // OnStartに時間がかかると最初のフォームのLoadが先に動いて、OnStartで用意した値や行が無い状態になっていた
+    await runOnStart();
 
     _projectRPC = BrowserView.defineRPC<VjaRPCType>({
         // タイムアウト無し（Infinity）。理由はsrc/bun/index.tsの同項目コメント参照。
@@ -535,9 +544,4 @@ export const openProjectWindow = async (htmlPath: string, w: number, h: number, 
     _projectWindow.on("close", () => { _onProjectWindowClosed(); });
 
     console.log(`[project] opened: ${htmlPath} (${w}x${h})`);
-
-    setTimeout(async () => {
-        try { await runOnStart(); }
-        catch (e: any) { console.error("[app] OnStart実行エラー:", e.message); }
-    }, 300);
 };
