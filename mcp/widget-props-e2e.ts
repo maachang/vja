@@ -9,6 +9,7 @@
 //   disabled/readonly属性とスクロールバーのつまみ位置（val 20/max 50 → left:28%、つまみ長30%固定）も判定する（2026-10-16にプレビューへ反映）。
 import { readFileSync } from "fs";
 import { join } from "path";
+import { makeQrSvg } from "../src/shared/qr-matrix";
 
 const ROOT = join(import.meta.dir, "..");
 const PORT = process.env.VJA_TEST_PORT || "4570";
@@ -28,7 +29,8 @@ const CASES: Record<string, { props: any; must: string[]; notShown?: string[] }>
     datagrid: { props: { columns: "ID:20\n名前:50", headerBg: "#112233", headerFg: "#aabbcc" }, must: [">ID<", ">名前<", "width:20%", "width:50%", "background:#112233", "color:#aabbcc"] },
     progressbar: { props: { value: 70, min: 0, max: 200, fg: "#aabbcc" }, must: ["width:35%", "background:#aabbcc"] },
     groupbox: { props: { text: "枠名", fg: "#aabbcc" }, must: ["<legend", "枠名", "color:#aabbcc"] },
-    qrcode: { props: { text: "https://example.com/q" }, must: ['title="https://example.com/q"', "<img"] },
+    // QRはSVGで描く。黒いマスの並び（pathのd）が、内容から計算したものと同じかまで見る（qrcode.jsとの照合はqr-matrix.test.ts）
+    qrcode: { props: { text: "https://example.com/q" }, must: ["<svg", makeQrSvg("https://example.com/q").match(/ d="[^"]+"/)![0]] },
     markdown: { props: { text: "# 見出しX\n\n- 項目" }, must: ["<h1>見出しX</h1>", "<li>項目</li>"] },
     datepicker: { props: { value: "2026-02-03", min: "2026-01-01", max: "2026-12-31", disabled: true, readonly: true }, must: ["disabled", "readonly", 'value="2026-02-03"', 'min="2026-01-01"', 'max="2026-12-31"'] },
     slider: { props: { min: 0, max: 50, value: 20, step: 5, disabled: true }, must: ["disabled", 'min="0"', 'max="50"', 'value="20"', 'step="5"'] },
