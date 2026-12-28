@@ -1049,6 +1049,40 @@ function findGridCodeIssues(code, evName, yamlText, gridNames, requestText, canS
     return found;
 }
 
+// 表の部品から取った行データの、どこにも無い列を読んでいるものを検出する（2026-12-28）。
+// 7Bは、一覧の行で2つのテーブルを更新する時、2つ目の条件に row.customerId のような列を作り出すことがある。
+// 値が必ず空になり、1件も更新されないのに「完了しました」と表示される。
+// grids=[{ name, columns: 列名の配列 }]。knownText=列名の根拠になる文字（テーブルの列、依頼文、他のイベントのコード等）。
+// 表には、列の定義に無いキーを持つ行も入れられるため、knownTextのどこかに出てくる名前は対象外にする
+function findInventedGridColumns(code, grids, knownText) {
+    const found = [];
+    const words = new Set(String(knownText || "").match(/[\p{L}\p{N}_$]+/gu) || []);
+    (grids || []).filter((g) => g.columns.length > 0).forEach(({ name, columns }) => {
+        const get = "vja\\.widget\\.get(?:Value)?\\s*\\(\\s*[\"'`]" + escapeRegExp(name) + "[\"'`]\\s*\\)";
+        const vars = [...code.matchAll(new RegExp("\\b(?:var|let|const)\\s+([\\w$]+)\\s*=\\s*(?:await\\s+)?" + get + "\\s*(?:\\|\\|\\s*\\[\\s*\\]\\s*)?;", "g"))].map((m) => escapeRegExp(m[1]));
+        const all = "(?:" + [get, ...vars.map((v) => "(?<![\\w$.])" + v + "(?![\\w$])")].join("|") + ")";
+        const isRow = new RegExp("^" + all + "\\s*\\[[^\\]]*\\]\\s*$"), isAll = new RegExp("^" + all + "\\s*$");
+        // 行を入れた変数。同じ名前を、別の値（SELECTの結果など）にも使っていれば対象外
+        const rows = new Map();
+        const bind = (v, ok) => rows.set(v, ok && rows.get(v) !== false);
+        for (const m of code.matchAll(/\b(?:var|let|const)\s+([\w$]+)\s*=\s*([^;\n]*)/g)) bind(m[1], isRow.test(m[2]));
+        for (const m of code.matchAll(/\b(?:var|let|const)\s+([\w$]+)\s+of\s+([^\n{]*?)\)\s*(?:\{|\n)/g)) bind(m[1], isAll.test(m[2]));
+        for (const m of code.matchAll(/([^\s;=(!]*(?:\([^()]*\))?)\s*\.\s*(?:forEach|map|filter|find|findIndex|some|every|flatMap)\s*\(\s*(?:async\s+)?(?:function\s*)?\(?\s*([\w$]+)/g)) bind(m[2], isAll.test(m[1]));
+        const targets = [all + "\\s*\\[[^\\]]*\\]", ...[...rows].filter(([, ok]) => ok).map(([v]) => "(?<![\\w$.])" + escapeRegExp(v))];
+        const seen = new Set();
+        for (const m of code.matchAll(new RegExp("(?:" + targets.join("|") + ")\\s*\\??\\.\\s*([\\p{L}_$][\\p{L}\\p{N}_$]*)(?!\\s*\\(|[\\p{L}\\p{N}_$])", "gu"))) {
+            const col = m[1];
+            if (seen.has(col) || columns.includes(col) || words.has(col) || col in Object.prototype) continue;
+            seen.add(col);
+            // コードの中で足している列（row.checked = true）は対象外
+            if (new RegExp("\\.\\s*" + escapeRegExp(col) + "\\s*=(?!=)").test(code)) continue;
+            found.push({ line: code.slice(0, m.index).split("\n").length, message: "表 " + name + " の行に " + col + " という列はありません（値が必ず空になります）。"
+                + "使える列: " + columns.join(", ") + "。この中から選んで書き直してください" });
+        }
+    });
+    return found;
+}
+
 // 変数宣言スタイル（var/let/const）の警告を検出する。
 // フロントエンド: varのみ許可（let/constは違反）
 // バックエンド: constのみ禁止（letは許可）
@@ -1247,6 +1281,18 @@ function _findUnknownSqlTables(code, wid, evName, opts) {
     });
 }
 
+// findInventedGridColumnsへ渡す、表の部品と列名の一覧
+function _gridsWithColumns() {
+    return (getProjectData().widgets || []).filter((w) => w.tag === "datagrid").map((w) => ({ name: w.name, columns: datagridColumnNames(w) }));
+}
+// findInventedGridColumnsへ渡す、列名の根拠。検査中のイベントに前から入っているJSは、前回の誤りを含むことがあるため除く
+function _columnNameSources(wid, evName, opts) {
+    const pd = getProjectData();
+    const own = JSON.stringify(getEventField(wid, evName, "js") || "").slice(1, -1);
+    const all = JSON.stringify([pd.tables, pd.widgets, (pd.forms || []).map((f) => [f.events, f.widgets]), (opts && opts.yamlText) || ""]);
+    return (own ? all.split(own).join(" ") : all).replace(/\\[nrt"\\]/g, " ");
+}
+
 // 生成コードを検証する。戻り値: { ok, syntaxError, unknownApis, forbiddenPatterns, ... }
 // opts.checkNoTableDb: trueの場合、利用テーブルが0件なのにvja.db.*を使っているコードをNGにする。
 //   AI生成・AI修正の経路でのみ指定する（人が書いたコードのモック実行等では、利用テーブルを
@@ -1263,7 +1309,7 @@ function validateGeneratedJs(code, isAppEvent, evName, wtag, wid, opts) {
     const forbiddenPatterns = _findForbiddenPatterns(code).concat(_findSelfTriggerRecursion(code, wid, evName)).concat(_findMisusedSetSuggestions(code, wid, evName))
         .concat(_findMissingConfirm(code, opts && opts.yamlText)).concat(findMissingKeyCheck(code, evName, opts && opts.yamlText))
         .concat(findUnreadGrids(code, opts && opts.yamlText, gridNames, getEventField(wid, evName, "doc"))).concat(_findReportCodeIssues(code, isAppEvent, evName, wid, opts))
-        .concat(_findUnknownSqlTables(code, wid, evName, opts))
+        .concat(_findUnknownSqlTables(code, wid, evName, opts)).concat(opts && opts.checkNoTableDb && !isAppEvent ? findInventedGridColumns(code, _gridsWithColumns(), _columnNameSources(wid, evName, opts)) : [])
         .concat(findGridCodeIssues(code, evName, opts && opts.yamlText, gridNames, getEventField(wid, evName, "doc"), !isAppEvent && !disabledCategories.has("io")));
     const missingAwaits = findMissingAwaits(code, isAppEvent);
     const unknownWidgets = findUnknownWidgetNames(code);
@@ -1806,7 +1852,7 @@ async function runMockRecord(code, evName, wtag, wid, isAppEvent) {
 }
 
 Object.assign(window, {
-    runMockRecord, validateGeneratedJs, findSqlTablesInCode, findMissingKeyCheck, findUnreadGrids, findGridCodeIssues, asksChangedColumnName, asksSaveDialog, annotateUnknownApis, showAiValidationWarningBanner,
+    runMockRecord, validateGeneratedJs, findSqlTablesInCode, findMissingKeyCheck, findUnreadGrids, findGridCodeIssues, findInventedGridColumns, asksChangedColumnName, asksSaveDialog, annotateUnknownApis, showAiValidationWarningBanner,
     openAiValidationDetailModal,
     dismissAiValidationBanner, manualRetryAiFix, retryAiFix, manualMockCheck,
     openMockOverrideEditor, saveMockOverrides, mockEditorAddRow, mockEditorOnTypeChange,

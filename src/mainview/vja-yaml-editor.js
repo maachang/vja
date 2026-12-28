@@ -667,13 +667,45 @@ function keepEnabledNamesInYaml(yamlText, tableNames, reportNames) {
 
 // AIが作ったYAMLの手順「分類 を「B」に UPDATE する」のようにテーブル名の無い更新へ、「○○ テーブルの該当レコードの」を補って返す。
 // テーブル名が無いと、7BはJSで一覧の表示だけを書き換えたり、テーブルの全件を読んだりする（2026-12-27）。
-// 補うのは、利用テーブルが1つだけ（補う名前が決まる）で、その行にテーブルの話が無い時だけ。
-function addTableNameToUpdateSteps(yamlText) {
+// 補うのは、その行にテーブルの話が無く、補う名前が1つに決まる時だけ。利用テーブルが2つ以上なら、更新する列（「分類」）を
+// 持つものが1つだけの時（2026-12-28）。tables=テーブル定義の一覧（省略時は、利用テーブルが1つの時だけ補う）
+function addTableNameToUpdateSteps(yamlText, tables) {
     const names = _readNamesFromYamlBlock(yamlText, "利用テーブル");
     const i = yamlText.search(/^アクション[ \t]*:/m);
-    if (names.length !== 1 || i < 0) return yamlText;
+    if (names.length === 0 || i < 0) return yamlText;
+    const tableOf = (step) => {
+        if (names.length === 1) return names[0];
+        const col = step.split("を")[0].replace(/[「」"'\s]/g, "");
+        const hit = (tables || []).filter((t) => names.includes(t.name) && (t.columns || []).some((c) => c.name === col || c.labelJa === col));
+        return hit.length === 1 ? hit[0].name : "";
+    };
     return yamlText.slice(0, i) + yamlText.slice(i).replace(/^([ \t]*- (?:[^:\n]*の場合:[ \t]*)?)([^:\n]+を[^:\n]+に[ \t]*UPDATE[ \t]*する)/gm,
-        (m, head, step) => step.includes("テーブル") || step.includes(names[0]) ? m : head + names[0] + " テーブルの該当レコードの " + step);
+        (m, head, step) => {
+            const name = step.includes("テーブル") || names.some((n) => step.includes(n)) ? "" : tableOf(step);
+            return name ? head + name + " テーブルの該当レコードの " + step : m;
+        });
+}
+
+// 依頼文に「同じidの」「idが同じ」とあるのに、AIが作ったYAMLが「得意先テーブルの該当レコード」としか書いていない時、
+// 「得意先テーブルの id が同じレコード」へ直して返す。何で突き合わせるかが消えると、7BはJSで row.customerId のような
+// 一覧に無い列を作り出し、1件も更新されない（2026-12-28）。
+// 依頼文に書いてある時だけ直す（書いていない突き合わせ方を決めると、別のデータを更新・削除しかねないため）。
+// gridColumns=画面の表の列名。直すのは、突き合わせる列が1つに決まり、表とその手順のテーブルの両方にある時だけ
+function addMatchKeyToSteps(yamlText, inputText, tables, gridColumns) {
+    const used = _readNamesFromYamlBlock(yamlText, "利用テーブル");
+    const defs = (tables || []).filter((t) => used.includes(t.name));
+    const i = yamlText.search(/^アクション[ \t]*:/m);
+    if (i < 0 || !/の全行データを取得/.test(yamlText.slice(i))) return yamlText;
+    const hasCol = (t, k) => (t.columns || []).some((c) => c.name === k || c.labelJa === k);
+    const all = [...new Set(defs.flatMap((t) => (t.columns || []).flatMap((c) => [c.name, c.labelJa])).filter(Boolean))].sort((a, b) => b.length - a.length);
+    if (all.length === 0) return yamlText;
+    const col = "[「\"']?(?<![A-Za-z0-9_])(" + all.map(escapeRegExp).join("|") + ")(?![A-Za-z0-9_])[」\"']?";
+    const keys = [...new Set([...String(inputText || "").matchAll(new RegExp("同じ\\s*" + col + "|" + col + "\\s*[がの]\\s*(?:同じ|一致)", "g"))].map((m) => m[1] || m[2]))];
+    if (keys.length !== 1 || !(gridColumns || []).some((g) => g === keys[0] || defs.some((t) => (t.columns || []).some((c) => (c.name === keys[0] || c.labelJa === keys[0]) && (c.name === g || c.labelJa === g))))) return yamlText;
+    return yamlText.slice(0, i) + yamlText.slice(i).replace(/^.*テーブルの\s*該当レコード.*$/gm, (line) => {
+        const own = defs.filter((t) => line.includes(t.name) || (t.description && line.includes(t.description)));
+        return (own.length ? own : defs).every((t) => hasCol(t, keys[0])) ? line.replace(/テーブルの\s*該当レコード/g, "テーブルの " + keys[0] + " が同じレコード") : line;
+    });
 }
 
 /* ── 検証（バリデーション定義、単一選択・YAMLには書かない） ──
@@ -1136,5 +1168,5 @@ Object.assign(window, {
     isEventCategoryLocked,
     // vja-ai-gen-core.js（AI生成コアロジック）から呼び出すため、
     // CLAUDE.mdの規約に従い`_`無しの名前でグローバル展開する。
-    ensureTableOptInitialized, keepEnabledNamesInYaml, addTableNameToUpdateSteps, isAutoMockCheckEnabled, getValidationOverride,
+    ensureTableOptInitialized, keepEnabledNamesInYaml, addTableNameToUpdateSteps, addMatchKeyToSteps, isAutoMockCheckEnabled, getValidationOverride,
 });

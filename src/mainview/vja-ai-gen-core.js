@@ -994,7 +994,7 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
             const converted = _stripBracketsAroundKnownNames(_fixWidgetNameCase(_convertTextToYamlEngKeysToJp(stripped0), pd.widgets), knownNames);
             // 依頼文の語の字体・仮名が変わっていたら戻す（「りんご」→「リンゴ」等）。実在の名前も根拠に含め、名前の方は変えない
             const fixedText = window.KANJI_FIX.fixTextGlyphs(converted, [inputText, ...knownNames, ...gridColumns].join("\n"));
-            const stripped = addTableNameToUpdateSteps(keepEnabledNamesInYaml(fixedText, enabledTables, enabledReports));
+            const stripped = addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(fixedText, enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns);
 
             // モーダルを再表示する前にデータモデルに新YAMLと依頼テキストを書き込み
             _applyGeneratedEventYaml(wid, evName, stripped, inputText);

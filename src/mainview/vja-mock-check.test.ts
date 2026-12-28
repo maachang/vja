@@ -151,3 +151,32 @@ describe("findGridCodeIssues（表の部品を使うコードの誤り）", () =
         expect(g(`var t = vja.widget.get("tbl") || [];\nt.push({ a: 1 }); t.map((r) => r.a.trim()); x.t.addRow(); u.addRow();`)).toEqual([]);
     });
 });
+
+describe("findInventedGridColumns（一覧の行に無い列を読んでいる）", () => {
+    let find: (code: string, known?: string) => string[];
+    beforeAll(() => {
+        const g: any = globalThis;
+        g.window = g;
+        const lenient = (): any => new Proxy(function () { }, { get: (_t, p) => (p === Symbol.toPrimitive ? () => "" : lenient()), apply: () => lenient(), set: () => true });
+        g.document = lenient();
+        g.escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        (0, eval)(readFileSync(join(import.meta.dir, "vja-mock-check.js"), "utf-8"));
+        find = (code, known = "") => g.findInventedGridColumns(code, [{ name: "tbl", columns: ["id", "名前"] }], known).map((f: any) => f.line + ":" + f.message.match(/行に (\S+) という/)[1]);
+    });
+    const G = 'var rows = vja.widget.get("tbl");\n';
+    it("添字・for...of・forEach・代入した変数のどの読み方でも見つける", () => {
+        expect(find(G + "for (var i = 0; i < rows.length; i++) {\n  var a = rows[i].id;\n  var c = rows[i].customer_id;\n}")).toEqual(["4:customer_id"]);
+        expect(find(G + "for (var row of rows) {\n  f(row.id, row.customerId, row.customerId);\n}")).toEqual(["3:customerId"]);
+        expect(find('for (const r of vja.widget.get("tbl")) {\n f(r.名前, r.得意先);\n}')).toEqual(["2:得意先"]);
+        expect(find(G + "rows.forEach((r) => { f(r.cid); });")).toEqual(["2:cid"]);
+        expect(find(G + "rows.filter(function (r) { return r.cid; });")).toEqual(["2:cid"]);
+        expect(find(G + "var r = rows[0];\nf(r?.cid);")).toEqual(["3:cid"]);
+    });
+    it("ある列・根拠のある名前・コードで足した列・関数・別の値の同名の変数は指摘しない", () => {
+        expect(find(G + "for (var r of rows) { f(r.id, r.名前, rows.length, r.名前.length, r.toString()); }")).toEqual([]);
+        expect(find(G + "for (var r of rows) { f(r.memoId); }", "SELECT m.id AS memoId FROM memo m")).toEqual([]);
+        expect(find(G + "for (var r of rows) { r.done = true; if (r.done) f(r); }")).toEqual([]);
+        expect(find(G + 'var list = await vja.db.query("SELECT 1");\nfor (var r of list) { f(r.cnt); }\nfor (var r of rows) { f(r.id); }')).toEqual([]);
+        expect(find(G + "var o = { cid: 1 };\nf(o.cid);")).toEqual([]);
+    });
+});
