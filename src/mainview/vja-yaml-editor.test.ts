@@ -75,6 +75,15 @@ describe("addMatchKeyToSteps（依頼文の「同じid」が、YAMLで「該当�
         for (const r of ["得意先テーブルの同じidのランクも「済」に", "idが同じ得意先のランクを「済」に", "「id」が一致する得意先のランクを「済」に"]) expect(fix(y("該当レコード"), r)).toBe(y(" id が同じレコード"));
         expect(fix(y("該当レコード", "商品"), "同じ商品コードの商品を更新")).toBe(y(" 商品コード が同じレコード", "商品"));
     });
+    it("列名が違う突き合わせは、テーブル側と一覧側の列を書く。1つに決まらなければ変えない", () => {
+        const grid = ["id", "name", "customer_id"], want = y(" id が一覧の customer_id と同じレコード");
+        for (const r of ["一覧のcustomer_idと同じidの得意先のランクを更新", "一覧のcustomer_idと、得意先テーブルのidが同じ行を更新", "得意先テーブルの、idが一覧のcustomer_idと同じ行を更新", "「customer_id」と「id」が一致する得意先を更新"]) expect(fix(y("該当レコード"), r, grid)).toBe(want);
+        expect(fix(y("該当レコード"), "一覧と同じidの得意先を更新", grid)).toBe(y(" id が同じレコード"));
+        expect(fix(y("該当レコード"), "customer_idと同じnameの得意先を更新", ["id", "name"])).toBe(y("該当レコード"));
+        expect(fix(y("該当レコード"), "得意先番号と同じidの得意先を更新", ["id", "name"])).toBe(y("該当レコード"));
+        for (const r of ["一覧の行と、idが同じ得意先を更新", "商品テーブルと同じidの得意先を更新"]) expect(fix(y("該当レコード"), r, grid)).toBe(y(" id が同じレコード"));
+        expect(fix(y("該当レコード"), "idと同じnameの得意先を更新", ["id", "name"])).toBe(y("該当レコード"));
+    });
     it("依頼文に無い・列が2つ・片方に無い列・一覧に無い列・一覧を読まない手順では変えない", () => {
         for (const r of ["得意先のランクを「済」に", "同じidか、名前が同じ得意先を更新", "同じ商品コードの得意先を更新", "同じvalidの得意先を更新", ""]) expect(fix(y("該当レコード"), r)).toBe(y("該当レコード"));
         expect(fix(y("該当レコード"), "同じidの得意先を更新", ["name"])).toBe(y("該当レコード"));

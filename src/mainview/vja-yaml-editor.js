@@ -697,14 +697,30 @@ function addMatchKeyToSteps(yamlText, inputText, tables, gridColumns) {
     const i = yamlText.search(/^アクション[ \t]*:/m);
     if (i < 0 || !/の全行データを取得/.test(yamlText.slice(i))) return yamlText;
     const hasCol = (t, k) => (t.columns || []).some((c) => c.name === k || c.labelJa === k);
-    const all = [...new Set(defs.flatMap((t) => (t.columns || []).flatMap((c) => [c.name, c.labelJa])).filter(Boolean))].sort((a, b) => b.length - a.length);
+    // 列名の一覧（長い順）と、依頼文の中の列名1つに当たる正規表現
+    const all = [...new Set([...defs.flatMap((t) => (t.columns || []).flatMap((c) => [c.name, c.labelJa])), ...(gridColumns || [])].filter(Boolean))].sort((a, b) => b.length - a.length);
     if (all.length === 0) return yamlText;
     const col = "[「\"']?(?<![A-Za-z0-9_])(" + all.map(escapeRegExp).join("|") + ")(?![A-Za-z0-9_])[」\"']?";
-    const keys = [...new Set([...String(inputText || "").matchAll(new RegExp("同じ\\s*" + col + "|" + col + "\\s*[がの]\\s*(?:同じ|一致)", "g"))].map((m) => m[1] || m[2]))];
-    if (keys.length !== 1 || !(gridColumns || []).some((g) => g === keys[0] || defs.some((t) => (t.columns || []).some((c) => (c.name === keys[0] || c.labelJa === keys[0]) && (c.name === g || c.labelJa === g))))) return yamlText;
+    const find = (re) => [...String(inputText || "").matchAll(new RegExp(re, "g"))].map((m) => m.slice(1).filter(Boolean));
+    // 列名が違う突き合わせ（「一覧のcustomer_idと同じid」「customer_idと、得意先テーブルのidが同じ」「idが一覧のcustomer_idと同じ」）。
+    // これを先に見る。見ないと「同じid」だけを拾い、一覧のidで別のレコードを更新・削除させる手順になる
+    const near = "[、,]?\\s*(?:[^、。\\n]{0,12}の\\s*)?";
+    const pairs = [...find(col + "\\s*と" + near + "同じ\\s*" + col), ...find(col + "\\s*と" + near + col + "\\s*[がの]\\s*(?:同じ|一致)"), ...find(col + "\\s*[がは]" + near + col + "\\s*と\\s*(?:同じ|一致)")].filter(([a, b]) => a !== b);
+    const keys = [...new Set(find("同じ\\s*" + col + "|" + col + "\\s*[がの]\\s*(?:同じ|一致)").flat())];
+    if (pairs.length === 0 && keys.length !== 1) return yamlText;
+    // 「○○と同じid」の○○が、一覧・テーブル・行のことでなければ、知らない列との比較かもしれないので触らない
+    if (pairs.length === 0 && find("(?<!一覧|表|行|グリッド|テーブル|データ|レコード)([」\"']?\\s*と" + near + "(?:同じ\\s*" + col + "|" + col + "\\s*[がの]\\s*(?:同じ|一致)))").length > 0) return yamlText;
+    // 画面の表の列名（gridColumns）に当たる名前。列名と日本語名のどちらで書いてあってもよい
+    const gridHas = (k) => (gridColumns || []).some((g) => g === k || defs.some((t) => (t.columns || []).some((c) => (c.name === k || c.labelJa === k) && (c.name === g || c.labelJa === g))));
     return yamlText.slice(0, i) + yamlText.slice(i).replace(/^.*テーブルの\s*該当レコード.*$/gm, (line) => {
         const own = defs.filter((t) => line.includes(t.name) || (t.description && line.includes(t.description)));
-        return (own.length ? own : defs).every((t) => hasCol(t, keys[0])) ? line.replace(/テーブルの\s*該当レコード/g, "テーブルの " + keys[0] + " が同じレコード") : line;
+        const has = (k) => (own.length ? own : defs).every((t) => hasCol(t, k));
+        // [テーブル側の列, 一覧側の列] の組。1つに決まる時だけ直す
+        const cand = pairs.length ? [...new Set(pairs.flatMap(([a, b]) => [[a, b], [b, a]]).filter(([t, g]) => has(t) && gridHas(g)).map((p) => p.join("\n")))].map((p) => p.split("\n"))
+            : has(keys[0]) && gridHas(keys[0]) ? [[keys[0], keys[0]]] : [];
+        if (cand.length !== 1) return line;
+        const [t, g] = cand[0];
+        return line.replace(/テーブルの\s*該当レコード/g, "テーブルの " + t + " が" + (t === g ? "" : "一覧の " + g + " と") + "同じレコード");
     });
 }
 
