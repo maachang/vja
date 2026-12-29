@@ -263,6 +263,9 @@ describe("keepRequestInDescription / removeUnaskedReportSteps（帳票を使う�
         const noDesc = [{ name: "r", pages: [{ items: [{ type: "field", key: "請求先" }] }] }];
         expect(f(en, req, noDesc, tb("お客さま"))).toBe(en.replace("item_name", "customer"));
         expect(f(en, "品名が佐藤工業の注文。請求先は佐藤工業")).toBe(en);
+        const sama = "  - orders テーブルから、customer が「山田商店様」のレコードを取得する\n  - 帳票「r」の差し込み「請求先」に「山田商店様」を入れる";
+        expect(f(sama, "山田商店の注文。請求先は山田商店様")).toBe(sama.replace("様", ""));
+        expect(f(sama, "山田商店様の注文。請求先は山田商店様")).toBe(sama);
         expect(f(en, "佐藤工業の注文。請求先は山田商店")).toBe(en);
         expect(f(en, req, [])).toBe(en);
         expect(f(en.replace("item_name", "customer"), req)).toBe(en.replace("item_name", "customer"));

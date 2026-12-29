@@ -87,11 +87,20 @@ export const findInventedReportRows = (code: string, source: string): ReportCode
 // 対象は、SELECTにWHEREが無く、JSでも行を選んでいないコード。条件とみなすのは、次のどれか
 //  ① 〜だけ／のみ／以外／を除いて／と同じ（帳票・PDF・印刷と、「1つだけ」等の個数に付くものは除く） ② 列の日本語名＋「がAの」「が3以上」
 //  ③ 差し込みに入れる文字＋「の」（請求先に入れた「山田商店」と「山田商店の注文」）
+//  ④ 「AとBの注文」「AとBを載せた」（A・Bが列や項目の名前の時は除く。「数量と単価の積」「名前と金額を載せた」）
+// 条件があっても、「〜を除いて」「〜以外」で除くはずの値を、取得する値に入れているもの（IN ('標準10%', '軽減8%')）も指摘する
 export const findMissingFilter = (code: string, request: string, columnLabels: string[], reportNames: string[], fieldNames: string[] = []): ReportCodeIssue[] => {
     const select = code.search(/\bSELECT\b/i);
     if (select < 0 || !/\bvja\.report\.begin\b/.test(code)) return [];
     // 更新・削除のSQLにだけあるWHEREは、明細の絞り込みではない
     const reads = code.replace(/(["'`])\s*(?:DELETE|UPDATE)\b(?:(?!\1)[\s\S])*\1/gi, "");
+    const excluded = request.match(/([^\s、。「」]+?)」?(?:の[^\s、。「」]{1,6})?(?:を除|以外)/)?.[1];
+    if (excluded && excluded.length >= 2 && /\bWHERE\b/i.test(reads) && !/!=|<>|\bNOT\b/i.test(reads)) {
+        // 明細・差し込みへ書く文字と、JSの比較の文字は、取得の条件ではない
+        const conds = reads.replace(/^.*\.(?:cell|field)\s*\(.*$/gm, "").replace(/===?\s*(["'`])(?:(?!\1).)*\1/g, "");
+        const bad = [...conds.matchAll(/(["'`])((?:(?!\1)[^\n])+)\1/g)].find((m) => m[2] === excluded || (/^[^\x00-\x7f]{2}/.test(m[2]) && m[2].slice(0, 2) === excluded.slice(0, 2)));
+        if (bad) return [{ line: lineOf(code, select), message: `依頼文では「${excluded}」を除きますが、取得する条件に「${bad[2]}」が入っています。SELECT の WHERE を 列 != ? にして、「${bad[2]}」の行を取得しないようにしてください` }];
+    }
     if (/\bWHERE\b/i.test(reads) || /\.filter\s*\(/.test(code) || /\bif\s*\(\s*!?\w+\.(?!length\b|ok\b)\w+\s*(?:[!=]==?|[<>])/.test(code)) return [];
     const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const notRow = new RegExp("(?:PDF|印刷|出力|[0-9０-９一二三]+(?:つ|枚|部|回|件|通|ページ)|" + reportNames.map(esc).join("|") + ")$");
@@ -101,6 +110,12 @@ export const findMissingFilter = (code: string, request: string, columnLabels: s
     const values = [...code.matchAll(/\.field\s*\(\s*(["'`])[^"'`]*\1\s*,\s*(["'`])([^"'`]+)\2\s*\)/g)].map((m) => m[3])
         .concat(fieldNames.flatMap((f) => [...request.matchAll(new RegExp(esc(f) + "」?(?:に|は|も|を)+「?([^\\s、。「」]+?)(?:」|に|と|を|で|、|。|$)", "g"))].map((m) => m[1])));
     const literal = values.map((v) => request.match(new RegExp(esc(v) + "」?の[^\\s、。をでにがは]{1,8}"))).find(Boolean);
+    const names = [...columnLabels, ...fieldNames, ...reportNames].filter(Boolean);
+    const notValue = (s: string) => /(?:名|名前|額|日|数|価|番号|欄|列|計|区分|税|率|順|一覧|テーブル)$/.test(s) || names.some((n) => n.includes(s) || s.includes(n));
+    // Aは区切りから「と」まで。「商品一覧表にみかんとぶどうを印刷」は、最初の助詞の後を取る（「はがき」「のり」は切らない）
+    const pair = [...request.matchAll(/(?<=^|[、。\s])「?([^\s、。「」とを]+)」?と「?([^\s、。「」とを]{1,2}[^\s、。「」とをのにはがで]*)」?(の[^\s、。をでにがは]{1,8}|(?:だけ)?を(?:載せ|入れ|印刷|出力))/g)]
+        .map((m) => ({ a: m[1].replace(/^[^にはで]{2,}?(?:には|では|に|は|で)(?=.)/, ""), b: m[2], tail: m[3] })).find((x) => !notValue(x.a) && !notValue(x.b));
+    if (pair && !only && !label) return [{ line: lineOf(code, select), message: `依頼文の「${pair.a}と${pair.b}${pair.tail}」の条件がSQLに無く、全件を取得しています。SELECT に WHERE 列 IN (?, ?) を足し、値に「${pair.a}」と「${pair.b}」を渡して、その行だけを取得してください` }];
     const found = (only || label || literal)?.[0];
     return found ? [{ line: lineOf(code, select), message: `依頼文にある絞り込みの条件（「${found}」）がSQLに無く、全件を取得しています。SELECT に WHERE を足して、条件に合う行だけを取得してください` }] : [];
 };

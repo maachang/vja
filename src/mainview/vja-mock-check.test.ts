@@ -80,6 +80,11 @@ describe("findUnreadGrids（YAMLの「一覧の全行を取得」が、コード
         for (const req of ["一覧の各行について、名前に★を付けたい", "一覧に出ている行を全部更新したい", "grid1の行を更新したい", "", undefined]) expect(find(sel, yaml, ["grid1"], req).length).toBe(1);
         expect(find(sel, yaml, ["grid1"], "")[0].message).toContain("grid1");
     });
+    it("帳票を作るコードでは「一覧の商品」も一覧の行とみなす。「注文の一覧」「商品一覧の」は除く", () => {
+        const rep = sel + "\nconst doc = await vja.report.begin('R');";
+        for (const req of ["一覧の商品を印刷したい", "終わったら閉じる。一覧にある商品を印刷"]) { expect(find(rep, yaml, ["grid1"], req).length).toBe(1); expect(find(sel, yaml, ["grid1"], req)).toEqual([]); }
+        for (const req of ["注文の一覧を印刷したい", "商品一覧の印刷をしたい", "一覧の更新をしてから印刷"]) expect(find(rep, yaml, ["grid1"], req)).toEqual([]);
+    });
     it("一覧を読んでいれば指摘しない", () => {
         for (const c of ["vja.widget.get('grid1')", 'vja.widget.getValue( "grid1" )']) expect(find(c, yaml, ["grid1"], "一覧の行")).toEqual([]);
     });

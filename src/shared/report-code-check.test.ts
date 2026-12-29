@@ -164,3 +164,24 @@ describe("addMissingAmountCell（金額の書き忘れ）", () => {
         expect(addMissingAmountCell(code(), defs(["数量", "単価"]), "金額は数量×単価")).toBe(code());
     });
 });
+
+describe("findMissingFilter（「AとBの注文」・除くはずの値の取得）", () => {
+    const code = (sql: string, p = "") => 'const d = await vja.report.begin("請求書");\nconst rows = await vja.db.query("SELECT * FROM orders' + sql + '"' + p + ");";
+    const f = (c: string, t: string) => findMissingFilter(c, t, ["品名", "数量", "単価", "税区分"], ["請求書", "商品一覧表"], ["請求先"]).map((x) => x.message);
+    test("2つの値を並べた条件が無ければ、値を挙げて指摘する", () => {
+        for (const t of ["ノートとお茶の注文を載せたい", "りんごとみかんを載せた商品一覧表", "商品一覧表にみかんとぶどうを印刷したい"]) expect(f(code(""), t).length).toBe(1);
+        expect(f(code(""), "ノートとお茶の注文を載せたい")[0]).toContain("「ノート」と「お茶」");
+        for (const [t, a, b] of [["商品一覧表にみかんとぶどうを印刷したい", "みかん", "ぶどう"], ["見積書にはノートとペンの注文を載せる", "ノート", "ペン"], ["はがきとのりの注文を印刷", "はがき", "のり"], ["商品一覧表ににんじんとはさみを印刷したい", "にんじん", "はさみ"]]) expect(f(code(""), t)[0]).toContain(`「${a}」と「${b}」を渡して`);
+        expect(f(code(" WHERE item_name IN (?, ?)", ', ["ノート", "お茶"]'), "ノートとお茶の注文")).toEqual([]);
+    });
+    test("列・項目・帳票の名前を並べた時は条件としない", () => {
+        for (const t of ["金額は、数量と単価の積", "金額には数量と単価の積を入れる", "請求書には品名と金額を載せる", "品名と単価を載せた請求書", "名前と金額を載せたい", "請求書と見積書の印刷"]) expect(f(code(""), t)).toEqual([]);
+    });
+    test("除くはずの値を取得していたら指摘する。除いている・残す値だけなら指摘しない", () => {
+        const t = "軽減税率の注文を除いた請求書";
+        expect(f(code(" WHERE tax_class IN (?, ?)", ', ["標準10%", "軽減8%"]'), t).length).toBe(1);
+        expect(f(code(" WHERE item_name = ?", ', ["ペン"]'), "「ペン」以外の注文").length).toBe(1);
+        expect(f(code(" WHERE tax_class != ?", ', ["軽減8%"]'), t)).toEqual([]);
+        expect(f(code(" WHERE tax_class = ?", ', ["標準10%"]') + '\nif (x.tax_class === "軽減8%") d.cell("明細", i, "tax", "軽減8%");', t)).toEqual([]);
+    });
+});

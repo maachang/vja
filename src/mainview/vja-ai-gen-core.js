@@ -929,11 +929,13 @@ function _reportFields(reportDefs) {
 // 取得の条件の列の取り違え（「請求先は佐藤工業。明細は佐藤工業の注文」→「品名が「佐藤工業」」）を、正しい列へ直す（2026-12-29）。
 // 明細が空の請求書が、エラーも無くできるため。条件の値が、依頼文で差し込み（請求先）に入れる値と同じで、その差し込みが指す列が
 // 1つに決まる時に限る。指す列=日本語名が差し込みの名前・説明にある列。無ければ、どちらも相手先を表す言葉の列。
-// 依頼文が「品名が佐藤工業」と、その列を名指ししている時は変えない
+// 依頼文が「品名が佐藤工業」と、その列を名指ししている時は変えない。
+// 先に、条件の値の敬称を外す（「山田商店の注文。請求先は山田商店様」→「山田商店様」で探して明細が空になる）。敬称の無い形が依頼文にある時だけ
 function fixReportFilterColumn(yamlText, inputText, reportDefs, tables) {
     const party = /取引先|得意先|顧客|客先|請求先|宛先|宛名|納品先|会社|customer|client/i;
     const cols = (tables || []).flatMap((t) => t.columns || []).filter((c) => c.name);
-    return yamlText.replace(/^([ \t]*-.*?(?:から|テーブル)[、 \t]*)([^\s、。「」]+?)([ \t]*[がは][ \t]*「([^」]+)」.*取得する)/gm, (step, head, name, tail, value) => {
+    const plain = yamlText.replace(/^[ \t]*-.*取得する.*$/gm, (step) => step.replace(/「([^」]+?)(様|さま|御中|殿)」/g, (all, base, honor) => new RegExp(escapeRegExp(base) + "(?!" + honor + ")」?の").test(inputText) ? "「" + base + "」" : all));
+    return plain.replace(/^([ \t]*-.*?(?:から|テーブル)[、 \t]*)([^\s、。「」]+?)([ \t]*[がは][ \t]*「([^」]+)」.*取得する)/gm, (step, head, name, tail, value) => {
         const now = cols.find((c) => c.name === name || c.labelJa === name);
         if (!now || [now.name, now.labelJa].some((n) => n && new RegExp(escapeRegExp(n) + "[ \\t]*[がは][ \\t]*「?" + escapeRegExp(value)).test(inputText))) return step;
         const field = _reportFields(reportDefs).find((f) => new RegExp(escapeRegExp(f.key) + "」?(?:に|は|も|を)+「?" + escapeRegExp(value)).test(inputText));

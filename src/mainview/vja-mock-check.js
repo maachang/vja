@@ -972,7 +972,9 @@ function findUnreadGrids(code, yamlText, gridNames, requestText) {
     const steps = yamlText.slice(i);
     return (gridNames || []).filter((name) => {
         const n = escapeRegExp(name);
-        if (requestText && !new RegExp("(?:一覧|グリッド|表(?!示)|" + n + ")[^、。\\n]*(?<!実)行(?![ういっわえ])|(?:一覧|グリッド|" + n + ")(?:に(?:表示されて|出て)いる|の内容)").test(requestText)) return false;
+        // 帳票を作るコードでは、「一覧の商品を印刷」「一覧にある商品」も一覧の行の話とみなす（2026-12-29。「注文の一覧」「商品一覧の」は、画面の一覧とは限らないので除く）
+        const reportOfGrid = /\bvja\.report\.begin\b/.test(code) && /(?:^|[、。\s])(?:画面の)?(?:一覧|グリッド)(?:の|にある)(?!更新|検索)[^\s、。]/.test(requestText || "");
+        if (requestText && !reportOfGrid && !new RegExp("(?:一覧|グリッド|表(?!示)|" + n + ")[^、。\\n]*(?<!実)行(?![ういっわえ])|(?:一覧|グリッド|" + n + ")(?:に(?:表示されて|出て)いる|の内容)").test(requestText)) return false;
         return new RegExp("(?<![A-Za-z0-9_$])" + n + "」?\\s*の(?:全行|全ての行|すべての行)(?:の?データ)?を取得").test(steps)
             && !new RegExp("\\bvja\\.widget\\.get(?:Value)?\\s*\\(\\s*([\"'`])" + n + "\\1").test(code);
     }).map((name) => ({
