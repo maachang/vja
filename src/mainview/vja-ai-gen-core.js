@@ -232,7 +232,7 @@ function fixEventCodeGlyphs(code, wid, evName, yamlText, addPrompt) {
     const R = window.REPORT_AI, request = getEventField(wid, evName, "doc") || "", reports = getProjectData().reports || [];
     const grids = (getProjectData().widgets || []).filter((w) => w.tag === "datagrid").map((w) => w.name);
     const fixed = window.EVENT_CODE_FIX.fixGridArrayAccess(R.removeInventedReportFields(window.KANJI_FIX.fixChineseGlyphs(code, source), source, request), grids);
-    return window.EVENT_CODE_FIX.fixAsyncForEach(window.EVENT_CODE_FIX.fixFixedConditionInput(R.fixReportHeaderRows(R.fixFixedTaxClass(R.fixReportFieldNames(R.fixReportRowNumbers(fixed), reports, request), reports, getProjectData().tables || [], request), reports), request));
+    return window.EVENT_CODE_FIX.fixAsyncForEach(window.EVENT_CODE_FIX.fixFixedConditionInput(R.addMissingAmountCell(R.fixReportHeaderRows(R.fixFixedTaxClass(R.fixReportFieldNames(R.fixReportRowNumbers(fixed), reports, request), reports, getProjectData().tables || [], request), reports), reports, request), request));
 }
 
 // AI生成コード（1行べた書き・インデント不揃い等）をPrettier(bun側)で整形する。
@@ -902,18 +902,48 @@ function markEditingWidget(widgetsCtx, w, evName) {
 
 // 帳票を使うイベントのYAMLから、依頼文に無いのに7Bが手順の型を写して足したものを取り除く（2026-12-28）。
 //  ① 並び順の言葉が無い依頼の「〜の順に」 ② 「全件」の依頼で、条件の言葉も無いのに付いた条件
+//     （「請求先は「御中」」のような差し込みの値と、「1部だけ」のような個数は、条件の言葉と数えない。条件の値が依頼文の他の所にある時は残す）
 //  ③ 依頼文に名前が無い差し込みを入れる手順（作成者に「管理者」等）。日付・件数は、正しい値が決まるので残す
-function removeUnaskedReportSteps(yamlText, inputText, reports) {
+//  ④ 値が空か「任意」の条件（「」「（任意の値）」）。「空の商品」等を頼まれた時の「」と、部品を指す「<取引先の入力欄>」は残す
+// reportDefs=使う帳票の定義（差し込みの名前を知るため）
+function removeUnaskedReportSteps(yamlText, inputText, reports, reportDefs = []) {
     if (!(reports || []).length) return yamlText;
     let out = yamlText;
     if (!/順|並|ソート|高い|低い|多い|少ない|新しい|古い|大きい|小さい/.test(inputText)) {
         out = out.replace(/^([ \t]*-.*(?:レコード|行|全件|データ)を)[ \t]*[^\s、。「」を]+[ \t]*の(?:昇|降)?順(?:番)?(?:に|で)[ \t]*(取得する)/gm, "$1$2");
     }
-    if (/全件|すべて|全て|全部/.test(inputText) && !/だけ|のみ|以上|以下|未満|より|場合|なら|以外|同じ|含む|[がは]「/.test(inputText)) {
-        out = out.replace(/^([ \t]*-[ \t]*\S+[ \t]*テーブル)から、.*(?:レコード|行)を(.*取得する)/gm, "$1の全件を$2");
+    const rest = _reportFields(reportDefs).reduce((t, f) => t.replace(new RegExp(escapeRegExp(f.key) + "」?(?:に|は|も|を)+(?:「[^」]*」|[^\\s、。「」]+)", "g"), ""), inputText).replace(/[0-9０-９一二三]+(?:つ|枚|部|回|件|通|ページ)(?:だけ|のみ)/g, "");
+    const toAll = (head, tail) => head + "の全件を" + tail;
+    if (/全件|すべて|全て|全部/.test(rest) && !/だけ|のみ|以上|以下|未満|より|場合|なら|以外|同じ|含む|[がは]「/.test(rest)) {
+        out = out.replace(/^([ \t]*-[ \t]*["']?\S+[ \t]*テーブル)から、.*(?:レコード|行)を(.*取得する)/gm, (step, head, tail) => [...step.matchAll(/「([^」]+)」/g)].some((m) => rest.includes(m[1])) ? step : toAll(head, tail));
     }
+    out = out.replace(/^([ \t]*-[ \t]*["']?\S+[ \t]*テーブル)から、[^\s、。「」]+[ \t]*[がは][ \t]*「([^」]*)」[ \t]*(?:と同じ|に一致する)?の?[ \t]*(?:レコード|行)を(.*取得する)/gm, (step, head, value, tail) =>
+        (value.trim() ? /任意/.test(value) && !inputText.includes(value) : !/空|未入力|未設定|未登録|ない|無い|なし/.test(inputText)) ? toAll(head, tail) : step);
     return out.replace(/^[ \t]*-[ \t]*["']?(?:帳票「[^」]*」の)?差し込み「([^」]+)」に(.*)を入れる["']?[ \t]*(?:\n|$)/gm, (all, field, value) => inputText.includes(field) || /日|件数|行数/.test(field + value) ? all : "");
 }
+// 帳票の差し込みの項目（名前keyと説明desc）
+function _reportFields(reportDefs) {
+    return (reportDefs || []).flatMap((r) => r.pages || []).flatMap((p) => p.items || []).filter((it) => it.type === "field" && it.key);
+}
+
+// 取得の条件の列の取り違え（「請求先は佐藤工業。明細は佐藤工業の注文」→「品名が「佐藤工業」」）を、正しい列へ直す（2026-12-29）。
+// 明細が空の請求書が、エラーも無くできるため。条件の値が、依頼文で差し込み（請求先）に入れる値と同じで、その差し込みが指す列が
+// 1つに決まる時に限る。指す列=日本語名が差し込みの名前・説明にある列。無ければ、どちらも相手先を表す言葉の列。
+// 依頼文が「品名が佐藤工業」と、その列を名指ししている時は変えない
+function fixReportFilterColumn(yamlText, inputText, reportDefs, tables) {
+    const party = /取引先|得意先|顧客|客先|請求先|宛先|宛名|納品先|会社|customer|client/i;
+    const cols = (tables || []).flatMap((t) => t.columns || []).filter((c) => c.name);
+    return yamlText.replace(/^([ \t]*-.*?(?:から|テーブル)[、 \t]*)([^\s、。「」]+?)([ \t]*[がは][ \t]*「([^」]+)」.*取得する)/gm, (step, head, name, tail, value) => {
+        const now = cols.find((c) => c.name === name || c.labelJa === name);
+        if (!now || [now.name, now.labelJa].some((n) => n && new RegExp(escapeRegExp(n) + "[ \\t]*[がは][ \\t]*「?" + escapeRegExp(value)).test(inputText))) return step;
+        const field = _reportFields(reportDefs).find((f) => new RegExp(escapeRegExp(f.key) + "」?(?:に|は|も|を)+「?" + escapeRegExp(value)).test(inputText));
+        if (!field) return step;
+        const named = cols.filter((c) => c.labelJa && (field.key + " " + (field.desc || "")).includes(c.labelJa));
+        const right = named.length > 0 ? named : party.test(field.key) ? cols.filter((c) => party.test(c.name + " " + (c.labelJa || ""))) : [];
+        return right.length === 1 && right[0] !== now ? head + (name === now.name ? right[0].name : right[0].labelJa || right[0].name) + tail : step;
+    });
+}
+
 // 帳票を使うイベントのYAMLの「説明」を、依頼文そのものにする（2026-12-28）。帳票の依頼では、7BがYAMLの手順から条件（絞り込み・
 // 並べ替え・「一覧の内容」）を落とし、YAMLだけを見るJS生成では補えないため。YAMLに残すので、人が見て直せる
 function keepRequestInDescription(yamlText, inputText, reports) {
@@ -1061,7 +1091,9 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
             const converted = _stripBracketsAroundKnownNames(_fixWidgetNameCase(_convertTextToYamlEngKeysToJp(stripped0), pd.widgets), knownNames);
             // 依頼文の語の字体・仮名が変わっていたら戻す（「りんご」→「リンゴ」等）。実在の名前も根拠に含め、名前の方は変えない
             const fixedText = window.KANJI_FIX.fixTextGlyphs(converted, [inputText, ...knownNames, ...gridColumns].join("\n"));
-            const stripped = keepRequestInDescription(removeUnaskedReportSteps(fixNamedInputInYaml(addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(fixedText, enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns), inputText, pd.tables, pd.widgets), inputText, enabledReports), inputText, enabledReports);
+            const reportDefs = (pd.reports || []).filter((r) => enabledReports.includes(r.name));
+            const usedTables = (pd.tables || []).filter((t) => enabledTables.includes(t.name));
+            const stripped = keepRequestInDescription(removeUnaskedReportSteps(fixReportFilterColumn(fixNamedInputInYaml(addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(fixedText, enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns), inputText, pd.tables, pd.widgets), inputText, reportDefs, usedTables), inputText, enabledReports, reportDefs), inputText, enabledReports);
 
             // モーダルを再表示する前にデータモデルに新YAMLと依頼テキストを書き込み
             _applyGeneratedEventYaml(wid, evName, stripped, inputText);
@@ -1336,7 +1368,7 @@ async function codeExplainGenerate(wid, evName) {
 
 Object.assign(window, {
     buildTablesCtxText, getVjaApiWhitelist, narrowTablesByRequest, buildGenPromptContext,
-    findMissingAwaits, fixMissingAwaits, stripTsTypeAnnotations, fixByteMojibake, fixEventCodeGlyphs, isSaveDialogSplit, generalizeCellChangeExample, findDroppedInputs, findLeakedExampleTables, fixNamedInputInYaml, removeUnaskedReportSteps, keepRequestInDescription, trimReportApiDoc, datagridColumnNames, findUnknownWidgetNames, formatJsCode, escapeRegExp,
+    findMissingAwaits, fixMissingAwaits, stripTsTypeAnnotations, fixByteMojibake, fixEventCodeGlyphs, isSaveDialogSplit, generalizeCellChangeExample, findDroppedInputs, findLeakedExampleTables, fixNamedInputInYaml, fixReportFilterColumn, removeUnaskedReportSteps, keepRequestInDescription, trimReportApiDoc, datagridColumnNames, findUnknownWidgetNames, formatJsCode, escapeRegExp,
     generateEventJs, yamlAiGenerate,
     generateTextToYaml, markEditingWidget, textToYamlGenerate,
     generateJsToYaml, jsToYamlGenerate, generateCodeExplain, codeExplainGenerate, findWidgetNamesInCode, isYamlActionsEmpty,

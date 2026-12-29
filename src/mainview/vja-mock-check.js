@@ -1239,11 +1239,12 @@ function _getTargetTablesForReport(wid, evName) {
 
 // 帳票の明細の、列の書き忘れと、金額の計算漏れを検出する（2026-12-28）。
 //  ① 帳票の列と同じ日本語名の列が利用テーブルにあるのに、一度も書いていない（単価）
-//  ② 依頼文に「数量×単価」等の計算があるのに、金額（amount）へ列の値をそのまま入れている
+//  ② 依頼文に「数量×単価」等の計算があるのに、金額（amount）へ列の値をそのまま入れている ③ 同じく、金額を一度も書いていない（2026-12-29）
 function findMissingReportColumns(code, reports, tables, requestText) {
     const labels = new Set((tables || []).flatMap((t) => t.columns || []).map((c) => c.labelJa).filter(Boolean));
     const lines = code.split("\n");
     if (/\.row\s*\(/.test(code)) return [];
+    const asksCalc = /[^\s、。]\s*[×＊*]\s*[^\s、。]|掛け|かけ[るた]|(?<!見)積/.test(requestText || "");
     return (reports || []).filter((r) => code.includes(r.name)).flatMap((r) => (r.pages || []).flatMap((p) => p.tables || [])).flatMap((t) => {
         const cells = lines.map((l, i) => ({ i: i + 1, m: l.match(/\.cell\s*\(\s*(["'`])([^"'`]*)\1\s*,[^,]+,\s*(["'`])([^"'`]*)\3\s*,\s*(.*?)\s*\)\s*;?\s*(?:\/\/.*)?$/) })).filter((x) => x.m && x.m[2] === t.name);
         if (cells.length === 0) return [];
@@ -1252,7 +1253,8 @@ function findMissingReportColumns(code, reports, tables, requestText) {
             line: last, message: "表「" + t.name + "」の列「" + c.key + "」に値を入れていません。行ごとに cell(\"" + t.name + "\", 行番号, \"" + c.key + "\", 値) を足してください",
         }));
         const amount = cells.find((x) => x.m[4] === "amount" && /^[\w$]+(?:\[\w+\])?\.(?!amount\b)[\w$]+$/.test(x.m[5]));
-        if (amount && /[^\s、。]\s*[×＊*]\s*[^\s、。]|掛け|積/.test(requestText || "")) found.push({ line: amount.i, message: "金額（amount）に、計算していない値を入れています。依頼文の計算のとおり、掛け算した値を入れてください" });
+        if (amount && asksCalc) found.push({ line: amount.i, message: "金額（amount）に、計算していない値を入れています。依頼文の計算のとおり、掛け算した値を入れてください" });
+        if (asksCalc && (t.columns || []).some((c) => c.key === "amount") && !cells.some((x) => x.m[4] === "amount")) found.push({ line: last, message: "表「" + t.name + "」の金額（amount）を入れていません。行ごとに cell(\"" + t.name + "\", 行番号, \"amount\", 依頼文の計算のとおり掛け算した値) を足してください" });
         return found;
     });
 }

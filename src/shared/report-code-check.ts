@@ -129,6 +129,30 @@ export const fixFixedTaxClass = (code: string, defs: ReportDef[], tables: { name
     return out;
 };
 
+// 金額（amount）の書き忘れを足す（2026-12-29）。7Bは指摘して作り直しても足さないことがあり、金額が空の請求書ができるため。
+// 依頼文の「金額は〜」の節が、表の2つの列の掛け算だけで（数量×単価、数量と単価の積）、両方の列を同じ行番号・同じ字下げで
+// 「変数.列」から書いている時に限る（割引・税・定数を含む式は、findMissingReportColumns の指摘に任せる）
+export const addMissingAmountCell = (code: string, defs: ReportDef[], request: string): string => {
+    const calc = request.match(/金額[^、。\n]*/g)?.find((c) => /[×＊*]|掛け|かけ[るた]|(?<!見)積/.test(c));
+    if (!calc || /[0-9０-９+＋－\-÷/割引税]/.test(calc)) return code;
+    let out = code;
+    for (const m of code.matchAll(/(\w+)\s*=\s*await\s+vja\.report\.begin\s*\(\s*(["'`])((?:(?!\2).)*)\2/g)) {
+        for (const t of defs.find((d) => d.name === m[3])?.pages?.flatMap((p) => tablesOf(p)) || []) {
+            const factors = (t.columns || []).filter((c) => c.key !== "amount" && calc.includes(c.key)).map((c) => c.key);
+            if (factors.length !== 2 || !(t.columns || []).some((c) => c.key === "amount") || cellsOf(out, m[1], t.name).some((c) => c.col === "amount") || new RegExp("\\b" + m[1] + "\\.row\\s*\\(").test(out)) continue;
+            const lines = out.split("\n");
+            const found = lines.flatMap((l, i) => {
+                const x = l.match(/^(\s*)(\w+)\.cell\(\s*(["'`])([^"'`]*)\3\s*,\s*([^,]+?)\s*,\s*(["'`])([^"'`]*)\6\s*,\s*([\w$]+(?:\[\w+\])?\.[\w$]+)\s*\)\s*;?\s*(?:\/\/.*)?$/);
+                return x && x[2] === m[1] && x[4] === t.name && factors.includes(x[7]) ? [{ i, indent: x[1], row: x[5], value: x[8] }] : [];
+            });
+            if (found.length !== 2 || found[0].row !== found[1].row || found[0].indent !== found[1].indent || found[0].value === found[1].value) continue;
+            lines.splice(found[1].i + 1, 0, `${found[0].indent}${m[1]}.cell("${t.name}", ${found[0].row}, "amount", ${found[0].value} * ${found[1].value});`);
+            out = lines.join("\n");
+        }
+    }
+    return out;
+};
+
 // 差し込みと表の列の取り違えを直す（2026-12-28）。
 //  ① doc.cell("明細", 0, "件数", x): 「件数」が列に無く、差し込みにある → doc.field("件数", x)。これで0行目が空いた時は、i + 1 行目からの書き込みを i 行目からに直す
 //  ② doc.field("取引先", x): 差し込みに無い名前が1つだけで、まだ入れていない差し込みのうち、依頼に出てくるものも1つだけ → その名前にする

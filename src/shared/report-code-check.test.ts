@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, findMissingFilter, fixFixedTaxClass } from "./report-code-check";
+import { findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -147,5 +147,20 @@ describe("fixFixedTaxClass（全行に同じ税区分を入れるコード）", 
         const s = code('"標準10%"', "SELECT item_name FROM orders");
         expect(f(s)).toBe(s);
         expect(f(code("x.tax_class"))).toBe(code("x.tax_class"));
+    });
+});
+
+describe("addMissingAmountCell（金額の書き忘れ）", () => {
+    const defs = (keys = ["品名", "数量", "単価", "amount"]): any => [{ name: "請求書", pages: [{ kind: "list", tables: [{ name: "明細", columns: keys.map((key) => ({ key })) }] }] }];
+    const code = (extra = "", price = "x.price") => 'const d = await vja.report.begin("請求書");\nrows.forEach((x, i) => {\n    d.cell("明細", i, "数量", x.qty);\n    d.cell("明細", i, "単価", ' + price + "); // 単価\n" + extra + "});";
+    const added = code('    d.cell("明細", i, "amount", x.qty * x.price);\n');
+    test("依頼文の式が2つの列の掛け算だけなら、金額の行を足す", () => {
+        for (const t of ["請求先は「A」、金額は数量×単価", "金額は数量と単価の積", "金額は単価に数量をかけた額。発行日は今日"]) expect(addMissingAmountCell(code(), defs(), t)).toBe(added);
+    });
+    test("もう書いている・式が無い・他の計算を含む・列の値でない時は変えない", () => {
+        expect(addMissingAmountCell(added, defs(), "金額は数量×単価")).toBe(added);
+        for (const t of ["見積書を印刷したい", "金額も載せた見積書", "金額は数量×単価×1.1", "金額は数量×単価から割引を引く", "金額は数量×原価"]) expect(addMissingAmountCell(code(), defs(), t)).toBe(code());
+        expect(addMissingAmountCell(code("", "Number(p)"), defs(), "金額は数量×単価")).toBe(code("", "Number(p)"));
+        expect(addMissingAmountCell(code(), defs(["数量", "単価"]), "金額は数量×単価")).toBe(code());
     });
 });

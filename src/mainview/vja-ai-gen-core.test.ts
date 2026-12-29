@@ -236,4 +236,35 @@ describe("keepRequestInDescription / removeUnaskedReportSteps（帳票を使う�
         expect(rm('  - "帳票「r」の差し込み「作成者」に \'ユーザー名\' を入れる"\n', "印刷したい")).toBe("");
         expect(rm(f("作成者", "管理者"), "作成者は管理者にして印刷したい")).toBe(f("作成者", "管理者"));
     });
+    const defs = [{ name: "r", pages: [{ items: [{ type: "field", key: "請求先", desc: "取引先の名前" }, { type: "field", key: "発行日" }, { type: "text", text: "x" }] }] }];
+    it("「全件」の依頼では、差し込みの値と個数を条件の言葉と数えない。値が依頼文の他の所にある条件は残す", () => {
+        const y = (v: string) => "  - orders テーブルから、customer が「" + v + "」のレコードを取得する", all = "  - orders テーブルの全件を取得する";
+        const f = (v: string, t: string) => g.removeUnaskedReportSteps(y(v), t, ["r"], defs);
+        expect(f("御中", "注文を全部載せた請求書を1部だけ印刷したい。請求先は「御中」、金額は数量×単価")).toBe(all);
+        expect(f("山田商店", "山田商店の注文を全部載せたい。請求先は「山田商店」")).toBe(y("山田商店"));
+        expect(f("山田商店", "山田商店の注文をすべて印刷したい")).toBe(y("山田商店"));
+        expect(f("御中", "注文を印刷したい。請求先は「御中」")).toBe(y("御中"));
+    });
+    it("値が空・仮の文字の条件を外す。並び順は残す。空の行を頼まれた時は変えない", () => {
+        const y = (v: string, o = "") => "  - orders テーブルから、item_name が「" + v + "」のレコードを" + o + "取得する";
+        expect(rm(y("", " item_name の順に "), "品名の順に印刷したい")).toBe("  - orders テーブルの全件を item_name の順に 取得する");
+        expect(rm(y("（任意の値）"), "印刷したい")).toBe("  - orders テーブルの全件を取得する");
+        expect(rm(y(""), "品名が空の注文を印刷したい")).toBe(y(""));
+        expect(rm(y("<取引先の入力欄>"), "取引先の入力欄の注文を印刷したい")).toBe(y("<取引先の入力欄>"));
+        expect(rm(y("（株）山田"), "（株）山田の注文を印刷したい")).toBe(y("（株）山田"));
+        expect(rm(y("お茶"), "お茶の注文を印刷したい")).toBe(y("お茶"));
+    });
+    it("条件の列の取り違えを、差し込みが指す列へ直す。列を名指ししている・決められない時は変えない", () => {
+        const tb = (label = "取引先") => [{ name: "orders", columns: [{ name: "customer", labelJa: label }, { name: "item_name", labelJa: "品名" }] }];
+        const f = (y: string, t: string, d: any[] = defs, tables: any[] = tb()) => g.fixReportFilterColumn(y, t, d, tables);
+        const req = "明細は佐藤工業の注文、請求先も佐藤工業にしてほしい", ja = "  - 注文の明細から、品名が「佐藤工業」のレコードを取得する", en = "  - orders テーブルから、item_name が「佐藤工業」のレコードを取得する";
+        expect(f(ja, req)).toBe(ja.replace("品名", "取引先"));
+        expect(f(en, req)).toBe(en.replace("item_name", "customer"));
+        const noDesc = [{ name: "r", pages: [{ items: [{ type: "field", key: "請求先" }] }] }];
+        expect(f(en, req, noDesc, tb("お客さま"))).toBe(en.replace("item_name", "customer"));
+        expect(f(en, "品名が佐藤工業の注文。請求先は佐藤工業")).toBe(en);
+        expect(f(en, "佐藤工業の注文。請求先は山田商店")).toBe(en);
+        expect(f(en, req, [])).toBe(en);
+        expect(f(en.replace("item_name", "customer"), req)).toBe(en.replace("item_name", "customer"));
+    });
 });

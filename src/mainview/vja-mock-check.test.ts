@@ -214,6 +214,9 @@ describe("findMissingDbWrites / findReportNavigations（手順の更新が無い
         expect(f([["単価", "x.price"], ["amount", "x.amount"]], "金額は数量×単価")).toEqual([]);
         expect(f([["単価", "x.price"], ["amount", "x.total"]], "印刷したい")).toEqual([]);
         expect(f([], "印刷したい")).toEqual([]);
+        // 金額を一度も書いていない（計算を頼まれた時だけ。「見積」の「積」は計算ではない）
+        for (const t of ["金額は数量×単価", "金額は数量と単価の積", "単価に数量をかける"]) expect(f([["単価", "x.price"]], t)).toEqual([2]);
+        expect(f([["単価", "x.price"]], "見積書を印刷したい")).toEqual([]);
     });
     it("依頼文にある差し込みの入れ忘れを指摘する。条件の言い方・頼まれていない差し込みは指摘しない", () => {
         const reps = [{ name: "R", pages: [{ items: [{ type: "field", key: "件数" }, { type: "field", key: "請求先" }, { type: "text", text: "x" }] }] }];
