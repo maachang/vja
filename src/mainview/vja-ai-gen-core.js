@@ -232,7 +232,7 @@ function fixEventCodeGlyphs(code, wid, evName, yamlText, addPrompt) {
     const R = window.REPORT_AI, request = getEventField(wid, evName, "doc") || "", reports = getProjectData().reports || [];
     const grids = (getProjectData().widgets || []).filter((w) => w.tag === "datagrid").map((w) => w.name);
     const fixed = window.EVENT_CODE_FIX.fixGridArrayAccess(R.removeInventedReportFields(window.KANJI_FIX.fixChineseGlyphs(code, source), source, request), grids);
-    return window.EVENT_CODE_FIX.fixAsyncForEach(window.EVENT_CODE_FIX.fixFixedConditionInput(R.addMissingAmountCell(R.fixReportHeaderRows(R.fixFixedTaxClass(R.fixReportFieldNames(R.fixReportRowNumbers(fixed), reports, request), reports, getProjectData().tables || [], request), reports), reports, request), request));
+    return window.EVENT_CODE_FIX.fixAsyncForEach(window.EVENT_CODE_FIX.fixFixedConditionInput(R.addMissingAmountCell(R.fixReportHeaderRows(R.fixFixedTaxClass(R.fixReportFieldNames(R.fixReportRowNumbers(fixed), reports, request), reports, getProjectData().tables || [], request), reports), reports, request), request, yamlText));
 }
 
 // AI生成コード（1行べた書き・インデント不揃い等）をPrettier(bun側)で整形する。
@@ -946,6 +946,22 @@ function fixReportFilterColumn(yamlText, inputText, reportDefs, tables) {
     });
 }
 
+// 取得の条件の税区分の値を、帳票に定義された税区分名へ直す（「標準税率以外の注文」→「tax_class が「標準」以外」→「標準10%」。2026-12-29）。
+// 表の税区分の列には税区分名が入る決まりで、「標準」のままだと1行も当たらない（以外なら全件が載る）ため。
+// 税区分の列（日本語名か列名で判断）で、名前の先頭か税率が合う税区分が1つに決まる時に限る
+function fixTaxClassValue(yamlText, reportDefs, tables) {
+    const names = [...new Set((reportDefs || []).flatMap((r) => r.pages || []).flatMap((p) => p.tables || []).flatMap((t) => (t.tax && t.tax.classes) || []).map((c) => c.name).filter(Boolean))];
+    const cols = (tables || []).flatMap((t) => t.columns || []).filter((c) => /税区分|税率/.test(c.labelJa || "") || /tax/i.test(c.name || "")).flatMap((c) => [c.name, c.labelJa]).filter(Boolean);
+    if (names.length === 0 || cols.length === 0) return yamlText;
+    const cond = new RegExp("((?:" + cols.map(escapeRegExp).join("|") + ")[ \\t]*[がは][ \\t]*「)([^」]+)(?=」)", "g");
+    return yamlText.replace(/^[ \t]*-.*取得する.*$/gm, (step) => step.replace(cond, (all, head, value) => {
+        if (names.includes(value)) return all;
+        const key = value.replace(/(?:税率|対象)+$/, "").replace("％", "%");
+        const hit = key ? names.filter((n) => n.startsWith(key) || (/^\d+%?$/.test(key) && new RegExp("(?<!\\d)" + key + "(?!\\d)").test(n))) : [];
+        return hit.length === 1 ? head + hit[0] : all;
+    }));
+}
+
 // 帳票を使うイベントのYAMLの「説明」を、依頼文そのものにする（2026-12-28）。帳票の依頼では、7BがYAMLの手順から条件（絞り込み・
 // 並べ替え・「一覧の内容」）を落とし、YAMLだけを見るJS生成では補えないため。YAMLに残すので、人が見て直せる
 function keepRequestInDescription(yamlText, inputText, reports) {
@@ -1095,7 +1111,7 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
             const fixedText = window.KANJI_FIX.fixTextGlyphs(converted, [inputText, ...knownNames, ...gridColumns].join("\n"));
             const reportDefs = (pd.reports || []).filter((r) => enabledReports.includes(r.name));
             const usedTables = (pd.tables || []).filter((t) => enabledTables.includes(t.name));
-            const stripped = keepRequestInDescription(removeUnaskedReportSteps(fixReportFilterColumn(fixNamedInputInYaml(addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(fixedText, enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns), inputText, pd.tables, pd.widgets), inputText, reportDefs, usedTables), inputText, enabledReports, reportDefs), inputText, enabledReports);
+            const stripped = keepRequestInDescription(removeUnaskedReportSteps(fixTaxClassValue(fixReportFilterColumn(fixNamedInputInYaml(addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(fixedText, enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns), inputText, pd.tables, pd.widgets), inputText, reportDefs, usedTables), reportDefs, usedTables), inputText, enabledReports, reportDefs), inputText, enabledReports);
 
             // モーダルを再表示する前にデータモデルに新YAMLと依頼テキストを書き込み
             _applyGeneratedEventYaml(wid, evName, stripped, inputText);
@@ -1370,7 +1386,7 @@ async function codeExplainGenerate(wid, evName) {
 
 Object.assign(window, {
     buildTablesCtxText, getVjaApiWhitelist, narrowTablesByRequest, buildGenPromptContext,
-    findMissingAwaits, fixMissingAwaits, stripTsTypeAnnotations, fixByteMojibake, fixEventCodeGlyphs, isSaveDialogSplit, generalizeCellChangeExample, findDroppedInputs, findLeakedExampleTables, fixNamedInputInYaml, fixReportFilterColumn, removeUnaskedReportSteps, keepRequestInDescription, trimReportApiDoc, datagridColumnNames, findUnknownWidgetNames, formatJsCode, escapeRegExp,
+    findMissingAwaits, fixMissingAwaits, stripTsTypeAnnotations, fixByteMojibake, fixEventCodeGlyphs, isSaveDialogSplit, generalizeCellChangeExample, findDroppedInputs, findLeakedExampleTables, fixNamedInputInYaml, fixTaxClassValue, fixReportFilterColumn, removeUnaskedReportSteps, keepRequestInDescription, trimReportApiDoc, datagridColumnNames, findUnknownWidgetNames, formatJsCode, escapeRegExp,
     generateEventJs, yamlAiGenerate,
     generateTextToYaml, markEditingWidget, textToYamlGenerate,
     generateJsToYaml, jsToYamlGenerate, generateCodeExplain, codeExplainGenerate, findWidgetNamesInCode, isYamlActionsEmpty,

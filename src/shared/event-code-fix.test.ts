@@ -36,6 +36,16 @@ describe("fixGridArrayAccess（表の値に .items 等を付ける）", () => {
 });
 
 describe("fixFixedConditionInput（固定の条件なのに入力欄を読む）", () => {
+    const y = 'アクション:\n  - "test_items テーブルから、category が「A」のレコードを取得する"\n';
+    const g = 'var c = vja.widget.get("edtCategory");\nif (!c) {\n    await vja.app.showDialog("分類が指定されていません。");\n    return;\n}\nvar rows = await vja.db.query("SELECT * FROM test_items WHERE category = ?", [c]);';
+    test("YAMLが固定の値を決めていれば、その値にして、空の判定を外す", () => {
+        expect(fixFixedConditionInput(g, "分類がAの商品が無ければ終わる", y)).toBe('var c = "A";\nvar rows = await vja.db.query("SELECT * FROM test_items WHERE category = ?", [c]);');
+    });
+    test("YAMLが入力欄を指す・条件が2つ・別の列・入力を使う依頼は変えない", () => {
+        expect(fixFixedConditionInput(g, "分類がAの商品", y.replace("「A」", "<分類の入力欄>"))).toBe(g);
+        expect(fixFixedConditionInput(g, "分類の入力欄がAなら印刷", y)).toBe(g);
+        for (const k of [g.replace("category = ?", "category = ? AND name = ?"), g.replace("category = ?", "name = ?")]) expect(fixFixedConditionInput(k, "分類がAの商品", y)).toBe(k);
+    });
     const c = 'var c = vja.widget.get("edtCategory");\nif (c === "B") {\n  var p = [c];\n  await vja.db.query(sql, p);\n}';
     test("依頼文の固定の値に置き換える", () => {
         expect(fixFixedConditionInput(c, "分類がBの商品を印刷したい")).toBe(c.replace('vja.widget.get("edtCategory")', '"B"'));

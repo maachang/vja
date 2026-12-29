@@ -271,3 +271,21 @@ describe("keepRequestInDescription / removeUnaskedReportSteps（帳票を使う�
         expect(f(en.replace("item_name", "customer"), req)).toBe(en.replace("item_name", "customer"));
     });
 });
+
+describe("fixTaxClassValue（税区分の条件の値を、帳票の税区分名にする）", () => {
+    const g: any = globalThis;
+    const defs = (...n: string[]) => [{ name: "r", pages: [{ tables: [{ name: "明細", tax: { classes: n.map((name) => ({ name, rate: 0 })) } }] }] }];
+    const tb = [{ name: "orders", columns: [{ name: "item_name", labelJa: "品名" }, { name: "tax_class", labelJa: "税区分" }] }];
+    const y = (c: string) => "  - orders テーブルから、" + c + "のレコードを取得する\n  - 正常終了";
+    const f = (c: string, d = defs("標準10%", "軽減8%", "非課税")) => g.fixTaxClassValue(y(c), d, tb);
+    it("名前の先頭か税率が合う税区分名へ直す", () => {
+        expect(f("tax_class が「標準」以外")).toBe(y("tax_class が「標準10%」以外"));
+        expect(f("税区分が「軽減税率」")).toBe(y("税区分が「軽減8%」"));
+        expect(f("tax_class が「8%」")).toBe(y("tax_class が「軽減8%」"));
+    });
+    it("正しい名前・1つに決まらない・別の列・税区分の無い帳票は変えない", () => {
+        for (const c of ["tax_class が「標準10%」", "tax_class が「課税」", "tax_class が「0%」", "item_name が「標準」"]) expect(f(c)).toBe(y(c));
+        expect(f("tax_class が「標準」", defs("標準10%", "標準8%"))).toBe(y("tax_class が「標準」"));
+        expect(f("tax_class が「標準」", [])).toBe(y("tax_class が「標準」"));
+    });
+});
