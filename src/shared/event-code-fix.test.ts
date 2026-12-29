@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fixAsyncForEach, fixGridArrayAccess, fixReportRowNumbers } from "./event-code-fix";
+import { fixAsyncForEach, fixFixedConditionInput, fixGridArrayAccess, fixReportRowNumbers } from "./event-code-fix";
 
 describe("fixAsyncForEach（終わりを待たない forEach を for...of にする）", () => {
     test("添字あり・なし・入れ子・文字列の中のかっこ", () => {
@@ -32,5 +32,18 @@ describe("fixGridArrayAccess（表の値に .items 等を付ける）", () => {
     test("ほかの部品・ほかの値・文字列・入れ直す変数・同じ名前の引数・代入は変えない", () => {
         for (const c of ['var g = vja.widget.get("edt");\ng.items;', 'const res = await vja.http.get(u);\nres.data;', 'var g = vja.widget.get("tbl");\nf("g.items"); // g.items',
             'let g = vja.widget.get("tbl");\ng = await h();\ng.items;', 'var g = vja.widget.get("tbl");\nx.map((g) => g.items);', 'var g = vja.widget.get("tbl");\na.g.items; g.map((r) => r.data);', 'var g = vja.widget.get("tbl");\ng.items = 1;']) expect(fix(c)).toBe(c);
+    });
+});
+
+describe("fixFixedConditionInput（固定の条件なのに入力欄を読む）", () => {
+    const c = 'var c = vja.widget.get("edtCategory");\nif (c === "B") {\n  var p = [c];\n  await vja.db.query(sql, p);\n}';
+    test("依頼文の固定の値に置き換える", () => {
+        expect(fixFixedConditionInput(c, "分類がBの商品を印刷したい")).toBe(c.replace('vja.widget.get("edtCategory")', '"B"'));
+    });
+    test("入力を使う依頼・依頼文に無い値・値で分けるだけの処理・複数の値は変えない", () => {
+        for (const r of ["選択した分類がBなら印刷したい", "分類がAの商品を印刷したい", ""]) expect(fixFixedConditionInput(c, r)).toBe(c);
+        const d = 'var c = vja.widget.get("x");\nif (c === "A") f(1); else if (c === "B") f(2);\nawait vja.db.query(sql, [c]);';
+        const e = 'var c = vja.widget.get("x");\nif (c === "B") f(1);\nawait vja.db.query(sql, []);';
+        for (const k of [d, e]) expect(fixFixedConditionInput(k, "分類がAかBの商品")).toBe(k);
     });
 });

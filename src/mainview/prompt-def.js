@@ -623,7 +623,7 @@ ${_safeYamlFence(yamlDef)}
             tablesCtx: tablesCtx || "(No DB tables)",
             // 利用帳票がONのイベントだけ出す（無ければ空文字で、帳票を使わないイベントのプロンプトは変わらない）
             reportsSection: reportsCtx
-                ? "[Available Reports Context]\nReports registered in the project (the ones listed under 利用帳票). When the request asks to print or output a report/PDF, write the step in Japanese naming the report and the values to fill in.\n" + reportsCtx + "\n\n"
+                ? "[Available Reports Context]\nReports registered in the project (the ones listed under 利用帳票). When the request asks to print or output a report/PDF, write the steps in Japanese by the pattern below.\n" + reportsCtx + "\n" + _loadPromptTpl("text-to-yaml.reports.eng.md").trim() + "\n\n"
                 : "",
             extRuntimeSection,
         }).trim() + "\n";

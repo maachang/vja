@@ -51,7 +51,63 @@ export const findReportCodeIssues = (code: string, defs: ReportDef[]): ReportCod
         const v = m[6];
         if (t && (t.columns || []).some((c) => c.key === v || c.title === v)) out.push({ line: lineOf(code, m.index), message: `表「${t.name}」の見出し「${v}」を、データとして書いています。見出しは帳票が自動で描くので、この行を削除し、データは0行目から入れてください（行番号に +1 しない）` });
     }
+    for (const [doc, rep] of docs) for (const t of defs.find((d) => d.name === rep)?.pages?.flatMap((p) => tablesOf(p)) || []) {
+        const cells = cellsOf(code, doc, t.name);
+        if (cells.length === 0) continue;
+        // 税区分が2つ以上の表は、どの行にも税区分が要る（無いとPDFを作る時にエラーになる）。1つの表は、逆に渡すとエラーになる
+        const names = (t.tax?.classes || []).map((c) => c.name);
+        const tax = cells.find((c) => c.col === "tax");
+        const writesRow = new RegExp("\\b" + doc + "\\.row\\s*\\(").test(code);
+        if (names.length >= 2 && !tax && !writesRow) out.push({ line: cells[cells.length - 1].line, message: `表「${t.name}」の税区分を渡していません（無いとPDFを作れません）。行ごとに ${doc}.cell("${t.name}", 行番号, "tax", 税区分名) を足してください。税区分名は ${names.join(" / ")} のどれかで、テーブルに税区分の列があればその値を渡します` });
+        if (names.length === 1 && tax && !(t.columns || []).some((c) => c.key === "tax")) out.push({ line: tax.line, message: `表「${t.name}」は税区分が1つなので、"tax" は渡せません。この行を削除してください` });
+    }
     return out.sort((a, b) => a.line - b.line);
+};
+
+// 明細へ書いている cell の一覧（列名・行番号・値が文字のままの時はその文字）
+const cellsOf = (code: string, doc: string, table: string): { line: number; row: string; col: string; text?: string }[] =>
+    [...code.matchAll(/\b(\w+)\.cell\s*\(\s*(["'`])((?:(?!\2).)*)\2\s*,\s*([^,]+?)\s*,\s*(["'`])((?:(?!\5).)*)\5\s*,\s*(?:(["'`])((?:(?!\7).)*)\7\s*\))?/g)]
+        .filter((m) => m[1] === doc && m[3] === table).map((m) => ({ line: lineOf(code, m.index!), row: m[4], col: m[6], text: m[8] }));
+
+// 明細に、取得した行ではなく作り物の文字だけを入れているもの（doc.cell("明細", 0, "商品名", "分類Aの商品")）を検出する（2026-12-28）。
+// source=根拠（依頼文・YAML）。文字がすべて根拠にある時（固定の1行を頼まれた）は対象外
+export const findInventedReportRows = (code: string, source: string): ReportCodeIssue[] => {
+    for (const m of code.matchAll(/(\w+)\s*=\s*await\s+vja\.report\.begin\s*\(/g)) {
+        for (const table of new Set([...code.matchAll(new RegExp("\\b" + m[1] + "\\.cell\\s*\\(\\s*[\"'`]([^\"'`]*)", "g"))].map((x) => x[1]))) {
+            const cells = cellsOf(code, m[1], table);
+            const bad = cells.find((c) => c.text && !source.includes(c.text));
+            if (bad && cells.every((c) => /^\d+$/.test(c.row) && c.text !== undefined)) return [{ line: bad.line, message: `表「${table}」に「${bad.text}」という作り物の行を入れています。テーブルか一覧から取得した行を、繰り返しで1行ずつ入れてください（削除や更新をする時は、その前に取得しておく）` }];
+        }
+    }
+    return [];
+};
+
+// 差し込みと表の列の取り違えを直す（2026-12-28）。
+//  ① doc.cell("明細", 0, "件数", x): 「件数」が列に無く、差し込みにある → doc.field("件数", x)。これで0行目が空いた時は、i + 1 行目からの書き込みを i 行目からに直す
+//  ② doc.field("取引先", x): 差し込みに無い名前が1つだけで、まだ入れていない差し込みのうち、依頼に出てくるものも1つだけ → その名前にする
+export const fixReportFieldNames = (code: string, defs: ReportDef[], request: string): string => {
+    let out = code;
+    for (const b of code.matchAll(/(\w+)\s*=\s*await\s+vja\.report\.begin\s*\(\s*(["'`])((?:(?!\2).)*)\2/g)) {
+        const doc = b[1], def = defs.find((d) => d.name === b[3]);
+        if (!def) continue;
+        const sc = buildReportSchema(def);
+        const moved = new Set<string>();
+        out = out.replace(new RegExp("\\b" + doc + "\\.cell\\s*\\(\\s*([\"'`])([^\"'`]*)\\1\\s*,\\s*\\d+\\s*,\\s*([\"'`])([^\"'`]*)\\3\\s*,", "g"), (all, _q, t, _r, col) => {
+            const table = sc.tables.find((x) => x.name === t);
+            if (!table || table.columns.includes(col) || !sc.fields.includes(col)) return all;
+            moved.add(t);
+            return `${doc}.field("${col}",`;
+        });
+        for (const t of moved) {
+            const cells = cellsOf(out, doc, t);
+            if (cells.length > 0 && cells.every((c) => /^\w+\s*\+\s*1$/.test(c.row))) out = out.replace(new RegExp("(\\b" + doc + "\\.cell\\s*\\(\\s*([\"'`])" + t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\2\\s*,\\s*\\w+)\\s*\\+\\s*1(?=\\s*,)", "g"), "$1");
+        }
+        const used = [...out.matchAll(new RegExp("\\b" + doc + "\\.field\\s*\\(\\s*([\"'`])([^\"'`]*)\\1", "g"))].map((m) => m[2]);
+        const wrong = [...new Set(used.filter((f) => !sc.fields.includes(f) && !(sc.computed || []).includes(f)))];
+        const rest = sc.fields.filter((f) => !used.includes(f) && request.includes(f));
+        if (wrong.length === 1 && rest.length === 1) out = out.replace(new RegExp("(\\b" + doc + "\\.field\\s*\\(\\s*)([\"'`])" + wrong[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\2", "g"), `$1"${rest[0]}"`);
+    }
+    return out;
 };
 
 // 見出しの文字を0行目に書き、データを i + 1 行目から入れているコードを、見出しを消して i 行目からに直す（2026-12-28）。
@@ -77,10 +133,13 @@ export const fixReportHeaderRows = (code: string, defs: ReportDef[]): string => 
 // 作り物の値で埋めることがあり、そのまま印刷される（2026-12-28）。空欄のほうがよい。
 // source=根拠（依頼文・YAML・追加指示）。その差し込みの名前か、値の文字が根拠にあれば残す。YAMLの <ユーザー名> は、AIが
 // 値の代わりに書いた仮の文字なので、その行ごと根拠に数えない。対象は、値が文字だけの1行の文に限る
-export const removeInventedReportFields = (code: string, source: string): string => {
+// request=依頼文。あれば、実在しない値（vja.app.user.name のような、呼び出しでない vja.*）も、依頼文に無い差し込みの時は取り除く
+export const removeInventedReportFields = (code: string, source: string, request = ""): string => {
     const known = source.split("\n").filter((l) => !/<[^<>\n]+>/.test(l)).join("\n");
     const docs = [...code.matchAll(/(\w+)\s*=\s*await\s+vja\.report\.begin\s*\(/g)].map((m) => m[1]);
     return code.split("\n").filter((line) => {
+        const v = line.match(/^\s*(\w+)\.field\s*\(\s*(["'`])((?:(?!\2).)*)\2\s*,\s*vja\.(?!const\b)[\w.]+\s*\)\s*;?\s*(?:\/\/.*)?$/);
+        if (v && docs.includes(v[1]) && request && !request.includes(v[3])) return false;
         const m = line.match(/^\s*(\w+)\.field\s*\(\s*(["'`])((?:(?!\2).)*)\2\s*,\s*(["'`])((?:(?!\4).)+)\4\s*\)\s*;?\s*(?:\/\/.*)?$/);
         return !m || !docs.includes(m[1]) || m[5].includes("${") || known.includes(m[3]) || known.includes(m[5]);
     }).join("\n");

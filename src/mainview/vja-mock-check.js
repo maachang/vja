@@ -972,7 +972,7 @@ function findUnreadGrids(code, yamlText, gridNames, requestText) {
     const steps = yamlText.slice(i);
     return (gridNames || []).filter((name) => {
         const n = escapeRegExp(name);
-        if (requestText && !new RegExp("(?:一覧|グリッド|表(?!示)|" + n + ")[^、。\\n]*(?<!実)行(?![ういっわえ])").test(requestText)) return false;
+        if (requestText && !new RegExp("(?:一覧|グリッド|表(?!示)|" + n + ")[^、。\\n]*(?<!実)行(?![ういっわえ])|(?:一覧|グリッド|" + n + ")(?:に(?:表示されて|出て)いる|の内容)").test(requestText)) return false;
         return new RegExp("(?<![A-Za-z0-9_$])" + n + "」?\\s*の(?:全行|全ての行|すべての行)(?:の?データ)?を取得").test(steps)
             && !new RegExp("\\bvja\\.widget\\.get(?:Value)?\\s*\\(\\s*([\"'`])" + n + "\\1").test(code);
     }).map((name) => ({
@@ -1228,7 +1228,44 @@ function _findReportCodeIssues(code, isAppEvent, evName, wid, opts) {
     }
     const defs = (getProjectData().reports || []).filter(r => names.includes(r.name));
     const formNames = (getProjectData().forms || []).map((f) => f.cfg?.name || f.cfg?.title);
-    return window.REPORT_AI.findReportCodeIssues(code, defs).concat(findReportNavigations(code, defs.map((r) => r.name).filter((n) => !formNames.includes(n))));
+    return window.REPORT_AI.findReportCodeIssues(code, defs).concat(window.REPORT_AI.findInventedReportRows(code, opts.yamlText + "\n" + getEventField(wid, evName, "doc"))).concat(findMissingReportColumns(code, defs, _getTargetTablesForReport(wid, evName), getEventField(wid, evName, "doc"))).concat(findMissingReportFields(code, defs, getEventField(wid, evName, "doc"))).concat(findReportNavigations(code, defs.map((r) => r.name).filter((n) => !formNames.includes(n))));
+}
+
+// このイベントの利用テーブルの定義
+function _getTargetTablesForReport(wid, evName) {
+    const on = (getProjectData().tableOptOverrides || {})[wid + "_" + evName] || [];
+    return (getProjectData().tables || []).filter((t) => on.includes(t.name));
+}
+
+// 帳票の明細の、列の書き忘れと、金額の計算漏れを検出する（2026-12-28）。
+//  ① 帳票の列と同じ日本語名の列が利用テーブルにあるのに、一度も書いていない（単価）
+//  ② 依頼文に「数量×単価」等の計算があるのに、金額（amount）へ列の値をそのまま入れている
+function findMissingReportColumns(code, reports, tables, requestText) {
+    const labels = new Set((tables || []).flatMap((t) => t.columns || []).map((c) => c.labelJa).filter(Boolean));
+    const lines = code.split("\n");
+    if (/\.row\s*\(/.test(code)) return [];
+    return (reports || []).filter((r) => code.includes(r.name)).flatMap((r) => (r.pages || []).flatMap((p) => p.tables || [])).flatMap((t) => {
+        const cells = lines.map((l, i) => ({ i: i + 1, m: l.match(/\.cell\s*\(\s*(["'`])([^"'`]*)\1\s*,[^,]+,\s*(["'`])([^"'`]*)\3\s*,\s*(.*?)\s*\)\s*;?\s*(?:\/\/.*)?$/) })).filter((x) => x.m && x.m[2] === t.name);
+        if (cells.length === 0) return [];
+        const last = cells[cells.length - 1].i;
+        const found = (t.columns || []).filter((c) => (labels.has(c.key) || labels.has(c.title)) && !cells.some((x) => x.m[4] === c.key)).map((c) => ({
+            line: last, message: "表「" + t.name + "」の列「" + c.key + "」に値を入れていません。行ごとに cell(\"" + t.name + "\", 行番号, \"" + c.key + "\", 値) を足してください",
+        }));
+        const amount = cells.find((x) => x.m[4] === "amount" && /^[\w$]+(?:\[\w+\])?\.(?!amount\b)[\w$]+$/.test(x.m[5]));
+        if (amount && /[^\s、。]\s*[×＊*]\s*[^\s、。]|掛け|積/.test(requestText || "")) found.push({ line: amount.i, message: "金額（amount）に、計算していない値を入れています。依頼文の計算のとおり、掛け算した値を入れてください" });
+        return found;
+    });
+}
+
+// 依頼文に「請求先は〜」「件数も〜」とある差し込みを、コードが一度も入れていないものを検出する（2026-12-29。7Bが手順から落とす）。
+// 「件数が0なら」のような条件の言い方は対象外
+function findMissingReportFields(code, reports, requestText) {
+    const begin = code.split("\n").findIndex((l) => /\bvja\.report\.begin\s*\(/.test(l));
+    if (begin < 0) return [];
+    return (reports || []).filter((r) => code.includes(r.name)).flatMap((r) => (r.pages || []).flatMap((p) => p.items || [])).filter((it) => it.type === "field" && it.key).filter((it) => {
+        const k = escapeRegExp(it.key);
+        return new RegExp(k + "」?(?:の欄)?(?:に|は|も|を)").test(requestText || "") && !new RegExp("\\.field\\s*\\(\\s*([\"'`])" + k + "\\1").test(code);
+    }).map((it) => ({ line: begin + 1, message: "依頼文にある差し込み「" + it.key + "」に値を入れていません。field(\"" + it.key + "\", 値) を足してください" }));
 }
 
 // 帳票を画面と取り違えて開いているもの（vja.form.navigate("商品一覧表")）を検出する（2026-12-28）
@@ -1873,7 +1910,7 @@ async function runMockRecord(code, evName, wtag, wid, isAppEvent) {
 }
 
 Object.assign(window, {
-    runMockRecord, validateGeneratedJs, findSqlTablesInCode, findMissingKeyCheck, findUnreadGrids, findGridCodeIssues, findInventedGridColumns, findReportNavigations, findMissingDbWrites, asksChangedColumnName, asksSaveDialog, annotateUnknownApis, showAiValidationWarningBanner,
+    runMockRecord, validateGeneratedJs, findSqlTablesInCode, findMissingKeyCheck, findUnreadGrids, findGridCodeIssues, findInventedGridColumns, findReportNavigations, findMissingReportColumns, findMissingReportFields, findMissingDbWrites, asksChangedColumnName, asksSaveDialog, annotateUnknownApis, showAiValidationWarningBanner,
     openAiValidationDetailModal,
     dismissAiValidationBanner, manualRetryAiFix, retryAiFix, manualMockCheck,
     openMockOverrideEditor, saveMockOverrides, mockEditorAddRow, mockEditorOnTypeChange,

@@ -69,6 +69,7 @@
 - **直し方が1つに決まる誤りは、やり直しに頼らずコードで直す（`src/shared/event-code-fix.ts`、`fixEventCodeGlyphs`から呼ぶ、2026-12-28）**: やり直しは1回だけなので、別の誤りの指摘で使い切ると、やり直した結果に出た誤りが残る。①`fixAsyncForEach`: `rows.forEach(async …)`を`for...of`にする（終わりを待たず、明細が空のPDFや、更新前の「完了」になる。中に`return`があれば触らない）②`fixGridArrayAccess`: 表の値（配列）に付けた`.items`/`.rows`/`.data`を取り除く（1回だけ代入した変数に限る）③帳票の直しは`report.md`。過去のコード約1940件で、変わったのは失敗していたコードだけ
 - **YAMLにある更新がJSに無いことの検出（`findMissingDbWrites`、2026-12-28）**: 手順に「〜テーブル…を UPDATE/INSERT/DELETE する」とあるのに、コードがしていなければ指摘する。利用テーブルが無い時（表の部品への行の追加をINSERTと書く）と`vja.aws.*`は対象外
 - **YAMLの抜けと写り込み（2026-12-28）**: 依頼文の「分類の入力欄と同じ」がYAMLから消えたら、要件の語の欠落と同じやり直しをする（`findDroppedInputs`）。例文の表名`orders`が、実在しないのに出たら、プレースホルダー流出として扱う（`findLeakedExampleTables`。例文の表名を変える時は必ず揃える）
+- **帳票ONのイベントだけの処理（2026-12-29）**: 手順の型（`text-to-yaml.reports.eng.md`）、「説明」を依頼文にする、余分な手順の除去、差し込み・列の入れ忘れの検査。帳票を使わない依頼には働かない（2テーブル22/22、全87依頼86/87で悪化なし。A2は判定側の誤り）。詳細は`report.md`
 - **表（datagrid）の依頼の失敗を直す（2026-12-28）**: 測定結果は`datagrid.md`
   - 依頼文の例の置き換え`generalizeCellChangeExample`（`vja-ai-gen-core.js`）: `CellChange`で、例「数量: 5」の「数量」を固定の文字として書く。AIへ渡す文だけ「{変更された列の名前}: {変更後の値}」に置き換える（保存する依頼文は変えない。YAMLにはこの書き方が出ることがある）。指摘してやり直す方式は、文を詳しくすると逆に悪化した（0/2）ので使わない
   - YAMLのやり直し`isSaveDialogSplit`: 「保存する」と「ダイアログを表示する」を別の手順に分けたら、1回だけ作り直す（`text-to-yaml.retry-savedialog.user.eng.md`）

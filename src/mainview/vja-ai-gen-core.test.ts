@@ -186,7 +186,54 @@ describe("trimReportApiDoc（使う帳票に無い金額・税の例を除く）
         expect(amount).not.toContain("x.tax_class");
     });
     it("税の集計がある・使う帳票が決まっていない時は変えない", () => {
-        expect(g.trimReportApiDoc(doc, rep(["品名", "amount"], { classes: [] }))).toBe(doc);
+        expect(g.trimReportApiDoc(doc, rep(["品名", "amount"], { classes: [{ name: "a" }, { name: "b" }] }))).toBe(doc);
+        // 税区分が1つの表は、税区分を渡すとエラーになるので、税の例だけ除く
+        const one = g.trimReportApiDoc(doc, rep(["品名", "amount"], { classes: [{ name: "a" }] }));
+        expect(one).not.toContain("x.tax_class");
+        expect(one).toContain("'amount', x.price");
         expect(g.trimReportApiDoc(doc, [])).toBe(doc);
+    });
+});
+
+describe("fixNamedInputInYaml（依頼文と違う入力欄を使うYAMLを直す）", () => {
+    const g: any = globalThis;
+    const tables = [{ columns: [{ name: "customer", labelJa: "取引先" }, { name: "name", labelJa: "名前" }] }];
+    const w = (...n: string[]) => n.map((name) => ({ name, tag: "inputtype" }));
+    it("列の日本語名から部品を決めて直す", () => {
+        expect(g.fixNamedInputInYaml("  - searchInput の値を取得する", "取引先の入力欄と同じ注文", tables, w("searchInput", "edtCustomer"))).toBe("  - edtCustomer の値を取得する");
+    });
+    it("正しい部品・候補が2つ・日本語名が無い・部品を2つ使う時は変えない", () => {
+        const same = (y: string, t: string, ws: any[]) => expect(g.fixNamedInputInYaml(y, t, tables, ws)).toBe(y);
+        same("edtCustomer の値", "取引先の入力欄と同じ注文", w("searchInput", "edtCustomer"));
+        same("searchInput の値", "取引先の入力欄と同じ注文", w("searchInput", "edtCustomer", "customerCode"));
+        same("searchInput の値", "検索の入力欄と同じ注文", w("searchInput", "edtCustomer"));
+        same("searchInput と edtMemo の値", "取引先の入力欄と同じ注文", w("searchInput", "edtMemo", "edtCustomer"));
+    });
+});
+
+describe("keepRequestInDescription / removeUnaskedReportSteps（帳票を使うイベントのYAML）", () => {
+    const g: any = globalThis;
+    it("説明を依頼文にする。帳票が無い・依頼文が空なら変えない", () => {
+        expect(g.keepRequestInDescription("説明: 要約\nアクション:\n  - a", "Aだけを\n印刷: したい $&", ["r"])).toBe("説明: Aだけを 印刷：したい $&\nアクション:\n  - a");
+        expect(g.keepRequestInDescription("説明: 要約", "依頼", [])).toBe("説明: 要約");
+        expect(g.keepRequestInDescription("説明: 要約", "", ["r"])).toBe("説明: 要約");
+    });
+    const rm = (y: string, t: string, r = ["r"]) => g.removeUnaskedReportSteps(y, t, r);
+    it("依頼文に並び順の言葉が無い時だけ、取得の手順の「〜の順に」を外す", () => {
+        const y = "  - orders テーブルから、price が「150」以上のレコードを qty の順に取得する";
+        expect(rm(y, "150円以上の注文を印刷したい")).toBe("  - orders テーブルから、price が「150」以上のレコードを取得する");
+        for (const t of ["qtyの順に印刷したい", "単価の高い注文から印刷したい"]) expect(rm(y, t)).toBe(y);
+        expect(rm(y, "印刷したい", [])).toBe(y);
+    });
+    it("「全件」だけの依頼に付いた条件を外す。条件のある依頼は変えない", () => {
+        const y = "  - orders テーブルから、qty が「1」以上のレコードを取得する";
+        expect(rm(y, "注文の全件を印刷したい")).toBe("  - orders テーブルの全件を取得する");
+        for (const t of ["数量が1以上の注文を全件印刷したい", "Aの分類だけ全部印刷したい", "注文を印刷したい"]) expect(rm(y, t)).toBe(y);
+    });
+    it("依頼文に無い差し込みの手順を外す。頼まれたもの・日付・件数は残す", () => {
+        const f = (n: string, v: string) => "  - 帳票「r」の差し込み「" + n + "」に " + v + " を入れる\n";
+        expect(rm(f("作成者", "管理者") + f("件数", "(件数)") + f("発行日", "今日"), "印刷したい")).toBe(f("件数", "(件数)") + f("発行日", "今日"));
+        expect(rm('  - "帳票「r」の差し込み「作成者」に \'ユーザー名\' を入れる"\n', "印刷したい")).toBe("");
+        expect(rm(f("作成者", "管理者"), "作成者は管理者にして印刷したい")).toBe(f("作成者", "管理者"));
     });
 });

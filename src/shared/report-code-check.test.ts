@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { findReportCodeIssues, fixReportHeaderRows, removeInventedReportFields } from "./report-code-check";
+import { findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -69,5 +69,41 @@ describe("見出しをデータとして書く・作り物の差し込み（2026
         for (const s of ["作成者を入れて表Aを印刷したい", "  - 作成者: ユーザー名"]) expect(removeInventedReportFields(c, s)).toBe(c);
         // 変数・式・別のオブジェクトは残す
         for (const l of ['doc.field("作成者", name);', 'doc.field("作成者", `${a}様`);', 'x.field("作成者", "山田");']) expect(removeInventedReportFields(B + l, "")).toBe(B + l);
+    });
+});
+
+describe("税区分・差し込みと列の取り違え・作り物の行（2026-12-28）", () => {
+    const def = (classes?: string[], cols = ["品名"]): any => ({ name: "表A", pages: [{ kind: "list", items: ["請求先", "件数"].map((key) => ({ type: "field", key, x: 0, y: 0 })), tables: [{ name: "明細", x: 0, y: 0, headerH: 7, rowH: 7, rows: 5, columns: cols.map((key) => ({ key, title: key, w: 10 })), ...(classes ? { tax: { classes: classes.map((name) => ({ name, rate: 8 })), mode: "exclusive", rounding: "floor" } } : {}) }] }] });
+    const B = 'const doc = await vja.report.begin("表A");\n', N = 'doc.cell("明細", i, "品名", x.name);\n', T = 'doc.cell("明細", i, "tax", x.tax);';
+    test("税区分は、2つ以上なら必要、1つなら渡せない。税の無い表は調べない", () => {
+        expect(findReportCodeIssues(B + N, [def(["a", "b"])]).length).toBe(1);
+        expect(findReportCodeIssues(B + N + T, [def(["a", "b"])])).toEqual([]);
+        expect(findReportCodeIssues(B + N + T, [def(["a"])]).length).toBe(1);
+        expect(findReportCodeIssues(B + N, [def(["a"])])).toEqual([]);
+        expect(findReportCodeIssues(B + N, [def()])).toEqual([]);
+    });
+    test("列に書いた差し込みを field に直し、空いた0行目を詰める", () => {
+        expect(fixReportFieldNames(B + 'doc.cell("明細", 0, "件数", n);\ndoc.cell("明細", i + 1, "品名", x.name);', [def()], "")).toBe(B + 'doc.field("件数", n);\ndoc.cell("明細", i, "品名", x.name);');
+        // 取り違えが無い時は、行番号に触らない
+        const c = B + 'doc.cell("明細", i + 1, "品名", x.name);';
+        expect(fixReportFieldNames(c, [def()], "")).toBe(c);
+    });
+    test("差し込みの名前は、候補が1つに決まる時だけ直す", () => {
+        const c = B + 'doc.field("取引先", v);';
+        expect(fixReportFieldNames(c, [def()], "請求先に値を入れたい")).toBe(B + 'doc.field("請求先", v);');
+        for (const r of ["印刷したい", "請求先と件数を入れたい"]) expect(fixReportFieldNames(c, [def()], r)).toBe(c);
+    });
+    test("作り物の行だけの明細を指摘する。頼まれた固定の行・取得した行は対象外", () => {
+        const c = B + 'doc.cell("明細", 0, "品名", "分類Aの商品");';
+        expect(findInventedReportRows(c, "分類がAの商品を出したい").length).toBe(1);
+        expect(findInventedReportRows(c, "「分類Aの商品」と1行だけ出したい")).toEqual([]);
+        expect(findInventedReportRows(B + N, "")).toEqual([]);
+    });
+    test("実在しないvjaの値は、依頼文に無い差し込みの時だけ取り除く", () => {
+        const c = B + 'doc.field("件数", vja.app.user.name);';
+        expect(removeInventedReportFields(c, "", "印刷したい")).toBe(B.trimEnd());
+        expect(removeInventedReportFields(c, "", "件数も入れたい")).toBe(c);
+        const k = B + 'doc.field("件数", vja.const.N);\ndoc.field("請求先", vja.util.today());';
+        expect(removeInventedReportFields(k, "", "印刷したい")).toBe(k);
     });
 });

@@ -205,6 +205,26 @@ describe("findMissingDbWrites / findReportNavigations（手順の更新が無い
         ok("f();", y("値を表示する"));
         ok("f();", "");
     });
+    it("帳票の列の書き忘れと、金額の計算漏れを指摘する", () => {
+        const reps = [{ name: "R", pages: [{ tables: [{ name: "明細", columns: [{ key: "単価", title: "単価" }, { key: "amount", title: "金額" }, { key: "備考", title: "備考" }] }] }] }], tb = [{ columns: [{ name: "price", labelJa: "単価" }] }];
+        const f = (cells: string[][], req: string) => g.findMissingReportColumns('const d = await vja.report.begin("R");\n' + cells.map(([k, v]) => 'd.cell("明細", i, "' + k + '", ' + v + ");").join("\n"), reps, tb, req).map((x: any) => x.line);
+        expect(f([["amount", "x.qty * x.price"]], "金額は数量×単価")).toEqual([2]);
+        expect(f([["単価", "x.price"], ["amount", "x.price"]], "金額は数量×単価")).toEqual([3]);
+        expect(f([["単価", "x.price"], ["amount", "x.qty * x.price"]], "金額は数量×単価")).toEqual([]);
+        expect(f([["単価", "x.price"], ["amount", "x.amount"]], "金額は数量×単価")).toEqual([]);
+        expect(f([["単価", "x.price"], ["amount", "x.total"]], "印刷したい")).toEqual([]);
+        expect(f([], "印刷したい")).toEqual([]);
+    });
+    it("依頼文にある差し込みの入れ忘れを指摘する。条件の言い方・頼まれていない差し込みは指摘しない", () => {
+        const reps = [{ name: "R", pages: [{ items: [{ type: "field", key: "件数" }, { type: "field", key: "請求先" }, { type: "text", text: "x" }] }] }];
+        const f = (body: string, req: string) => g.findMissingReportFields('f();\nconst d = await vja.report.begin("R");\n' + body, reps, req).map((x: any) => x.line);
+        expect(f("", "請求先も山田商店にする")).toEqual([2]);
+        expect(f("", "「件数」に行数を入れ、請求先の欄にはAを入れる")).toEqual([2, 2]);
+        expect(f("d.field('請求先', a);", "請求先は山田商店")).toEqual([]);
+        expect(f("", "件数が0なら終わる")).toEqual([]);
+        expect(f("", "印刷したい")).toEqual([]);
+        expect(g.findMissingReportFields("f();", reps, "請求先はA")).toEqual([]);
+    });
     it("帳票の名前でnavigateしたら指摘する。画面の名前なら指摘しない", () => {
         expect(g.findReportNavigations('f();\nvja.form.navigate("商品一覧表");\nvja.form.navigate("Second");', ["商品一覧表"]).map((x: any) => x.line)).toEqual([2]);
     });
