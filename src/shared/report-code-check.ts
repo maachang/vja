@@ -82,6 +82,53 @@ export const findInventedReportRows = (code: string, source: string): ReportCode
     return [];
 };
 
+// 依頼文の絞り込みの条件（「山田商店の注文」「分類がAの商品」「〜だけ」）が、コードに一つも無いものを検出する（2026-12-29）。
+// 7Bが手順を「全件を取得する」にすると、他社の注文まで載った請求書が、エラーも無くできる。
+// 対象は、SELECTにWHEREが無く、JSでも行を選んでいないコード。条件とみなすのは、次のどれか
+//  ① 〜だけ／のみ／以外／を除いて／と同じ（帳票・PDF・印刷と、「1つだけ」等の個数に付くものは除く） ② 列の日本語名＋「がAの」「が3以上」
+//  ③ 差し込みに入れる文字＋「の」（請求先に入れた「山田商店」と「山田商店の注文」）
+export const findMissingFilter = (code: string, request: string, columnLabels: string[], reportNames: string[], fieldNames: string[] = []): ReportCodeIssue[] => {
+    const select = code.search(/\bSELECT\b/i);
+    if (select < 0 || !/\bvja\.report\.begin\b/.test(code)) return [];
+    // 更新・削除のSQLにだけあるWHEREは、明細の絞り込みではない
+    const reads = code.replace(/(["'`])\s*(?:DELETE|UPDATE)\b(?:(?!\1)[\s\S])*\1/gi, "");
+    if (/\bWHERE\b/i.test(reads) || /\.filter\s*\(/.test(code) || /\bif\s*\(\s*!?\w+\.(?!length\b|ok\b)\w+\s*(?:[!=]==?|[<>])/.test(code)) return [];
+    const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const notRow = new RegExp("(?:PDF|印刷|出力|[0-9０-９一二三]+(?:つ|枚|部|回|件|通|ページ)|" + reportNames.map(esc).join("|") + ")$");
+    const only = [...request.matchAll(/([^\s、。]+?)(?:だけ|のみ|以外|を除|と同じ)/g)].find((m) => !notRow.test(m[1]));
+    const label = columnLabels.filter(Boolean).map((l) => request.match(new RegExp(esc(l) + "が[^\\s、。]+?(?:の|以上|以下|未満|より)"))).find(Boolean);
+    // 差し込みの値は、コードと依頼文（「請求先も山田商店にする」）の両方から拾う。コードが差し込みを入れ忘れた時も、作り直しの1回で両方直せるように
+    const values = [...code.matchAll(/\.field\s*\(\s*(["'`])[^"'`]*\1\s*,\s*(["'`])([^"'`]+)\2\s*\)/g)].map((m) => m[3])
+        .concat(fieldNames.flatMap((f) => [...request.matchAll(new RegExp(esc(f) + "」?(?:に|は|も|を)+「?([^\\s、。「」]+?)(?:」|に|と|を|で|、|。|$)", "g"))].map((m) => m[1])));
+    const literal = values.map((v) => request.match(new RegExp(esc(v) + "」?の[^\\s、。をでにがは]{1,8}"))).find(Boolean);
+    const found = (only || label || literal)?.[0];
+    return found ? [{ line: lineOf(code, select), message: `依頼文にある絞り込みの条件（「${found}」）がSQLに無く、全件を取得しています。SELECT に WHERE を足して、条件に合う行だけを取得してください` }] : [];
+};
+
+// 明細の全行に同じ税区分の文字を入れているコード（doc.cell("明細", i, "tax", "標準10%")）を、行の税区分の列を渡す形に直す（2026-12-29）。
+// 軽減税率の行も標準税率で計算され、税額が変わるため。税区分が2つ以上の表で、税区分の列を持つ利用テーブルが1つだけ、
+// 取得がその列を含み、行の変数が1つに決まる時に限る。依頼文にその税区分名がある時（固定を頼まれた）は変えない
+export const fixFixedTaxClass = (code: string, defs: ReportDef[], tables: { name: string; columns?: { name: string; labelJa?: string }[] }[], request: string): string => {
+    const used = tables.filter((t) => new RegExp("\\bFROM\\s+[\"'`]?" + t.name + "\\b", "i").test(code));
+    const taxCols = used.flatMap((t) => (t.columns || []).filter((c) => /税区分|税率/.test(c.labelJa || "") || /tax/i.test(c.name)).map((c) => ({ t, c })));
+    if (taxCols.length !== 1) return code;
+    const { t: src, c: col } = taxCols[0];
+    if (!new RegExp("SELECT\\s+(?:\\*|[^;\"'`]*\\b" + col.name + "\\b)", "i").test(code)) return code;
+    let out = code;
+    for (const m of code.matchAll(/(\w+)\s*=\s*await\s+vja\.report\.begin\s*\(\s*(["'`])((?:(?!\2).)*)\2/g)) {
+        for (const table of defs.find((d) => d.name === m[3])?.pages?.flatMap((p) => tablesOf(p)) || []) {
+            const cells = cellsOf(code, m[1], table.name), tax = cells.filter((c) => c.col === "tax"), names = (table.tax?.classes || []).map((c) => c.name);
+            if (names.length < 2 || tax.length !== 1 || !names.includes(tax[0].text || "") || request.includes(tax[0].text!)) continue;
+            const rowVars = new Set([...code.matchAll(new RegExp("\\b" + m[1] + "\\.cell\\s*\\([^\\n]*?,\\s*(\\w+)\\.(\\w+)\\b", "g"))].filter((x) => (src.columns || []).some((c) => c.name === x[2])).map((x) => x[1]));
+            if (rowVars.size !== 1) continue;
+            const lines = out.split("\n");
+            lines[tax[0].line - 1] = lines[tax[0].line - 1].replace(/(["'`]tax["'`]\s*,\s*)(["'`])(?:(?!\2).)*\2(?=\s*\))/, `$1${[...rowVars][0]}.${col.name}`);
+            out = lines.join("\n");
+        }
+    }
+    return out;
+};
+
 // 差し込みと表の列の取り違えを直す（2026-12-28）。
 //  ① doc.cell("明細", 0, "件数", x): 「件数」が列に無く、差し込みにある → doc.field("件数", x)。これで0行目が空いた時は、i + 1 行目からの書き込みを i 行目からに直す
 //  ② doc.field("取引先", x): 差し込みに無い名前が1つだけで、まだ入れていない差し込みのうち、依頼に出てくるものも1つだけ → その名前にする

@@ -232,7 +232,7 @@ function fixEventCodeGlyphs(code, wid, evName, yamlText, addPrompt) {
     const R = window.REPORT_AI, request = getEventField(wid, evName, "doc") || "", reports = getProjectData().reports || [];
     const grids = (getProjectData().widgets || []).filter((w) => w.tag === "datagrid").map((w) => w.name);
     const fixed = window.EVENT_CODE_FIX.fixGridArrayAccess(R.removeInventedReportFields(window.KANJI_FIX.fixChineseGlyphs(code, source), source, request), grids);
-    return window.EVENT_CODE_FIX.fixAsyncForEach(window.EVENT_CODE_FIX.fixFixedConditionInput(R.fixReportHeaderRows(R.fixReportFieldNames(R.fixReportRowNumbers(fixed), reports, request), reports), request));
+    return window.EVENT_CODE_FIX.fixAsyncForEach(window.EVENT_CODE_FIX.fixFixedConditionInput(R.fixReportHeaderRows(R.fixFixedTaxClass(R.fixReportFieldNames(R.fixReportRowNumbers(fixed), reports, request), reports, getProjectData().tables || [], request), reports), request));
 }
 
 // AI生成コード（1行べた書き・インデント不揃い等）をPrettier(bun側)で整形する。

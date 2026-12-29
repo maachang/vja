@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields } from "./report-code-check";
+import { findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, findMissingFilter, fixFixedTaxClass } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -105,5 +105,47 @@ describe("税区分・差し込みと列の取り違え・作り物の行（2026
         expect(removeInventedReportFields(c, "", "件数も入れたい")).toBe(c);
         const k = B + 'doc.field("件数", vja.const.N);\ndoc.field("請求先", vja.util.today());';
         expect(removeInventedReportFields(k, "", "印刷したい")).toBe(k);
+    });
+});
+
+describe("findMissingFilter（依頼文の絞り込みの条件の漏れ）", () => {
+    const code = (sql: string, more = "") => 'const d = await vja.report.begin("請求書");\nconst rows = await vja.db.query("' + sql + '");\n' + more;
+    const f = (c: string, req: string) => findMissingFilter(c, req, ["分類", "数量"], ["請求書"], ["請求先"]).map((x) => x.line);
+    const all = "SELECT * FROM orders";
+    test("条件が依頼文にあるのに、全件を取得していれば指摘する", () => {
+        for (const t of ["佐藤工業の注文だけ印刷したい", "ペン以外の注文を印刷したい", "分類がAの商品を印刷したい", "数量が3以上の注文を印刷したい"]) expect(f(code(all), t)).toEqual([2]);
+        expect(f(code(all, 'd.field("請求先", "山田商店");'), "山田商店の注文を請求書にする。請求先は山田商店")).toEqual([2]);
+        // 差し込みを入れ忘れたコードでも、依頼文から分かる
+        expect(f(code(all), "山田商店の注文を明細に入れて、請求先も山田商店にする")).toEqual([2]);
+        expect(f(code(all, 'await vja.db.execute("DELETE FROM items WHERE category = ?", ["A"]);'), "分類がAの商品を印刷して消したい")).toEqual([2]);
+    });
+    test("条件の無い依頼・帳票そのものに付く「だけ」・絞り込んでいるコードは指摘しない", () => {
+        expect(f(code(all, 'd.field("請求先", "山田商店");'), "注文の全件を印刷したい。請求先は山田商店")).toEqual([]);
+        for (const t of ["請求書だけ作りたい", "PDFのみ作りたい", "請求書のPDFを1つだけ作りたい", "請求先は取引先の入力欄の値にする", "数量の多い順に印刷したい"]) expect(f(code(all), t)).toEqual([]);
+        const t = "分類がAの商品だけ印刷したい";
+        expect(f(code(all + " WHERE category = ?"), t)).toEqual([]);
+        expect(f(code(all, 'rows.filter((r) => r.category === "A");'), t)).toEqual([]);
+        expect(f(code(all, 'for (const r of rows) { if (r.category === "A") g(r); }'), t)).toEqual([]);
+        expect(f('const rows = vja.widget.get("grid");', t)).toEqual([]);
+    });
+});
+
+describe("fixFixedTaxClass（全行に同じ税区分を入れるコード）", () => {
+    const defs = (n: number): any => [{ name: "請求書", pages: [{ kind: "list", tables: [{ name: "明細", columns: [{ key: "品名" }], tax: { classes: ["標準10%", "軽減8%"].slice(0, n).map((name) => ({ name })) } }] }] }];
+    const tables = [{ name: "orders", columns: [{ name: "item_name" }, { name: "tax_class", labelJa: "税区分" }] }];
+    const code = (tax: string, sql = "SELECT * FROM orders") => 'const d = await vja.report.begin("請求書");\nconst rows = await vja.db.query("' + sql + '");\nrows.forEach((x, i) => {\n    d.cell("明細", i, "品名", x.item_name);\n    d.cell("明細", i, "tax", ' + tax + ");\n});";
+    const f = (c: string, req = "印刷したい", n = 2, tb: any = tables) => fixFixedTaxClass(c, defs(n), tb, req);
+    test("行の税区分の列を渡す形に直す", () => {
+        expect(f(code('"標準10%"'))).toBe(code("x.tax_class"));
+        expect(f(code("'軽減8%'", "SELECT item_name, tax_class FROM orders"))).toBe(code("x.tax_class", "SELECT item_name, tax_class FROM orders"));
+    });
+    test("固定を頼まれた・列が無い・取得していない・区分が1つの時は変えない", () => {
+        const c = code('"標準10%"');
+        expect(f(c, "税区分は標準10%にする")).toBe(c);
+        expect(f(c, "印刷したい", 1)).toBe(c);
+        expect(f(c, "印刷したい", 2, [{ name: "orders", columns: [{ name: "item_name" }] }])).toBe(c);
+        const s = code('"標準10%"', "SELECT item_name FROM orders");
+        expect(f(s)).toBe(s);
+        expect(f(code("x.tax_class"))).toBe(code("x.tax_class"));
     });
 });
