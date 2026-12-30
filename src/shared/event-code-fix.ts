@@ -96,3 +96,55 @@ export const fixFixedConditionInput = (code: string, request: string, yamlText =
     });
     return guards.reduce((s, e) => s.replace(new RegExp(`^[ \\t]*if\\s*\\(\\s*!${e}\\s*\\)\\s*\\{[^{}]*\\breturn\\b[^{}]*\\}[ \\t]*\\n?`, "gm"), ""), out);
 };
+
+// 「単価が200以上」を price > 200 と書く等、境目の値を含む・含まないの取り違えを直す（2026-12-30）。
+// ちょうど200の行が、エラーも無く抜ける・余計に載るため。7Bは、同じ手順でも前後の文しだいで「以上」を > と書く。
+// text=依頼文・YAML・追加指示。「200以上」「200未満」なら境目の200は大きい側（>= と <）、「200以下」「200より大きい」なら小さい側（<= と >）。
+// 両方の書き方がある値（依頼文とYAMLが食い違う時や、手順を人が書き直した時も）は、どちらが正しいか決まらないので触らない。
+// 「1件以上」等の件数と、「1万円以上」等の漢数字の付く値も対象外。直すのは、JSの比較（.length と for の行を除く）と、SQLの 列 > 200 ／ 列 > ?（値が数字に決まる時）
+export const fixBoundaryCompare = (code: string, text: string): string => {
+    const src = text.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/(\d),(?=\d{3}(?!\d))/g, "$1");
+    const upper = new Map<number, boolean | null>(); // 値 → 境目が大きい側か（null=両方の書き方がある）
+    for (const m of src.matchAll(/(?<![\d.])(\d+(?:\.\d+)?)["'」』]?\s*(?![件行万千百億])[^\s\d、。,.「」以未よを超]{0,3}?["'」』]?\s*(以上|以下|未満|を?超え|より[ 　も]*(?:大き|多|高|上|小さ|少な|安|低|下))/g)) {
+        const up = /以上|未満|小さ|少な|安|低|より.*下/.test(m[2]), n = Number(m[1]);
+        upper.set(n, upper.has(n) && upper.get(n) !== up ? null : up);
+    }
+    if (upper.size === 0) return code;
+    const fixOp = (op: string, n: number): string => {
+        const up = upper.get(n);
+        return up === undefined || up === null ? op : op[0] === ">" ? (up ? ">=" : ">") : (up ? "<" : "<=");
+    };
+    const edits: { at: number; len: number; op: string }[] = [];
+    const push = (at: number, op: string, n: number) => { const to = fixOp(op, n); if (to !== op) edits.push({ at, len: op.length, op: to }); };
+    const LIT = /([\w$)\]]\s*)([<>]=?)(\s*)(\d+(?:\.\d+)?)(?![\w.])/g;
+    // JSの比較。文字列・コメントの中（<b>200</b> 等）は見ない
+    const b = blank(code);
+    for (const m of b.matchAll(LIT)) {
+        const line = b.slice(b.lastIndexOf("\n", m.index) + 1, m.index! + m[1].length);
+        if (!/\.length\s*$/.test(line) && !/\bfor\s*\(/.test(line)) push(m.index! + m[1].length, m[2], Number(m[4]));
+    }
+    // 1度だけ値を入れた変数の中身
+    const valueOf = (v: string): string | undefined => {
+        const e = v.replace(/\$/g, "\\$&"), sets = [...b.matchAll(new RegExp(`(?<![\\w$.])${e}\\s*(?:=(?![=>])|[-+*/]=|\\+\\+|--|\\.(?:push|unshift|splice)\\b|\\[[^\\]]*\\]\\s*=(?!=))`, "g"))];
+        return sets.length === 1 && sets[0][0].endsWith("=") ? code.slice(sets[0].index! + sets[0][0].length).trimStart() : undefined;
+    };
+    // SQL
+    for (const m of code.matchAll(/(["'`])\s*(?:SELECT|UPDATE|DELETE)\b(?:\\[\s\S]|(?!\1)[^\\])*\1/gi)) {
+        const sql = m[0], at = m.index!;
+        for (const x of sql.matchAll(LIT)) push(at + x.index! + x[1].length, x[2], Number(x[4]));
+        const marks = [...sql.matchAll(/([<>]=?)?(\s*)\?/g)];
+        if (!marks.some((x) => x[1])) continue;
+        // SQLを直接か変数で渡している呼び出しの、2つ目の引数
+        const name = code.slice(0, at).match(/([\w$]+)\s*=\s*$/)?.[1];
+        const after = code.slice(at + sql.length).match(/^\s*,\s*([\s\S]*)/)?.[1]
+            ?? (name && valueOf(name)?.startsWith(sql) ? code.match(new RegExp(`\\.(?:query|execute)\\s*\\(\\s*${name.replace(/\$/g, "\\$&")}\\s*,\\s*([\\s\\S]*)`))?.[1] : undefined);
+        const v = after?.match(/^([A-Za-z_$][\w$]*)\s*[,)]/)?.[1];
+        const list = (v ? valueOf(v) : after)?.match(/^\[([^[\](){}]*)\]/)?.[1].split(",").map((s) => s.trim()).filter(Boolean);
+        if (list?.length !== marks.length) continue;
+        marks.forEach((x, i) => {
+            const num = (/^[A-Za-z_$][\w$]*$/.test(list[i]) ? valueOf(list[i]) || "" : list[i] + ";").match(/^(["']?)(\d+(?:\.\d+)?)\1\s*(?:[;\n]|$)/)?.[2];
+            if (x[1] && num) push(at + x.index!, x[1], Number(num));
+        });
+    }
+    return edits.sort((p, q) => q.at - p.at).reduce((s, e) => s.slice(0, e.at) + e.op + s.slice(e.at + e.len), code);
+};

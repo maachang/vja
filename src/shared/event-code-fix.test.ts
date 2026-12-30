@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fixAsyncForEach, fixFixedConditionInput, fixGridArrayAccess, fixReportRowNumbers } from "./event-code-fix";
+import { fixAsyncForEach, fixBoundaryCompare, fixFixedConditionInput, fixGridArrayAccess, fixReportRowNumbers } from "./event-code-fix";
 
 describe("fixAsyncForEach（終わりを待たない forEach を for...of にする）", () => {
     test("添字あり・なし・入れ子・文字列の中のかっこ", () => {
@@ -61,5 +61,27 @@ describe("fixFixedConditionInput（固定の条件なのに入力欄を読む）
         const d = 'var c = vja.widget.get("x");\nif (c === "A") f(1); else if (c === "B") f(2);\nawait vja.db.query(sql, [c]);';
         const e = 'var c = vja.widget.get("x");\nif (c === "B") f(1);\nawait vja.db.query(sql, []);';
         for (const k of [d, e]) expect(fixFixedConditionInput(k, "分類がAかBの商品")).toBe(k);
+    });
+});
+
+describe("fixBoundaryCompare（「200以上」を > 200 と書く）", () => {
+    const Q = (op: string, p = "[200]") => `var sql = "SELECT * FROM orders WHERE price ${op} ?";\nvar params = ${p};\nvar rows = await vja.db.query(sql, params);`;
+    test("SQLの ? に渡す値（変数・直接・数字の変数・文字の数字・複数）", () => {
+        expect(fixBoundaryCompare(Q(">"), "単価が200以上の注文")).toBe(Q(">="));
+        expect(fixBoundaryCompare(Q("<="), "単価が200円未満の注文")).toBe(Q("<"));
+        expect(fixBoundaryCompare(Q("<"), "単価が２００円以下の注文")).toBe(Q("<="));
+        for (const t of ["単価が200より大きい", "単価が200円を超える", "数量が200個より多い", "price が「200」より大きい"]) expect(fixBoundaryCompare(Q(">="), t)).toBe(Q(">"));
+        expect(fixBoundaryCompare('const rows = await vja.db.query("SELECT * FROM a WHERE c = ? AND p > ? AND p <= ?", [c, 1000, "3000"]);', "1,000円以上3000円未満")).toBe('const rows = await vja.db.query("SELECT * FROM a WHERE c = ? AND p >= ? AND p < ?", [c, 1000, "3000"]);');
+        expect(fixBoundaryCompare('const min = 200;\nawait vja.db.query("SELECT * FROM a WHERE p > ?", [min]);', "200以上")).toBe('const min = 200;\nawait vja.db.query("SELECT * FROM a WHERE p >= ?", [min]);');
+    });
+    test("SQLに直接書いた値と、JSの比較", () => {
+        expect(fixBoundaryCompare('await vja.db.query("SELECT * FROM a WHERE p > 200");', "200以上")).toBe('await vja.db.query("SELECT * FROM a WHERE p >= 200");');
+        expect(fixBoundaryCompare("const a = rows.filter((x) => x.price > 200);\nif (Number(r.price) <= 200) f();", "200以上")).toBe("const a = rows.filter((x) => x.price >= 200);\nif (Number(r.price) < 200) f();");
+    });
+    test("正しいもの・依頼と手順が食い違うもの・件数・文字列の中・値が決まらないものは変えない", () => {
+        expect(fixBoundaryCompare(Q(">="), "200以上")).toBe(Q(">="));
+        expect(fixBoundaryCompare(Q(">"), "200より大きい\n- price が「200」以上のレコードを取得する")).toBe(Q(">"));
+        for (const [c, t] of [[Q(">"), "200の注文"], [Q(">"), "300以上"], [Q(">", "[v]"), "200以上"], [Q(">", "[200, 1]"), "200以上"], ["if (rows.length > 1) f();", "1以上"], ["if (n > 1) f();", "1件以上あれば"], ["if (n > 1) f();", "1万円以上"],
+            ['s = "<b>200</b>";', "200以上"], ["for (let i = 0; i <= 200; i++) f(i);", "200以上"], ["const f = (x) => 200;", "200以上"], ["let n = 200;\nn += 1;\nawait vja.db.query(\"SELECT * FROM a WHERE p > ?\", [n]);", "200以上"]]) expect(fixBoundaryCompare(c, t)).toBe(c);
     });
 });
