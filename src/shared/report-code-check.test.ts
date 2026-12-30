@@ -57,10 +57,16 @@ describe("見出しをデータとして書く・作り物の差し込み（2026
         for (const v of ["分類", "商品名"]) expect(findReportCodeIssues(B + `doc.cell("明細", 0, "name", "${v}");`, [def]).map((x) => x.line)).toEqual([2]);
         expect(findReportCodeIssues(B + 'doc.cell("明細", 0, "name", "りんご");\ndoc.cell("明細", 0, "分類", x.分類);', [def])).toEqual([]);
     });
+    const H = 'doc.cell("明細", 0, "name", "商品名");\ndoc.cell("明細", 0, "分類", "分類");\n', D = (n: string) => `for (var i = 0; i < a.length; i++) {\n  doc.cell("明細", ${n}, "name", a[i].name);\n}`;
     test("見出しの行と +1 をまとめて直す。ほかの書き込みが混ざる時は変えない", () => {
-        const H = 'doc.cell("明細", 0, "name", "商品名");\ndoc.cell("明細", 0, "分類", "分類");\n', D = (n: string) => `for (var i = 0; i < a.length; i++) {\n  doc.cell("明細", ${n}, "name", a[i].name);\n}`;
         expect(fixReportHeaderRows(B + H + D("i + 1"), [def])).toBe(B + D("i"));
         for (const c of [B + H + D("i"), B + D("i + 1"), B + H + D("i + 1") + '\ndoc.cell("明細", 9, "name", total);']) expect(fixReportHeaderRows(c, [def])).toBe(c);
+    });
+    test("0行目に空の文字を書いている時も、その行を消して詰める。空の行を頼まれた時は変えない", () => {
+        const c = B + H.replace(/(,\s*)(["'])[^"']*\2(\s*\))/g, '$1""$3') + D("i + 1");
+        expect(c).toContain('""');
+        expect(fixReportHeaderRows(c, [def])).toBe(B + D("i"));
+        expect(fixReportHeaderRows(c, [def], "先頭に空の行を入れて印刷")).toBe(c);
     });
     test("根拠の無い文字だけの差し込みを取り除く", () => {
         const c = B + 'doc.field("作成者", "ユーザー名");\nf();';
@@ -183,5 +189,15 @@ describe("findMissingFilter（「AとBの注文」・除くはずの値の取得
         expect(f(code(" WHERE item_name = ?", ', ["ペン"]'), "「ペン」以外の注文").length).toBe(1);
         expect(f(code(" WHERE tax_class != ?", ', ["軽減8%"]'), t)).toEqual([]);
         expect(f(code(" WHERE tax_class = ?", ', ["標準10%"]') + '\nif (x.tax_class === "軽減8%") d.cell("明細", i, "tax", "軽減8%");', t)).toEqual([]);
+    });
+});
+
+describe("findMissingFilter（「山田商店の注文が1件も無い時は」）", () => {
+    const f = (t: string) => findMissingFilter('const d = await vja.report.begin("納品書");\nconst rows = await vja.db.query("SELECT * FROM orders");', t, ["取引先", "品名"], ["納品書"], ["宛先"]);
+    test("絞り込みが無ければ指摘する", () => {
+        for (const t of ["山田商店の注文が1件も無い時は終わる。あれば納品書をPDFにする", "まず確認し、佐藤工業の注文がなければ終わる"]) expect(f(t).length).toBe(1);
+    });
+    test("値とは限らない言葉は指摘しない", () => {
+        for (const t of ["対象の注文が無い時は終わる", "今日の注文がなければ終わる", "注文の明細が無ければ終わる", "取引先の注文が無ければ終わる", "注文が1件も無い時は終わる"]) expect(f(t)).toEqual([]);
     });
 });

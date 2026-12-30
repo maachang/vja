@@ -88,6 +88,7 @@ export const findInventedReportRows = (code: string, source: string): ReportCode
 //  ① 〜だけ／のみ／以外／を除いて／と同じ（帳票・PDF・印刷と、「1つだけ」等の個数に付くものは除く） ② 列の日本語名＋「がAの」「が3以上」
 //  ③ 差し込みに入れる文字＋「の」（請求先に入れた「山田商店」と「山田商店の注文」）
 //  ④ 「AとBの注文」「AとBを載せた」（A・Bが列や項目の名前の時は除く。「数量と単価の積」「名前と金額を載せた」）
+//  ⑤ 「山田商店の注文が1件も無い時は」（「対象の注文」「今日の注文」「一覧の行」等、値とは限らない言葉は除く）
 // 条件があっても、「〜を除いて」「〜以外」で除くはずの値を、取得する値に入れているもの（IN ('標準10%', '軽減8%')）も指摘する
 export const findMissingFilter = (code: string, request: string, columnLabels: string[], reportNames: string[], fieldNames: string[] = []): ReportCodeIssue[] => {
     const select = code.search(/\bSELECT\b/i);
@@ -116,7 +117,9 @@ export const findMissingFilter = (code: string, request: string, columnLabels: s
     const pair = [...request.matchAll(/(?<=^|[、。\s])「?([^\s、。「」とを]+)」?と「?([^\s、。「」とを]{1,2}[^\s、。「」とをのにはがで]*)」?(の[^\s、。をでにがは]{1,8}|(?:だけ)?を(?:載せ|入れ|印刷|出力))/g)]
         .map((m) => ({ a: m[1].replace(/^[^にはで]{2,}?(?:には|では|に|は|で)(?=.)/, ""), b: m[2], tail: m[3] })).find((x) => !notValue(x.a) && !notValue(x.b));
     if (pair && !only && !label) return [{ line: lineOf(code, select), message: `依頼文の「${pair.a}と${pair.b}${pair.tail}」の条件がSQLに無く、全件を取得しています。SELECT に WHERE 列 IN (?, ?) を足し、値に「${pair.a}」と「${pair.b}」を渡して、その行だけを取得してください` }];
-    const found = (only || label || literal)?.[0];
+    const none = [...request.matchAll(/(?<=^|[、。\s])「?([^\s、。「」の]{2,})」?の[^\s、。「」のをに]{1,6}(?=が(?:[1１一]件も|[1１一ひと]つも)?(?:無|な[いけ]))/g)]
+        .find((m) => !notValue(m[1]) && !/^(?:対象|該当|条件|指定|選択|登録|今日|本日|昨日|今月|先月|今年|全|すべて|画面|入力|注文|商品|顧客|取引|売上|在庫|データ|帳票|表)/.test(m[1]));
+    const found = (only || label || literal || none)?.[0];
     return found ? [{ line: lineOf(code, select), message: `依頼文にある絞り込みの条件（「${found}」）がSQLに無く、全件を取得しています。SELECT に WHERE を足して、条件に合う行だけを取得してください` }] : [];
 };
 
@@ -197,8 +200,10 @@ export const fixReportFieldNames = (code: string, defs: ReportDef[], request: st
 };
 
 // 見出しの文字を0行目に書き、データを i + 1 行目から入れているコードを、見出しを消して i 行目からに直す（2026-12-28）。
-// その表への書き込みが「見出し」か「変数 + 1」だけの時に限る（それ以外は findReportCodeIssues の指摘に任せる）
-export const fixReportHeaderRows = (code: string, defs: ReportDef[]): string => {
+// その表への書き込みが「見出し」か「変数 + 1」だけの時に限る（それ以外は findReportCodeIssues の指摘に任せる）。
+// 0行目に空の文字を書いている時（明細の先頭に空の行が入る）も同じ（2026-12-29）。依頼文が空の行を頼んでいる時は変えない
+export const fixReportHeaderRows = (code: string, defs: ReportDef[], request = ""): string => {
+    const blankAsked = /空行|空の行|空白の?行|行(?:目)?を?(?:空け|あけ|空に)/.test(request);
     const docs = new Map([...code.matchAll(/(\w+)\s*=\s*await\s+vja\.report\.begin\s*\(\s*(["'`])((?:(?!\2).)*)\2/g)].map((m) => [m[1], m[3]]));
     let out = code;
     for (const [doc, rep] of docs) for (const t of defs.find((d) => d.name === rep)?.pages?.flatMap((p) => tablesOf(p)) || []) {
@@ -207,7 +212,7 @@ export const fixReportHeaderRows = (code: string, defs: ReportDef[]): string => 
             const m = l.match(/^\s*(\w+)\.cell\s*\(\s*(["'`])((?:(?!\2).)*)\2\s*,\s*([^,]+?)\s*,/);
             if (!m || m[1] !== doc || m[3] !== t.name) return { l, kind: new RegExp("\\b" + doc + "\\.(?:cell|row)\\s*\\(\\s*[\"'`]").test(l) && l.includes(t.name) ? "other" : "" };
             const v = l.match(/,\s*(["'`])((?:(?!\1).)*)\1\s*\)\s*;?\s*$/);
-            return { l, kind: m[4] === "0" && v && names.includes(v[2]) ? "head" : /^\w+\s*\+\s*1$/.test(m[4]) ? "data" : "other" };
+            return { l, kind: m[4] === "0" && v && (names.includes(v[2]) || (v[2] === "" && !blankAsked)) ? "head" : /^\w+\s*\+\s*1$/.test(m[4]) ? "data" : "other" };
         });
         if (!lines.some((x) => x.kind === "head") || !lines.some((x) => x.kind === "data") || lines.some((x) => x.kind === "other")) continue;
         out = lines.filter((x) => x.kind !== "head").map((x) => (x.kind === "data" ? x.l.replace(/(,\s*\w+)\s*\+\s*1(?=\s*,)/, "$1") : x.l)).join("\n");

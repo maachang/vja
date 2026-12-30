@@ -283,6 +283,16 @@ describe("fixTaxClassValue（税区分の条件の値を、帳票の税区分名
         expect(f("税区分が「軽減税率」")).toBe(y("税区分が「軽減8%」"));
         expect(f("tax_class が「8%」")).toBe(y("tax_class が「軽減8%」"));
     });
+    it("両方の税区分を除く手順は、依頼文が除く方だけにする", () => {
+        const b = y("tax_class が「標準10%」または「軽減8%」でない"), h = (t: string, s = b) => g.fixTaxClassValue(s, defs("標準10%", "軽減8%"), tb, t);
+        for (const t of ["軽減税率以外の注文を請求書にする", "軽減税率の注文を除いて印刷"]) expect(h(t)).toBe(y("tax_class が「軽減8%」以外"));
+        expect(h("標準税率以外の注文", y("tax_class が「標準」と「軽減」以外"))).toBe(y("tax_class が「標準10%」以外"));
+        for (const t of ["注文を請求書にする", "ペン以外の注文"]) expect(h(t)).toBe(b);
+        const want = y("tax_class が「軽減8%」以外"), only = y("tax_class が「軽減8%」"), std = y("tax_class が「標準10%」");
+        for (const t of ["軽減税率の注文を抜いた請求書", "軽減税率でない注文", "8%の税率以外の注文。請求先は「御中」ではなく「各位」", "請求書に軽減税率以外を載せる"]) { expect(h(t, only)).toBe(want); expect(h(t, y("tax_class が「標準10%」以外"))).toBe(want); expect(h(t, std)).toBe(std); expect(h(t, want)).toBe(want); }
+        for (const t of ["軽減税率の注文だけ", "標準税率と軽減税率以外の注文", "ペンを除いた軽減税率の注文"]) expect(h(t, only)).toBe(only);
+        expect(h("軽減税率以外の注文", y("tax_class が「標準10%」または「軽減8%」"))).toBe(want);
+    });
     it("正しい名前・1つに決まらない・別の列・税区分の無い帳票は変えない", () => {
         for (const c of ["tax_class が「標準10%」", "tax_class が「課税」", "tax_class が「0%」", "item_name が「標準」"]) expect(f(c)).toBe(y(c));
         expect(f("tax_class が「標準」", defs("標準10%", "標準8%"))).toBe(y("tax_class が「標準」"));
