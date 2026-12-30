@@ -137,6 +137,36 @@ export const fixBoundaryWords = (yamlText: string, request: string): string => {
     });
 };
 
+// 1度だけ値を入れた変数の、中身が始まる位置（別の値を入れ直す・足す変数は -1）
+const valueAt = (code: string, b: string, v: string): number => {
+    const e = v.replace(/\$/g, "\\$&"), sets = [...b.matchAll(new RegExp(`(?<![\\w$.])${e}\\s*(?:=(?![=>])|[-+*/]=|\\+\\+|--|\\.(?:push|unshift|splice)\\b|\\[[^\\]]*\\]\\s*=(?!=))`, "g"))];
+    if (sets.length !== 1 || !sets[0][0].endsWith("=")) return -1;
+    const at = sets[0].index! + sets[0][0].length;
+    return at + code.slice(at).search(/\S|$/);
+};
+type SqlUse = { sql: string; at: number; list?: { at: number; text: string; items: string[]; name?: string } };
+// コードの中のSQLの文字列と、一緒に渡している値の配列（query・execute へ、SQLと値を直接か変数で渡しているもの）
+const sqlUses = (code: string, b: string): SqlUse[] => [...code.matchAll(/(["'`])\s*(?:SELECT|UPDATE|DELETE)\b(?:\\[\s\S]|(?!\1)[^\\])*\1/gi)].map((m) => {
+    const sql = m[0], at = m.index!, end = at + sql.length;
+    let arg = -1; // 2つ目の引数の位置
+    const direct = code.slice(end).match(/^\s*,\s*/), name = code.slice(0, at).match(/([\w$]+)\s*=\s*$/)?.[1];
+    if (direct) arg = end + direct[0].length;
+    else if (name && valueAt(code, b, name) === at) {
+        const call = code.match(new RegExp(`\\.(?:query|execute)\\s*\\(\\s*${name.replace(/\$/g, "\\$&")}\\s*,\\s*`));
+        if (call) arg = call.index! + call[0].length;
+    }
+    if (arg < 0) return { sql, at };
+    const v = code.slice(arg).match(/^([A-Za-z_$][\w$]*)\s*[,)]/)?.[1], from = v ? valueAt(code, b, v) : arg;
+    const list = from < 0 ? null : code.slice(from).match(/^\[([^[\](){}]*)\]/);
+    return list ? { sql, at, list: { at: from, text: list[0], items: list[1].split(",").map((s) => s.trim()).filter(Boolean), name: v } } : { sql, at };
+});
+// 値の配列の1つが、決まった数字・文字ならその中身（変数なら、1度だけ入れた値を見る）
+const literalOf = (code: string, b: string, item: string): string | undefined => {
+    const at = /^[A-Za-z_$][\w$]*$/.test(item) ? valueAt(code, b, item) : -1;
+    const m = (at >= 0 ? code.slice(at) : item + ";").match(/^(?:(["'])((?:(?!\1)[^\\\n])*)\1|(\d+(?:\.\d+)?))\s*(?:[;\n]|$)/);
+    return m ? m[2] ?? m[3] : undefined;
+};
+
 // 「単価が200以上」を price > 200 と書く等、境目の値を含む・含まないの取り違えを直す（2026-12-30）。
 // ちょうど200の行が、エラーも無く抜ける・余計に載るため。7Bは、同じ手順でも前後の文しだいで「以上」を > と書く。
 // text=依頼文・YAML・追加指示。「200以上」「200未満」なら境目の200は大きい側（>= と <）、「200以下」「200より大きい」なら小さい側（<= と >）。
@@ -158,14 +188,8 @@ export const fixBoundaryCompare = (code: string, text: string): string => {
         const line = b.slice(b.lastIndexOf("\n", m.index) + 1, m.index! + m[1].length);
         if (!/\.length\s*$/.test(line) && !/\bfor\s*\(/.test(line)) push(m.index! + m[1].length, m[2], Number(m[4]));
     }
-    // 1度だけ値を入れた変数の中身
-    const valueOf = (v: string): string | undefined => {
-        const e = v.replace(/\$/g, "\\$&"), sets = [...b.matchAll(new RegExp(`(?<![\\w$.])${e}\\s*(?:=(?![=>])|[-+*/]=|\\+\\+|--|\\.(?:push|unshift|splice)\\b|\\[[^\\]]*\\]\\s*=(?!=))`, "g"))];
-        return sets.length === 1 && sets[0][0].endsWith("=") ? code.slice(sets[0].index! + sets[0][0].length).trimStart() : undefined;
-    };
     // SQL
-    for (const m of code.matchAll(/(["'`])\s*(?:SELECT|UPDATE|DELETE)\b(?:\\[\s\S]|(?!\1)[^\\])*\1/gi)) {
-        const sql = m[0], at = m.index!;
+    for (const { sql, at, list } of sqlUses(code, b)) {
         for (const x of sql.matchAll(LIT)) push(at + x.index! + x[1].length, x[2], Number(x[4]));
         // 列 BETWEEN 100 AND 200 は両端を含む。含まない端がある時だけ、列 > 100 AND 列 <= 200 の形にする
         const between = (x: RegExpMatchArray, lo?: number, hi?: number) => {
@@ -176,17 +200,8 @@ export const fixBoundaryCompare = (code: string, text: string): string => {
         for (const x of ranges) if (x[2] !== "?" && x[3] !== "?") between(x, Number(x[2]), Number(x[3]));
         const marks = [...sql.matchAll(/([<>]=?)?(\s*)\?/g)];
         if (!marks.some((x) => x[1]) && !ranges.some((x) => x[2] === "?" && x[3] === "?")) continue;
-        // SQLを直接か変数で渡している呼び出しの、2つ目の引数
-        const name = code.slice(0, at).match(/([\w$]+)\s*=\s*$/)?.[1];
-        const after = code.slice(at + sql.length).match(/^\s*,\s*([\s\S]*)/)?.[1]
-            ?? (name && valueOf(name)?.startsWith(sql) ? code.match(new RegExp(`\\.(?:query|execute)\\s*\\(\\s*${name.replace(/\$/g, "\\$&")}\\s*,\\s*([\\s\\S]*)`))?.[1] : undefined);
-        const v = after?.match(/^([A-Za-z_$][\w$]*)\s*[,)]/)?.[1];
-        const list = (v ? valueOf(v) : after)?.match(/^\[([^[\](){}]*)\]/)?.[1].split(",").map((s) => s.trim()).filter(Boolean);
-        if (list?.length !== marks.length) continue;
-        const nums = list.map((_, i) => {
-            const num = (/^[A-Za-z_$][\w$]*$/.test(list[i]) ? valueOf(list[i]) || "" : list[i] + ";").match(/^(["']?)(\d+(?:\.\d+)?)\1\s*(?:[;\n]|$)/)?.[2];
-            return num ? Number(num) : undefined;
-        });
+        if (list?.items.length !== marks.length) continue;
+        const nums = list.items.map((x) => { const v = literalOf(code, b, x); return v !== undefined && /^\d+(?:\.\d+)?$/.test(v) ? Number(v) : undefined; });
         marks.forEach((x, i) => { if (x[1] && nums[i] !== undefined) push(at + x.index!, x[1], nums[i]!); });
         for (const x of ranges) if (x[2] === "?" && x[3] === "?") {
             const k = (sql.slice(0, x.index).match(/\?/g) || []).length;
@@ -260,4 +275,21 @@ export const fixSkippedReportRows = (code: string, request = ""): string => {
         }
     }
     return out;
+};
+
+// SQLへ値を直接書いたのに、渡す値の配列にも残っているもの（"… customer = '山田商店' AND qty >= ?" に ["山田商店", 3]）から、
+// 余った値を外す（2026-12-30）。数が合わず、必ずエラーで止まるため。余りの数と、SQLに直接書かれた値の数がちょうど合う時だけ
+export const fixExtraSqlParams = (code: string): string => {
+    const b = blank(code), edits: { at: number; len: number; to: string }[] = [];
+    for (const { sql, list } of sqlUses(code, b)) {
+        if (!list || (list.name && (b.match(new RegExp(`(?<![\\w$.])${list.name.replace(/\$/g, "\\$&")}(?![\\w$])`, "g")) || []).length !== 2)) continue;
+        const inner = sql.slice(1, -1), marks = inner.replace(/'[^']*'|"[^"]*"/g, "").split("?").length - 1;
+        const extra = list.items.filter((x) => {
+            const v = literalOf(code, b, x);
+            return v !== undefined && v !== "" && (/^\d/.test(v) && !/["']/.test(x) ? new RegExp(`[=<>]\\s*${v.replace(".", "\\.")}(?![\\w.])`).test(inner) : inner.includes(`'${v}'`) || inner.includes(`"${v}"`));
+        });
+        if (list.items.length <= marks || list.items.length - extra.length !== marks) continue;
+        edits.push({ at: list.at, len: list.text.length, to: `[${list.items.filter((x) => !extra.includes(x)).join(", ")}]` });
+    }
+    return edits.sort((p, q) => q.at - p.at).reduce((s, e) => s.slice(0, e.at) + e.to + s.slice(e.at + e.len), code);
 };

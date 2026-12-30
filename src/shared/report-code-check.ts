@@ -285,3 +285,22 @@ export const removeInventedCondition = (yamlText: string, request: string, colum
     const digits = request.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
     return yamlText.replace(/^([ \t]*-[ \t]*["']?\S+[ \t]*テーブル)から、[^\s、。「」]+[ \t]*[がは][ \t]*「(\d+)」[ \t]*の?[ \t]*(?:レコード|行)を(.*取得する)/gm, (all, head, n, tail) => (new RegExp(`(?<!\\d)${n}(?!\\d)`).test(digits) ? all : `${head}の全件を${tail}`));
 };
+
+// 計算で出る値（合計・消費税等）を、帳票に無い差し込みへ書いている行を取り除く（2026-12-30）。必ずエラーで止まり、PDFができないため。
+// 帳票の表が自動で計算する差し込み（「明細_sum_all」等）へ書いている行も同じ。依頼文が合計等を頼んでいる時は、黙って消さずに
+// findReportCodeIssues の指摘に任せる。「客先」等、ほかの差し込みの取り違えかもしれない名前も触らない
+export const removeUnknownTotalFields = (code: string, defs: ReportDef[], request: string): string => {
+    const total = /合計|小計|総額|総計|税額|消費税/;
+    let out = code;
+    for (const b of code.matchAll(/(\w+)\s*=\s*await\s+vja\.report\.begin\s*\(\s*(["'`])((?:(?!\2).)*)\2/g)) {
+        const def = defs.find((d) => d.name === b[3]);
+        if (!def) continue;
+        const sc = buildReportSchema(def);
+        out = out.split("\n").filter((l) => {
+            const m = l.replace(/\/\/.*$/, "").match(/^\s*(\w+)\.field\s*\(\s*(["'`])((?:(?!\2).)*)\2\s*,[^;]*\)\s*;?\s*$/);
+            if (!m || m[1] !== b[1]) return true;
+            return !((sc.computed || []).includes(m[3]) || (!sc.fields.includes(m[3]) && total.test(m[3]) && !total.test(request)));
+        }).join("\n");
+    }
+    return out;
+};

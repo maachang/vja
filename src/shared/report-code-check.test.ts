@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asksSeparatePdfs, findDroppedConditions, removeInventedCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
+import { asksSeparatePdfs, findDroppedConditions, removeInventedCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -243,5 +243,16 @@ describe("removeInventedCondition（依頼文に無い数字の条件が、手�
     });
     test("依頼文にある数字・依頼文の条件が手順にある・条件を読み取れない依頼は変えない", () => {
         for (const [y, t] of [[Y("id が「1」の"), "山田商店の注文を。idは1"], [Y("active が「1」の", "  - 「山田商店」の行だけ残す\n"), "山田商店の注文を印刷"], [Y("active が「1」の"), "有効なものを印刷"], [Y("status が「済」の"), "山田商店の注文を印刷"]]) expect(fix(y, t)).toBe(y);
+    });
+});
+
+describe("removeUnknownTotalFields（帳票に無い合計へ書いて止まる）", () => {
+    const C = (l: string) => `const doc = await vja.report.begin("請求書");\nlet t = 0;\n${l}\nconst r = await doc.pdf();`;
+    test("帳票に無い合計等と、自動で計算される差し込みへ書く行を消す", () => {
+        for (const l of ['doc.field("金額合計", t);', "doc.field('消費税', Math.floor(t * 0.1)); // 追加", `doc.field("金額合計", t); // ⚠ doc.field('金額合計') の差し込みはありません`, 'doc.field("明細_sum_all", t);']) expect(removeUnknownTotalFields(C(l), [def()], "注文を印刷")).toBe(C("").replace("\n\n", "\n"));
+    });
+    test("依頼文が合計を頼んでいる・帳票にある・取り違えかもしれない名前・1行に別の文もある時は残す", () => {
+        expect(removeUnknownTotalFields(C('doc.field("金額合計", t);'), [def()], "合計も入れて印刷")).toBe(C('doc.field("金額合計", t);'));
+        for (const l of ['doc.field("客先", "A社");', 'doc.field("取引先", "A社");', 'doc.field("金額合計", t); f();', 'x.field("金額合計", t);']) expect(removeUnknownTotalFields(C(l), [def()], "注文を印刷")).toBe(C(l));
     });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fixAsyncForEach, fixBoundaryCompare, fixBoundaryWords, fixFixedConditionInput, fixGridArrayAccess, fixReportRowNumbers, fixSkippedReportRows } from "./event-code-fix";
+import { fixAsyncForEach, fixBoundaryCompare, fixBoundaryWords, fixExtraSqlParams, fixFixedConditionInput, fixGridArrayAccess, fixReportRowNumbers, fixSkippedReportRows } from "./event-code-fix";
 
 describe("fixAsyncForEach（終わりを待たない forEach を for...of にする）", () => {
     test("添字あり・なし・入れ子・文字列の中のかっこ", () => {
@@ -149,5 +149,22 @@ describe("fixSkippedReportRows（飛ばした行の番号が空き、明細に�
         for (const row of ['doc.size("明細")', "x.no", "x.id"]) { const c = B + `rows.forEach((x) => { doc.cell("明細", ${row}, "p", x.p); });`; expect(fixSkippedReportRows(c)).toBe(c); }
         const c = B + 'rows.forEach((x, i) => { if (x.p > 100) { doc.cell("明細", i, "p", x.p); } });';
         expect(fixSkippedReportRows(c, "100以下の行は空行にする")).toBe(c);
+    });
+});
+
+describe("fixExtraSqlParams（SQLに直接書いた値が、渡す値にも残る）", () => {
+    test("余った値を外す（変数・直接・数字・値が変数）", () => {
+        expect(fixExtraSqlParams(`const sql = "SELECT * FROM a WHERE c = '山田商店' AND q >= ?";\nconst params = ["山田商店", 3];\nconst rows = await vja.db.query(sql, params);`)).toContain("const params = [3];");
+        expect(fixExtraSqlParams(`await vja.db.query("SELECT * FROM a WHERE c = ? AND q >= 3", [c, 3]);`)).toContain(", [c]);");
+        expect(fixExtraSqlParams(`const n = "ペン";\nawait vja.db.query("SELECT * FROM a WHERE c != 'ペン'", [n]);`)).toContain(", []);");
+    });
+    test("数が合っている・余りが決まらない・値の配列を他でも使う時は変えない", () => {
+        for (const c of [
+            `await vja.db.query("SELECT * FROM a WHERE c = ? AND q >= ?", ["山田商店", 3]);`,
+            `await vja.db.query("SELECT * FROM a WHERE c = '山田商店' OR d = ?", ["山田商店"]);`,
+            `await vja.db.query("SELECT * FROM a WHERE q >= ?", ["山田商店", 3]);`,
+            `await vja.db.query("SELECT * FROM a WHERE c = '山田商店' AND q = ?", [c, 3]);`,
+            `const params = ["山田商店", 3];\nawait vja.db.query("SELECT * FROM a WHERE c = '山田商店' AND q >= ?", params);\nawait vja.db.query("SELECT * FROM b WHERE c = ? AND q = ?", params);`,
+        ]) expect(fixExtraSqlParams(c)).toBe(c);
     });
 });
