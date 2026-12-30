@@ -1230,7 +1230,12 @@ function _findReportCodeIssues(code, isAppEvent, evName, wid, opts) {
     }
     const defs = (getProjectData().reports || []).filter(r => names.includes(r.name));
     const formNames = (getProjectData().forms || []).map((f) => f.cfg?.name || f.cfg?.title);
-    return window.REPORT_AI.findReportCodeIssues(code, defs).concat(window.REPORT_AI.findInventedReportRows(code, opts.yamlText + "\n" + getEventField(wid, evName, "doc"))).concat(findMissingReportColumns(code, defs, _getTargetTablesForReport(wid, evName), getEventField(wid, evName, "doc"))).concat(findMissingReportFields(code, defs, getEventField(wid, evName, "doc"))).concat(window.REPORT_AI.findMissingFilter(code, getEventField(wid, evName, "doc") || "", _getTargetTablesForReport(wid, evName).flatMap((t) => (t.columns || []).map((c) => c.labelJa)), defs.map((r) => r.name), defs.flatMap((r) => (r.pages || []).flatMap((p) => p.items || [])).filter((it) => it.type === "field" && it.key).map((it) => it.key))).concat(findReportNavigations(code, defs.map((r) => r.name).filter((n) => !formNames.includes(n))));
+    // 絞り込みの条件が、1つも無いもの（findMissingFilter）と、一部だけ抜けたもの（findDroppedConditions）
+    const request = getEventField(wid, evName, "doc") || "", usedTables = _getTargetTablesForReport(wid, evName);
+    const labels = usedTables.flatMap((t) => (t.columns || []).map((c) => c.labelJa)), fields = defs.flatMap((r) => (r.pages || []).flatMap((p) => p.items || [])).filter((it) => it.type === "field" && it.key).map((it) => it.key);
+    const missing = window.REPORT_AI.findMissingFilter(code, request, labels, defs.map((r) => r.name), fields);
+    const filters = missing.length > 0 ? missing : window.REPORT_AI.findDroppedConditions(code, request, usedTables.flatMap((t) => t.columns || []), [...defs.map((r) => r.name), ...fields, ...usedTables.flatMap((t) => [t.name, t.description])]);
+    return window.REPORT_AI.findReportCodeIssues(code, defs).concat(window.REPORT_AI.findInventedReportRows(code, opts.yamlText + "\n" + getEventField(wid, evName, "doc"))).concat(findMissingReportColumns(code, defs, _getTargetTablesForReport(wid, evName), getEventField(wid, evName, "doc"))).concat(findMissingReportFields(code, defs, getEventField(wid, evName, "doc"))).concat(filters).concat(findReportNavigations(code, defs.map((r) => r.name).filter((n) => !formNames.includes(n))));
 }
 
 // このイベントの利用テーブルの定義

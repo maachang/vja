@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asksSeparatePdfs, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
+import { asksSeparatePdfs, findDroppedConditions, removeInventedCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -206,5 +206,42 @@ describe("asksSeparatePdfs（PDFを分ける依頼か）", () => {
     test("分ける依頼と、1件ずつ見ていくだけの依頼を見分ける", () => {
         for (const t of ["取引先毎に作る", "別々のPDFにする", "1件ずつPDFにする", "各取引先のPDFを作る", "複数のPDFに分ける"]) expect(asksSeparatePdfs(t)).toBe(true);
         for (const t of ["注文を1件ずつ調べて、高いものだけ載せる", "1行ずつ確認し、請求書に載せる", "毎日の注文を1枚の見積書にする"]) expect(asksSeparatePdfs(t)).toBe(false);
+    });
+});
+
+const COLS = [["customer", "取引先"], ["item_name", "品名"], ["qty", "数量"], ["price", "単価"], ["tax_class", "税区分"]].map(([name, labelJa]) => ({ name, labelJa }));
+describe("findDroppedConditions（条件の一部がコードから抜けている）", () => {
+    const find = (code: string, t: string) => findDroppedConditions(code, t, COLS, ["請求書", "請求先", "発行日", "注文の明細"]).map((x) => x.message.match(/（(.*)）がコード/)![1]);
+    const C = (sql: string, params = "[]", more = "") => `const rows = await vja.db.query("${sql}", ${params});\nconst doc = await vja.report.begin("請求書");\n${more}rows.forEach((x, i) => { doc.cell("明細", i, "品名", x.item_name); });`;
+    test("2つある条件の片方・除くもの・「〜の注文」が抜けたものを指摘する", () => {
+        expect(find(C("SELECT * FROM orders WHERE qty > ?", "[2]", 'if (rows.length === 0) { await vja.app.showDialog("単価が200円未満の注文はありません"); }\n'), "数量が2個を超えていて単価が200円未満の注文を請求書にする")).toEqual(["「単価が200円未満」"]);
+        expect(find("const rows = await vja.db.query(\"SELECT * FROM orders\");\nconst doc = await vja.report.begin(\"請求書\");\nfor (const x of rows) { if (x.amount !== 0) { doc.cell(\"明細\", 0, \"品名\", x.item_name); } }", "注文を順番に見て、ペンは飛ばして残りを請求書に印刷")).toEqual(["「ペン」を除くこと"]);
+        expect(find(C("SELECT * FROM orders WHERE price > ?", "[150]", 'doc.field("請求先", "山田商店");\n'), "山田商店の注文で単価が150円より高いものを請求書にする。請求先は山田商店")).toEqual(["「山田商店」のものだけにすること（列は customer）"]);
+        expect(find(C("SELECT * FROM orders WHERE qty < ?", "[3]"), "山田商店の注文のうち、数量が3個未満のもの")).toEqual(["「山田商店」のものだけにすること（列は customer）"]);
+        expect(find(C("SELECT * FROM orders"), "お茶は載せずに、残りを印刷")).toEqual(["「お茶」を除くこと"]);
+    });
+    test("条件がコードにあるもの（SQL・JS・税区分名）は指摘しない", () => {
+        expect(find(C("SELECT * FROM orders WHERE qty > ? AND price < ?", "[2, 200]"), "数量が2個を超えていて単価が200円未満の注文")).toEqual([]);
+        expect(find(C("SELECT * FROM orders WHERE item_name != 'ペン'"), "ペンは飛ばして残りを印刷")).toEqual([]);
+        expect(find(C("SELECT * FROM orders WHERE tax_class != ?", '["軽減8%"]'), "軽減税率の注文を除いた請求書")).toEqual([]);
+        expect(find(C("SELECT * FROM orders", "[]", 'const a = rows.filter((x) => x.price >= 1000);\n'), "単価が1,000円以上の注文")).toEqual([]);
+    });
+    test("値とは限らない言葉・列や帳票の名前・帳票を使わないコードは指摘しない", () => {
+        for (const t of ["対象の注文を請求書にする", "全部の注文を請求書にする", "入力欄に書かれた会社の注文を請求書にする", "最新の注文を印刷", "1件以上あれば請求書にする", "金額は数量×単価、請求書の明細を印刷", "取引先の注文を印刷", "残りの注文を印刷", "一覧の商品をPDFにする"]) expect(find(C("SELECT * FROM orders"), t)).toEqual([]);
+        expect(find('const rows = await vja.db.query("SELECT * FROM orders");', "山田商店の注文を表示")).toEqual([]);
+    });
+});
+
+describe("removeInventedCondition（依頼文に無い数字の条件が、手順に入る）", () => {
+    const Y = (cond: string, more = "") => `説明: x\nアクション:\n  - orders テーブルから、${cond}レコードを id の順に取得する\n${more}  - 取得した各行を、帳票「請求書」の表「明細」に1行ずつ入れる`;
+    const fix = (y: string, t: string) => removeInventedCondition(y, t, COLS, ["請求書", "請求先"]);
+    test("依頼文の条件が手順に無く、代わりに入った数字の条件を外す", () => {
+        const all = Y("").replace("から、レコードを id", "の全件を id");
+        expect(fix(Y("id が「1」の"), "山田商店の注文を順番に請求書へ書き込む")).toBe(all);
+        expect(fix(Y("qty が「0」の"), "お茶は載せないで、ほかの注文を請求書にする")).toBe(all);
+        expect(fix(Y("id が「1」の", "  - 帳票「請求書」の差し込み「請求先」に 山田商店 を入れる\n"), "山田商店の注文を請求書にする")).toContain("の全件を");
+    });
+    test("依頼文にある数字・依頼文の条件が手順にある・条件を読み取れない依頼は変えない", () => {
+        for (const [y, t] of [[Y("id が「1」の"), "山田商店の注文を。idは1"], [Y("active が「1」の", "  - 「山田商店」の行だけ残す\n"), "山田商店の注文を印刷"], [Y("active が「1」の"), "有効なものを印刷"], [Y("status が「済」の"), "山田商店の注文を印刷"]]) expect(fix(y, t)).toBe(y);
     });
 });

@@ -111,6 +111,14 @@ const boundariesOf = (text: string): Map<number, boolean | null> => {
     return map;
 };
 
+// 依頼文にある、境目の値の条件（value=値、text=「単価が200円未満」。labels=列の日本語名）
+export const boundaryConditions = (request: string, labels: string[]): { value: number; text: string }[] =>
+    [...half(request).matchAll(BOUNDARY)].map((m) => {
+        const before = half(request).slice(Math.max(0, m.index! - 12), m.index!);
+        const col = labels.filter((l) => l && before.includes(l)).sort((p, q) => before.lastIndexOf(q) - before.lastIndexOf(p))[0];
+        return { value: Number(m[1].replace(/,/g, "")), text: (col ? before.slice(before.lastIndexOf(col)) : "") + m[0] + (/超え$/.test(m[3]) ? "る" : /き|高|多|安|低|な$/.test(m[3].slice(-1)) ? "い" : "") };
+    });
+
 // AIが書いた手順の「150以上」を、依頼文の「150円を超える」に合わせて「150より大きい」にする（2026-12-30）。
 // 7Bは「より高い・超える・より多い」を「以上」と書くことがあり、ちょうど150の行が余計に載るため。
 // 手順を作った直後だけに使う（人が書き直した手順には使わない）。依頼文に両方の書き方がある値は触らない

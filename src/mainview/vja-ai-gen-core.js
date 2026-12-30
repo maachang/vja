@@ -960,6 +960,13 @@ function _reportFields(reportDefs) {
     return (reportDefs || []).flatMap((r) => r.pages || []).flatMap((p) => p.items || []).filter((it) => it.type === "field" && it.key);
 }
 
+// 依頼文に無い数字の条件（「id が「1」」）を外す。規則は report-code-check.ts の removeInventedCondition
+function removeInventedCondition(yamlText, inputText, reportDefs, usedTables) {
+    if (!(reportDefs || []).length) return yamlText;
+    const names = [...reportDefs.map((r) => r.name), ..._reportFields(reportDefs).map((f) => f.key), ...usedTables.flatMap((t) => [t.name, t.description])];
+    return window.REPORT_AI.removeInventedCondition(yamlText, inputText, usedTables.flatMap((t) => t.columns || []), names);
+}
+
 // 手順の「各行に対して以下を繰り返す」の中に入った「差し込みに入れる」「PDFを作成する」を、繰り返しの後へ出す（2026-12-30）。
 // 中のままだと、JSが行ごとに帳票を作り、1枚にまとまらず1行ずつ別のPDFになるため。明細に入れる手順と条件は、中に残す。
 // 取引先ごと・1件ずつ等、PDFを分ける依頼は変えない。PDFの後にメッセージ等の表示以外の手順（削除・更新）が続く時も、
@@ -1182,7 +1189,7 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
             const fixedText = window.KANJI_FIX.fixTextGlyphs(converted, [inputText, ...knownNames, ...gridColumns].join("\n"));
             const reportDefs = (pd.reports || []).filter((r) => enabledReports.includes(r.name));
             const usedTables = (pd.tables || []).filter((t) => enabledTables.includes(t.name));
-            const stripped = keepRequestInDescription(movePdfOutOfLoop(removeUnaskedReportSteps(fixTaxClassValue(fixReportFilterColumn(fixNamedInputInYaml(fixEmptyInputName(addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(window.EVENT_CODE_FIX.fixBoundaryWords(fixedText, inputText), enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns), reportCases), inputText, pd.tables, pd.widgets), inputText, reportDefs, usedTables), reportDefs, usedTables, inputText), inputText, enabledReports, reportDefs), inputText), inputText, enabledReports);
+            const stripped = keepRequestInDescription(movePdfOutOfLoop(removeInventedCondition(removeUnaskedReportSteps(fixTaxClassValue(fixReportFilterColumn(fixNamedInputInYaml(fixEmptyInputName(addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(window.EVENT_CODE_FIX.fixBoundaryWords(fixedText, inputText), enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns), reportCases), inputText, pd.tables, pd.widgets), inputText, reportDefs, usedTables), reportDefs, usedTables, inputText), inputText, enabledReports, reportDefs), inputText, reportDefs, usedTables), inputText), inputText, enabledReports);
 
             // モーダルを再表示する前にデータモデルに新YAMLと依頼テキストを書き込み
             _applyGeneratedEventYaml(wid, evName, stripped, inputText);

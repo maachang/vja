@@ -2,6 +2,7 @@
 // 対象は文字列リテラルで書かれた名前だけ（変数で渡された名前は調べない）。誤りは {line, message} で返す（1始まりの行番号）。
 // 【AIメモ】doc変数は「const doc = await vja.report.begin('名前')」の形から拾う。begin の名前が定義に無い時は、そのdocの中身は調べない（二重に指摘しない）。
 import { buildReportSchema, tablesOf } from "./report-model";
+import { boundaryConditions } from "./event-code-fix";
 import type { ReportDef } from "./report-model";
 
 export type ReportCodeIssue = { line: number; message: string };
@@ -239,3 +240,48 @@ export const removeInventedReportFields = (code: string, source: string, request
 // PDFを分けて作る依頼か（「取引先ごとに請求書を作る」「注文1件につき1枚」）。「1件ずつ調べて」のように、見ていくだけのものは数えない
 export const asksSeparatePdfs = (request: string): boolean =>
     /ごと|毎[にの]|別々|それぞれ|(?:件|行|枚|社|人|名)ずつ(?![^、。]{0,6}(?:調べ|見|確認|チェック|判定))|[1１一](?:件|行|社|人|名)(?:につき|に[1１一]枚)|各(?:社|取引先|得意先|顧客|会社|注文|商品|行)[^、。]*(?:PDF|[1１一]枚)|複数の?(?:PDF|ファイル)/.test(request);
+
+// 依頼文にある絞り込みの条件（2026-12-30）。inText=その条件の値が、コードや手順の文字にあるか
+//  ① 境目の値（「単価が200円未満」の200） ② 除くもの（「ペンは飛ばして」「佐藤工業を除いて」） ③ 「山田商店の注文を」の山田商店
+// 税区分は「標準税率」と「標準10%」のように書き方が違うので、日本語の値は先頭の2文字が合えばよい
+type Column = { name?: string; labelJa?: string };
+export const requestConditions = (request: string, columns: Column[], otherNames: string[]): { text: string; inText: (s: string) => boolean }[] => {
+    const labels = columns.map((c) => c.labelJa || "").filter(Boolean), names = [...labels, ...otherNames].filter(Boolean);
+    const hasNumber = (n: number) => (s: string) => [...s.matchAll(/(?<![\w.])\d+(?:\.\d+)?(?![\w.])/g)].some((m) => Number(m[0]) === n);
+    const hasWord = (w: string) => (s: string) => s.includes(w) || (/^[^\x00-\x7f]{3}/.test(w) && s.includes(w.slice(0, 2)));
+    const isValue = (w: string) => !names.some((n) => n.includes(w) || w.includes(n)) && !/(?:名|名前|額|日|数|価|番号|欄|列|計|区分|順|一覧|テーブル|行|以外|目|分|用|中|済み?|もの|とき|時|場合)$/.test(w)
+        && !/(?:[れしっい]た|んだ|ある|いる)./.test(w) // 「書かれた会社」「選んだ会社」
+        && !/^(?:対象|該当|条件|指定|選択|登録|今日|本日|昨日|明日|今月|先月|来月|今年|昨年|去年|最新|最近|最後|最初|過去|直近|未|新規|全|すべて|残り|ほか|他|その|この|それ|これ|各|複数|画面|入力|注文|商品|顧客|取引|売上|在庫|データ|帳票|表|明細|空|[0-9０-９一二三]+(?:つ|件|行|枚|回|個|円)?$)/.test(w);
+    const out = boundaryConditions(request, labels).map((c) => ({ key: String(c.value), text: `「${c.text}」`, inText: hasNumber(c.value) }));
+    // 会社の名前と分かる値は、相手先の列が1つに決まる時に、列も伝える（品名の列で探すことがあるため）
+    const party = columns.filter((c) => /取引先|得意先|顧客|客先|納品先|会社|customer|client/i.test(`${c.name || ""} ${c.labelJa || ""}`));
+    const where = (w: string) => (party.length === 1 && party[0].name && /(?:商店|商会|商事|工業|産業|製作所|会社|物産|建設|電機|（株）|\(株\))$/.test(w) ? `（列は ${party[0].name}）` : "");
+    const add = (w: string, text: string) => { if (isValue(w) && !out.some((d) => d.key === w)) out.push({ key: w, text: text + where(w), inText: hasWord(w) }); };
+    const word = "「?([^\\s、。「」のをがはにでと]{2,})」?", noun = "(?:注文|商品|明細|売上|取引|伝票|仕入|記録|行|データ|レコード)";
+    for (const m of request.matchAll(new RegExp(`(?<=^|[、。\\sはにで])${word}(?:の${noun})?(?:は|を)(?:飛ば|除|外し|外す|抜い|抜く|(?:載せ|入れ|含め)(?:な|ず))`, "g"))) add(m[1], `「${m[1]}」を除くこと`);
+    for (const m of request.matchAll(new RegExp(`(?<=^|[、。\\sはにで])${word}の${noun}(?=[をでにが、]|だけ|のみ|から|の(?:うち|中|内))`, "g"))) add(m[1], `「${m[1]}」のものだけにすること`);
+    return out;
+};
+
+// 依頼文の条件のうち、コードの条件に値が出てこないものを検出する（2026-12-30）。findMissingFilter は、WHEREか行を選ぶifが1つでも
+// あれば通すので、2つある条件の片方だけが抜けた時や、関係の無いifがある時を見逃す。余計な行が、エラーも無く載る。
+// 値を探すのは、画面に出す文と、明細・差し込みへ書く行を除いたコード（「200円未満の注文はありません」の200は、条件ではない）
+export const findDroppedConditions = (code: string, request: string, columns: Column[], otherNames: string[]): ReportCodeIssue[] => {
+    const at = code.search(/\bSELECT\b/i);
+    if (at < 0 || !request.trim() || !/\bvja\.report\.begin\b/.test(code)) return [];
+    const args = "(?:[^()\"'`]|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|`(?:\\\\[\\s\\S]|[^`\\\\])*`|\\([^()]*\\))*";
+    const conds = code.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, "").replace(new RegExp(`\\.(?:showDialog|showConfirm|toast|error|log|info|warn|debug|cell|field)\\s*\\(${args}\\)`, "g"), "");
+    const dropped = requestConditions(request, columns, otherNames).filter((c) => !c.inText(conds)).map((c) => c.text);
+    return dropped.length === 0 ? [] : [{ line: lineOf(code, at), message: `依頼文の条件（${dropped.join("、")}）がコードに無く、余計な行が帳票に載ります。SELECT の WHERE にその条件を足し、値を渡して、条件に合う行だけを取得してください` }];
+};
+
+// 手順の取得の条件が、依頼文に無い数字（「id が「1」」「qty が「0」」）で、依頼文の条件は手順のどこにも無い時、その条件を外して
+// 全件の取得にする（2026-12-30）。残すと、JSを作り直しても余計な条件が残り、明細が空になる。抜けた条件は、JSの検査が指摘する。
+// 依頼文の条件が手順にある時は、「有効な注文」→「active が「1」」のような読み替えかもしれないので変えない
+export const removeInventedCondition = (yamlText: string, request: string, columns: Column[], otherNames: string[]): string => {
+    const steps = yamlText.split("\n").filter((l) => !/^説明/.test(l)).join("\n");
+    const conds = requestConditions(request, columns, otherNames);
+    if (conds.length === 0 || conds.some((c) => c.inText(steps.replace(/^.*(?:差し込み|ダイアログ|トースト).*$/gm, "")))) return yamlText;
+    const digits = request.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+    return yamlText.replace(/^([ \t]*-[ \t]*["']?\S+[ \t]*テーブル)から、[^\s、。「」]+[ \t]*[がは][ \t]*「(\d+)」[ \t]*の?[ \t]*(?:レコード|行)を(.*取得する)/gm, (all, head, n, tail) => (new RegExp(`(?<!\\d)${n}(?!\\d)`).test(digits) ? all : `${head}の全件を${tail}`));
+};
