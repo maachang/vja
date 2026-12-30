@@ -97,18 +97,45 @@ export const fixFixedConditionInput = (code: string, request: string, yamlText =
     return guards.reduce((s, e) => s.replace(new RegExp(`^[ \\t]*if\\s*\\(\\s*!${e}\\s*\\)\\s*\\{[^{}]*\\breturn\\b[^{}]*\\}[ \\t]*\\n?`, "gm"), ""), out);
 };
 
+// 境目の値の書き方（「200以上」「100円より高く」）。1=値 2=言い方。「1件以上」等の件数と、「1万円以上」等の漢数字の付く値は対象外
+const BOUNDARY = /(?<![\d.,])(\d[\d,]*(?:\.\d+)?)(["'」』]?\s*(?![件行万千百億])[^\s\d、。,.「」以未よを超]{0,3}?["'」』]?\s*)(以上|以下|未満|を?超え|より[ 　も]*(?:大き|多|高|上|小さ|少な|安|低|下))/g;
+const isUpper = (word: string): boolean => /以上|未満|小さ|少な|安|低|より.*下/.test(word);
+const half = (s: string): string => s.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+// 値 → 境目が大きい側か（「200以上」「200未満」はtrue、「200以下」「200より大きい」はfalse、両方の書き方がある値はnull）
+const boundariesOf = (text: string): Map<number, boolean | null> => {
+    const map = new Map<number, boolean | null>();
+    for (const m of half(text).matchAll(BOUNDARY)) {
+        const n = Number(m[1].replace(/,/g, "")), up = isUpper(m[3]);
+        map.set(n, map.has(n) && map.get(n) !== up ? null : up);
+    }
+    return map;
+};
+
+// AIが書いた手順の「150以上」を、依頼文の「150円を超える」に合わせて「150より大きい」にする（2026-12-30）。
+// 7Bは「より高い・超える・より多い」を「以上」と書くことがあり、ちょうど150の行が余計に載るため。
+// 手順を作った直後だけに使う（人が書き直した手順には使わない）。依頼文に両方の書き方がある値は触らない
+export const fixBoundaryWords = (yamlText: string, request: string): string => {
+    const upper = boundariesOf(request);
+    if (upper.size === 0) return yamlText;
+    return yamlText.replace(new RegExp(BOUNDARY.source + "(い|く|る|て)?(の|である|で(?!す|は))?", "g"), (all, num, mid, word, tail = "", post = "") => {
+        const up = upper.get(Number(num.replace(/,/g, "")));
+        if (up === undefined || up === null || isUpper(word) === up) return all;
+        const than = (w: string) => mid + "より" + w + (post === "で" ? "く" : "い");
+        if (word === "以上") return num + than("大き");
+        if (word === "以下") return num + mid + "未満" + tail + post;
+        if (word === "未満") return num + mid + "以下" + tail + post;
+        // 「150より大きい」→「150以上の」、「150より大きく」→「150以上で」
+        return num + mid + (/大き|多|高|上|超/.test(word) ? "以上" : "以下") + (tail === "く" || tail === "て" ? "で" : "の");
+    });
+};
+
 // 「単価が200以上」を price > 200 と書く等、境目の値を含む・含まないの取り違えを直す（2026-12-30）。
 // ちょうど200の行が、エラーも無く抜ける・余計に載るため。7Bは、同じ手順でも前後の文しだいで「以上」を > と書く。
 // text=依頼文・YAML・追加指示。「200以上」「200未満」なら境目の200は大きい側（>= と <）、「200以下」「200より大きい」なら小さい側（<= と >）。
 // 両方の書き方がある値（依頼文とYAMLが食い違う時や、手順を人が書き直した時も）は、どちらが正しいか決まらないので触らない。
-// 「1件以上」等の件数と、「1万円以上」等の漢数字の付く値も対象外。直すのは、JSの比較（.length と for の行を除く）と、SQLの 列 > 200 ／ 列 > ?（値が数字に決まる時）
+// 直すのは、JSの比較（.length と for の行を除く）と、SQLの 列 > 200 ／ 列 > ? ／ 列 BETWEEN ? AND ?（値が数字に決まる時）
 export const fixBoundaryCompare = (code: string, text: string): string => {
-    const src = text.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/(\d),(?=\d{3}(?!\d))/g, "$1");
-    const upper = new Map<number, boolean | null>(); // 値 → 境目が大きい側か（null=両方の書き方がある）
-    for (const m of src.matchAll(/(?<![\d.])(\d+(?:\.\d+)?)["'」』]?\s*(?![件行万千百億])[^\s\d、。,.「」以未よを超]{0,3}?["'」』]?\s*(以上|以下|未満|を?超え|より[ 　も]*(?:大き|多|高|上|小さ|少な|安|低|下))/g)) {
-        const up = /以上|未満|小さ|少な|安|低|より.*下/.test(m[2]), n = Number(m[1]);
-        upper.set(n, upper.has(n) && upper.get(n) !== up ? null : up);
-    }
+    const upper = boundariesOf(text);
     if (upper.size === 0) return code;
     const fixOp = (op: string, n: number): string => {
         const up = upper.get(n);
@@ -132,8 +159,15 @@ export const fixBoundaryCompare = (code: string, text: string): string => {
     for (const m of code.matchAll(/(["'`])\s*(?:SELECT|UPDATE|DELETE)\b(?:\\[\s\S]|(?!\1)[^\\])*\1/gi)) {
         const sql = m[0], at = m.index!;
         for (const x of sql.matchAll(LIT)) push(at + x.index! + x[1].length, x[2], Number(x[4]));
+        // 列 BETWEEN 100 AND 200 は両端を含む。含まない端がある時だけ、列 > 100 AND 列 <= 200 の形にする
+        const between = (x: RegExpMatchArray, lo?: number, hi?: number) => {
+            if (lo === undefined || hi === undefined || (upper.get(lo) !== false && upper.get(hi) !== true)) return;
+            edits.push({ at: at + x.index!, len: x[0].length, op: `${x[1]} ${fixOp(">=", lo)} ${x[2]} AND ${x[1]} ${fixOp("<=", hi)} ${x[3]}` });
+        };
+        const ranges = [...sql.matchAll(/(?<![\w.]|\bNOT\s+)((?!NOT\b)[\w.]+)\s+BETWEEN\s+(\?|\d+(?:\.\d+)?)\s+AND\s+(\?|\d+(?:\.\d+)?)(?![\w.])/gi)];
+        for (const x of ranges) if (x[2] !== "?" && x[3] !== "?") between(x, Number(x[2]), Number(x[3]));
         const marks = [...sql.matchAll(/([<>]=?)?(\s*)\?/g)];
-        if (!marks.some((x) => x[1])) continue;
+        if (!marks.some((x) => x[1]) && !ranges.some((x) => x[2] === "?" && x[3] === "?")) continue;
         // SQLを直接か変数で渡している呼び出しの、2つ目の引数
         const name = code.slice(0, at).match(/([\w$]+)\s*=\s*$/)?.[1];
         const after = code.slice(at + sql.length).match(/^\s*,\s*([\s\S]*)/)?.[1]
@@ -141,10 +175,15 @@ export const fixBoundaryCompare = (code: string, text: string): string => {
         const v = after?.match(/^([A-Za-z_$][\w$]*)\s*[,)]/)?.[1];
         const list = (v ? valueOf(v) : after)?.match(/^\[([^[\](){}]*)\]/)?.[1].split(",").map((s) => s.trim()).filter(Boolean);
         if (list?.length !== marks.length) continue;
-        marks.forEach((x, i) => {
+        const nums = list.map((_, i) => {
             const num = (/^[A-Za-z_$][\w$]*$/.test(list[i]) ? valueOf(list[i]) || "" : list[i] + ";").match(/^(["']?)(\d+(?:\.\d+)?)\1\s*(?:[;\n]|$)/)?.[2];
-            if (x[1] && num) push(at + x.index!, x[1], Number(num));
+            return num ? Number(num) : undefined;
         });
+        marks.forEach((x, i) => { if (x[1] && nums[i] !== undefined) push(at + x.index!, x[1], nums[i]!); });
+        for (const x of ranges) if (x[2] === "?" && x[3] === "?") {
+            const k = (sql.slice(0, x.index).match(/\?/g) || []).length;
+            between(x, nums[k], nums[k + 1]);
+        }
     }
     return edits.sort((p, q) => q.at - p.at).reduce((s, e) => s.slice(0, e.at) + e.op + s.slice(e.at + e.len), code);
 };

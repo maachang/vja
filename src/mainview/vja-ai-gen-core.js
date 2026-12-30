@@ -1158,7 +1158,7 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
             const fixedText = window.KANJI_FIX.fixTextGlyphs(converted, [inputText, ...knownNames, ...gridColumns].join("\n"));
             const reportDefs = (pd.reports || []).filter((r) => enabledReports.includes(r.name));
             const usedTables = (pd.tables || []).filter((t) => enabledTables.includes(t.name));
-            const stripped = keepRequestInDescription(removeUnaskedReportSteps(fixTaxClassValue(fixReportFilterColumn(fixNamedInputInYaml(fixEmptyInputName(addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(fixedText, enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns), reportCases), inputText, pd.tables, pd.widgets), inputText, reportDefs, usedTables), reportDefs, usedTables, inputText), inputText, enabledReports, reportDefs), inputText, enabledReports);
+            const stripped = keepRequestInDescription(removeUnaskedReportSteps(fixTaxClassValue(fixReportFilterColumn(fixNamedInputInYaml(fixEmptyInputName(addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(window.EVENT_CODE_FIX.fixBoundaryWords(fixedText, inputText), enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns), reportCases), inputText, pd.tables, pd.widgets), inputText, reportDefs, usedTables), reportDefs, usedTables, inputText), inputText, enabledReports, reportDefs), inputText, enabledReports);
 
             // モーダルを再表示する前にデータモデルに新YAMLと依頼テキストを書き込み
             _applyGeneratedEventYaml(wid, evName, stripped, inputText);

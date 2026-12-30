@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fixAsyncForEach, fixBoundaryCompare, fixFixedConditionInput, fixGridArrayAccess, fixReportRowNumbers } from "./event-code-fix";
+import { fixAsyncForEach, fixBoundaryCompare, fixBoundaryWords, fixFixedConditionInput, fixGridArrayAccess, fixReportRowNumbers } from "./event-code-fix";
 
 describe("fixAsyncForEach（終わりを待たない forEach を for...of にする）", () => {
     test("添字あり・なし・入れ子・文字列の中のかっこ", () => {
@@ -74,6 +74,13 @@ describe("fixBoundaryCompare（「200以上」を > 200 と書く）", () => {
         expect(fixBoundaryCompare('const rows = await vja.db.query("SELECT * FROM a WHERE c = ? AND p > ? AND p <= ?", [c, 1000, "3000"]);', "1,000円以上3000円未満")).toBe('const rows = await vja.db.query("SELECT * FROM a WHERE c = ? AND p >= ? AND p < ?", [c, 1000, "3000"]);');
         expect(fixBoundaryCompare('const min = 200;\nawait vja.db.query("SELECT * FROM a WHERE p > ?", [min]);', "200以上")).toBe('const min = 200;\nawait vja.db.query("SELECT * FROM a WHERE p >= ?", [min]);');
     });
+    test("BETWEEN は両端を含むので、含まない端がある時だけ書き直す", () => {
+        const B = (w: string, p = "[c, 100, 200]") => `const rows = await vja.db.query("SELECT * FROM a WHERE c = ? AND ${w} ORDER BY id", ${p});`;
+        expect(fixBoundaryCompare(B("price BETWEEN ? AND ?"), "100円より高く200円以下")).toBe(B("price > ? AND price <= ?"));
+        expect(fixBoundaryCompare(B("price BETWEEN ? AND ?"), "100円以上200円未満")).toBe(B("price >= ? AND price < ?"));
+        expect(fixBoundaryCompare(B("a.price between 100 and 200", "[c]"), "100円を超え200円未満")).toBe(B("a.price > 100 AND a.price < 200", "[c]"));
+        for (const [c, t] of [[B("price BETWEEN ? AND ?"), "100円以上200円以下"], [B("price BETWEEN ? AND ?", "[c, lo, hi]"), "100円より高く"], [B("price NOT BETWEEN ? AND ?"), "100円より高く200円以下"], [B("NOT price BETWEEN ? AND ?"), "100円より高く200円以下"]]) expect(fixBoundaryCompare(c, t)).toBe(c);
+    });
     test("SQLに直接書いた値と、JSの比較", () => {
         expect(fixBoundaryCompare('await vja.db.query("SELECT * FROM a WHERE p > 200");', "200以上")).toBe('await vja.db.query("SELECT * FROM a WHERE p >= 200");');
         expect(fixBoundaryCompare("const a = rows.filter((x) => x.price > 200);\nif (Number(r.price) <= 200) f();", "200以上")).toBe("const a = rows.filter((x) => x.price >= 200);\nif (Number(r.price) < 200) f();");
@@ -83,5 +90,21 @@ describe("fixBoundaryCompare（「200以上」を > 200 と書く）", () => {
         expect(fixBoundaryCompare(Q(">"), "200より大きい\n- price が「200」以上のレコードを取得する")).toBe(Q(">"));
         for (const [c, t] of [[Q(">"), "200の注文"], [Q(">"), "300以上"], [Q(">", "[v]"), "200以上"], [Q(">", "[200, 1]"), "200以上"], ["if (rows.length > 1) f();", "1以上"], ["if (n > 1) f();", "1件以上あれば"], ["if (n > 1) f();", "1万円以上"],
             ['s = "<b>200</b>";', "200以上"], ["for (let i = 0; i <= 200; i++) f(i);", "200以上"], ["const f = (x) => 200;", "200以上"], ["let n = 200;\nn += 1;\nawait vja.db.query(\"SELECT * FROM a WHERE p > ?\", [n]);", "200以上"]]) expect(fixBoundaryCompare(c, t)).toBe(c);
+    });
+});
+
+describe("fixBoundaryWords（依頼文の「超える」を、手順が「以上」と書く）", () => {
+    const S = (cond: string) => `  - orders テーブルから、price が ${cond}レコードを取得する`;
+    test("依頼文の言い方に合わせる", () => {
+        for (const t of ["単価が150円を超える注文", "単価が150より高い注文", "単価が１５０円より大きい注文"]) expect(fixBoundaryWords(S("「150」以上の"), t)).toBe(S("「150」より大きい"));
+        expect(fixBoundaryWords(S("「100」以上で '200' 以下の"), "100円より高く200円以下")).toBe(S("「100」より大きく '200' 以下の"));
+        expect(fixBoundaryWords(S("1000円以下の"), "1,000円未満")).toBe(S("1000円未満の"));
+        expect(fixBoundaryWords(S("150未満の"), "150以下")).toBe(S("150以下の"));
+        expect(fixBoundaryWords(S("150より大きい"), "150以上")).toBe(S("150以上の"));
+        expect(fixBoundaryWords("- qty が 3 以上の場合:\n- qty が 3以上である場合:\n- qty が 3以上でない行", "数量が3より多ければ")).toBe("- qty が 3 より大きい場合:\n- qty が 3より大きい場合:\n- qty が 3より大きくない行");
+        expect(fixBoundaryWords("- qty が 3を超える場合:", "数量が3以上なら")).toBe("- qty が 3以上の場合:");
+    });
+    test("合っているもの・依頼文に無い値・両方の書き方がある値・件数は変えない", () => {
+        for (const [y, t] of [[S("150以上の"), "150以上"], [S("150以下の"), "150円を超える"], [S("150以上の"), "200を超える"], [S("150以上の"), "150より大きいか、150以上"], ["- 1件以上の場合:", "1より多い"]]) expect(fixBoundaryWords(y, t)).toBe(y);
     });
 });
