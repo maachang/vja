@@ -18,7 +18,7 @@ import { makeQrMatrix, makeQrSvg } from "../shared/qr-matrix";
 import { taxFieldNames } from "../shared/report-tax";
 import { plainFields, fillPlain, commonPageNoItem, buildReportSchema, PAGENO_FORMATS, PAGENO_SIZES } from "../shared/report-model";
 import { resolveApiOptEnabled, setApiOptMode, splitApiOptState } from "../shared/api-auto";
-import { fixAsyncForEach, fixBoundaryCompare, fixBoundaryWords, fixFixedConditionInput, fixGridArrayAccess, fixReportRowNumbers } from "../shared/event-code-fix";
+import { fixAsyncForEach, fixBoundaryCompare, fixBoundaryWords, fixFixedConditionInput, fixGridArrayAccess, fixReportRowNumbers, fixSkippedReportRows } from "../shared/event-code-fix";
 import { findInventedReportRows, findMissingFilter, findReportCodeIssues, addMissingAmountCell, fixFixedTaxClass, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields } from "../shared/report-code-check";
 import { fixChineseGlyphs, fixTextGlyphs } from "../shared/kanji-fix";
 import { parseReportDraft, layoutReportDraft, suggestReportName } from "../shared/report-ai-layout";
@@ -1092,7 +1092,7 @@ w.API_AUTO = { resolveApiOptEnabled, setApiOptMode, splitApiOptState };
 w.KANJI_FIX = { fixChineseGlyphs, fixTextGlyphs };
 w.REPORT_AI = { buildReportsCtxText, buildReportSchema, findInventedReportRows, findMissingFilter, findReportCodeIssues, addMissingAmountCell, fixFixedTaxClass, fixReportFieldNames, fixReportHeaderRows, fixReportRowNumbers, removeInventedReportFields };
 // 生成JSの、直し方が1つに決まる誤りの修正（イベントJS生成の後処理が使う）
-w.EVENT_CODE_FIX = { fixAsyncForEach, fixBoundaryCompare, fixBoundaryWords, fixFixedConditionInput, fixGridArrayAccess };
+w.EVENT_CODE_FIX = { fixAsyncForEach, fixBoundaryCompare, fixBoundaryWords, fixFixedConditionInput, fixGridArrayAccess, fixSkippedReportRows };
 // フォームのQRコードウィジェットのプレビューも同じ関数で描く（vja-defs.js）。ライブラリ(qrcode.js)の読み込みは要らない
 // 帳票デザイナーの「PDFを作って開く」用: 編集中の定義(def)を渡してPDFを作る（vja.report.pdfは名前で引く）
 w.bunReportPreview = (def: any, head: any, tables: any) => r.reportPdfRequest({ name: def?.name ?? "", def, head, tables, images: w.getProjectData?.()?.images });

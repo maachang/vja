@@ -187,3 +187,65 @@ export const fixBoundaryCompare = (code: string, text: string): string => {
     }
     return edits.sort((p, q) => q.at - p.at).reduce((s, e) => s.slice(0, e.at) + e.op + s.slice(e.at + e.len), code);
 };
+
+// 条件に合う行だけを明細へ書く繰り返しで、行番号に繰り返しの番号を使っているものを、書いた行だけを数える番号に直す（2026-12-30）
+// （rows.forEach((x, i) => { if (x.price > 100) { doc.cell("明細", i, …) } }) → let rowNo = 0; … doc.cell("明細", rowNo, …); rowNo++;）。
+// 飛ばした行の番号が空き、明細の途中に空の行ができるため。continue（forEachではreturn）で飛ばす形も同じ。
+// 対象は、その表への書き込みがすべて同じ { } の中にあり、行番号が0から始まる繰り返しの番号（か 一覧.indexOf(行)）だけの時。
+// 後に合計の行を足す等、ほかの行番号でも書いている表は触らない。依頼文が空の行を頼んでいる時も変えない
+export const fixSkippedReportRows = (code: string, request = ""): string => {
+    if (/空行|空の行|空白の?行|行(?:目)?を?(?:空け|あけ|空に)/.test(request)) return code;
+    const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const docs = [...new Set([...code.matchAll(/([\w$]+)\s*=\s*await\s+vja\.report\.begin\s*\(/g)].map((m) => m[1]))];
+    let out = code;
+    for (const doc of docs) {
+        const call = new RegExp(`(?<![\\w$.])${esc(doc)}\\.(?:cell|row)\\s*\\(`, "g");
+        const tables = new Set([...out.matchAll(new RegExp(call.source + `\\s*(["'\`])((?:(?!\\1).)*)\\1`, "g"))].map((m) => m[2]));
+        for (const table of tables) {
+            const b = blank(out);
+            const calls = [...b.matchAll(call)].map((m) => {
+                const at = m.index! + m[0].length, a = out.slice(at).match(/^\s*(["'`])((?:(?!\1).)*)\1\s*,\s*([\w$]+(?:\.indexOf\(\s*[\w$]+\s*\))?)\s*(?=,)/);
+                return { at: m.index!, name: a?.[2], row: a?.[3], rowAt: a ? at + a[0].lastIndexOf(a[3]) : -1 };
+            });
+            // 表の名前か行番号が読み取れない書き込みがある時は、どの表か分からないので触らない
+            const mine = calls.filter((c) => c.name === table);
+            if (calls.some((c) => c.name === undefined) || mine.some((c) => c.row !== mine[0].row)) continue;
+            // その位置を囲む { の並び（内側が後ろ）
+            const opens = (pos: number): number[] => {
+                const st: number[] = [];
+                for (let i = 0; i < pos; i++) { if (b[i] === "{") st.push(i); else if (b[i] === "}") st.pop(); }
+                return st;
+            };
+            const st = opens(mine[0].at), block = st[st.length - 1];
+            if (block === undefined || mine.some((c) => opens(c.at).pop() !== block)) continue;
+            // 外側へたどり、その番号の繰り返しを探す。間にあってよいのは if / else だけ
+            const ix = mine[0].row!.match(/^([\w$]+)\.indexOf\(\s*([\w$]+)\s*\)$/), v = esc(ix ? ix[2] : mine[0].row!), list = ix ? esc(ix[1]) : "";
+            const loops = ix
+                ? [`for\\s*\\(\\s*(?:const|let|var)\\s+${v}\\s+of\\s+${list}\\s*\\)`, `(?<![\\w$.])${list}\\.forEach\\(\\s*\\(?\\s*${v}\\s*(?:,\\s*[\\w$]+\\s*)?\\)?\\s*=>`]
+                : [`for\\s*\\(\\s*(?:let|var)\\s+${v}\\s*=\\s*0\\s*;[^{};]*;[^{};]*\\)`, `for\\s*\\(\\s*const\\s*\\[\\s*${v}\\s*,\\s*[\\w$]+\\s*\\]\\s+of\\s+[^{};]*\\.entries\\(\\)\\s*\\)`, `\\.forEach\\(\\s*\\(\\s*[\\w$]+\\s*,\\s*${v}\\s*\\)\\s*=>`];
+            const loopRe = new RegExp(`(?:${loops.join("|")})\\s*$`);
+            let loop = -1, at = -1;
+            for (let k = st.length - 1; k >= 0; k--) {
+                const head = b.slice(0, st[k]), m = head.match(loopRe);
+                if (m) { loop = st[k]; at = m.index!; break; }
+                if (!/\belse\s*$/.test(head) && !/\bif\s*\((?:[^(){};]|\((?:[^(){};]|\([^(){};]*\))*\))*\)\s*$/.test(head)) break;
+            }
+            if (loop < 0) continue;
+            const end = closeOf(b, block), first = Math.min(...mine.map((c) => c.at));
+            // 書いた後に抜ける文があると、番号を増やせない。帳票を行ごとに作り直す形も対象外
+            if (end < 0 || /\b(?:continue|return|break)\b/.test(b.slice(first, end)) || new RegExp(`(?<![\\w$.])${esc(doc)}\\s*=(?!=)`).test(b.slice(loop, closeOf(b, loop)))) continue;
+            const skip = /^\.|^[\w$]+\.forEach/.test(b.slice(at)) ? "return" : "continue";
+            if (block === loop && !new RegExp(`\\bif\\s*\\([^{};]*\\)\\s*(?:\\{[^{}]*)?\\b${skip}\\b`).test(b.slice(loop, first))) continue;
+            // 繰り返しの文の先頭（直前の ; { } の次）。else の後ろや、式の途中には入れられない
+            const from = Math.max(b.lastIndexOf(";", at - 1), b.lastIndexOf("{", at - 1), b.lastIndexOf("}", at - 1)) + 1;
+            const start = from + b.slice(from).search(/\S/);
+            if (/^(?:else\b|[).,])/.test(b.slice(start))) continue;
+            let name = "rowNo";
+            for (let k = 2; new RegExp(`(?<![\\w$])${name}(?![\\w$])`).test(out); k++) name = "rowNo" + k;
+            const pad = (p: number) => out.slice(out.lastIndexOf("\n", p - 1) + 1).match(/^[ \t]*/)![0];
+            const edits = [{ at: start, len: 0, to: `let ${name} = 0;\n${pad(start)}` }, { at: end, len: 0, to: `${/[;}]\s*$/.test(b.slice(0, end)) ? "" : ";"} ${name}++;\n${pad(end)}` }, ...mine.map((c) => ({ at: c.rowAt, len: c.row!.length, to: name }))];
+            out = edits.sort((p, q) => q.at - p.at).reduce((s, e) => s.slice(0, e.at) + e.to + s.slice(e.at + e.len), out);
+        }
+    }
+    return out;
+};

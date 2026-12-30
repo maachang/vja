@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fixAsyncForEach, fixBoundaryCompare, fixBoundaryWords, fixFixedConditionInput, fixGridArrayAccess, fixReportRowNumbers } from "./event-code-fix";
+import { fixAsyncForEach, fixBoundaryCompare, fixBoundaryWords, fixFixedConditionInput, fixGridArrayAccess, fixReportRowNumbers, fixSkippedReportRows } from "./event-code-fix";
 
 describe("fixAsyncForEach（終わりを待たない forEach を for...of にする）", () => {
     test("添字あり・なし・入れ子・文字列の中のかっこ", () => {
@@ -106,5 +106,43 @@ describe("fixBoundaryWords（依頼文の「超える」を、手順が「以上
     });
     test("合っているもの・依頼文に無い値・両方の書き方がある値・件数は変えない", () => {
         for (const [y, t] of [[S("150以上の"), "150以上"], [S("150以下の"), "150円を超える"], [S("150以上の"), "200を超える"], [S("150以上の"), "150より大きいか、150以上"], ["- 1件以上の場合:", "1より多い"]]) expect(fixBoundaryWords(y, t)).toBe(y);
+    });
+});
+
+describe("fixSkippedReportRows（飛ばした行の番号が空き、明細に空の行ができる）", () => {
+    const B = 'const doc = await vja.report.begin("表A");\n';
+    // 直したコードを実際に動かし、明細に入った行を見る
+    const run = async (code: string) => {
+        const out: any[] = [];
+        const doc = { cell: (_t: string, i: number, k: string, v: any) => { (out[i] ??= {})[k] = v; }, row: (_t: string, i: number, v: any) => { out[i] = v; }, field() {}, pdf: async () => ({}) };
+        await new (Object.getPrototypeOf(async function () {}).constructor)("vja", "rows", code)({ report: { begin: async () => doc } }, [{ id: 7, p: 200 }, { id: 8, p: 100 }, { id: 9, p: 150 }]);
+        return Array.from(out);
+    };
+    const OK = [{ p: 200 }, { p: 150 }];
+    test("if の中だけで書く・continue / return で飛ばす・indexOf を使う形が、詰めて入る", async () => {
+        for (const loop of [
+            'for (var i = 0; i < rows.length; i++) {\n  if (rows[i].p > 100) {\n    doc.cell("明細", i, "p", rows[i].p); // 追加\n  }\n}',
+            'rows.forEach((x, i) => {\n  if (x.p > 100) {\n    doc.cell("明細", i, "p", x.p);\n  }\n});',
+            'rows.forEach((x, i) => { if (x.p <= 100) return; doc.row("明細", i, { p: x.p }); });',
+            'for (let i = 0; i < rows.length; i++) {\n  const x = rows[i];\n  if (Number(x.p) <= 100) {\n    continue;\n  }\n  doc.cell("明細", i, "p", x.p);\n}',
+            'for (const [i, x] of rows.entries()) { if (x.p > 100) { if (x.id > 0) { doc.cell("明細", i, "p", x.p); } } }',
+            'for (const x of rows) { if (x.p > 100) { doc.cell("明細", rows.indexOf(x), "p", x.p); } }',
+            'if (rows.length > 0) rows.forEach((x, i) => { if (x.p > 100) { doc.cell("明細", i, "p", x.p) } });',
+        ]) { expect(await run(B + loop)).not.toEqual(OK); expect(await run(fixSkippedReportRows(B + loop))).toEqual(OK); }
+        expect(fixSkippedReportRows(B + 'rows.forEach((x, i) => {\n    if (x.p > 100) {\n        doc.cell("明細", i, "p", x.p);\n    }\n});')).toContain('let rowNo = 0;\nrows.forEach((x, i) => {\n    if (x.p > 100) {\n        doc.cell("明細", rowNo, "p", x.p);');
+    });
+    test("全行を書く・一部の列だけ条件付き・両方の分岐で書く・別の行も足す・自前の番号・帳票を行ごとに作る形は変えない", () => {
+        for (const c of [
+            B + 'rows.forEach((x, i) => { doc.cell("明細", i, "p", x.p); });',
+            B + 'rows.forEach((x, i) => { doc.cell("明細", i, "p", x.p); if (x.q) { doc.cell("明細", i, "q", x.q); } });',
+            B + 'rows.forEach((x, i) => { if (x.p > 100) { doc.cell("明細", i, "p", 1); } else { doc.cell("明細", i, "p", 0); } });',
+            B + 'rows.forEach((x, i) => { if (x.p > 100) { doc.cell("明細", i, "p", x.p); } });\ndoc.cell("明細", rows.length, "p", 9);',
+            B + 'let n = 0;\nrows.forEach((x) => { if (x.p > 100) { doc.cell("明細", n, "p", x.p); n++; } });',
+            'for (let i = 0; i < rows.length; i++) { if (rows[i].p > 100) { const doc = await vja.report.begin("表A"); doc.cell("明細", i, "p", 1); await doc.pdf(); } }',
+            B + 'for (let i = 0; i < rows.length; i++) { if (!rows[i]) return; doc.cell("明細", i, "p", 1); }',
+            'rows.forEach((x, i) => { if (x.p > 100) { doc.cell("明細", i, "p", x.p); } });',
+        ]) expect(fixSkippedReportRows(c)).toBe(c);
+        const c = B + 'rows.forEach((x, i) => { if (x.p > 100) { doc.cell("明細", i, "p", x.p); } });';
+        expect(fixSkippedReportRows(c, "100以下の行は空行にする")).toBe(c);
     });
 });
