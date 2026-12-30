@@ -299,3 +299,28 @@ describe("fixTaxClassValue（税区分の条件の値を、帳票の税区分名
         expect(f("tax_class が「標準」", [])).toBe(y("tax_class が「標準」"));
     });
 });
+
+describe("findReportCases（「〜が無ければ」「入力欄が空なら全件」の時だけ、手順の型を足す）", () => {
+    const g: any = globalThis;
+    const tb = [{ columns: [{ name: "customer", labelJa: "取引先" }, { name: "qty", labelJa: "数量" }, { name: "category", labelJa: "分類" }] }], ws = [{ name: "btnCustomer", tag: "button" }, { name: "edtCustomer", tag: "inputtype" }];
+    const f = (t: string) => g.findReportCases(t, tb, ws), step = (t: string) => f(t).map((c: any) => c.name + ":" + c.vars.getStep);
+    it("無い時の条件を、値・列の条件・全件に分けて型に入れる", () => {
+        for (const t of ["ノートの注文がひとつも無い場合は終わる", "請求書を作る。もし「ノート」の注文がゼロ件なら中止"]) expect(step(t)).toEqual(["norows:(table) テーブルから、(column) が「ノート」のレコードを取得する"]);
+        expect(step("分類がAの商品が無ければ終わる")).toEqual(["norows:(table) テーブルから、category が「A」のレコードを取得する"]);
+        expect(step("数量が3以上の注文がなかったら終わる")).toEqual(["norows:(table) テーブルから、qty が 3以上のレコードを取得する"]);
+        for (const c of ["ペンという名前", "対象", "佐藤工業のペン"]) expect(step(c + "の商品が無い時は終わる")).toEqual(["norows:(table) テーブルから、" + c + "のレコードを取得する"]);
+        expect(step("注文が1件も無ければ終わる")).toEqual(["norows:(table) テーブルの全件を取得する"]);
+    });
+    it("空なら全件の依頼は、列と部品の名前を型に入れる。部品が無い時は足さない", () => {
+        expect(f("取引先の入力欄が空なら全部の注文、入っていればその会社の注文")).toEqual([{ name: "emptyinput", vars: { widget: "edtCustomer", column: "customer", label: "取引先" } }]);
+        expect(f("分類の入力欄が空なら全商品")).toEqual([]);
+    });
+    it("当てはまらない依頼では何も足さない", () => {
+        for (const t of ["注文を全部請求書にする", "取引先の入力欄が空なら「入れてください」と出して終わる", "取引先の入力欄の会社の注文を印刷", "税区分が無い商品も載せる"]) expect(f(t)).toEqual([]);
+    });
+    it("手順に残った「取引先の入力欄」を部品名へ直す", () => {
+        const c = f("取引先の入力欄が空なら全部の注文"), y = "  - 取引先の入力欄の値が空の場合:\n  - orders テーブルから、customer が 取引先の入力欄 の値と同じレコードを取得する";
+        expect(g.fixEmptyInputName(y, c)).toBe(y.replace(/取引先の入力欄/g, "edtCustomer"));
+        expect(g.fixEmptyInputName(y, [])).toBe(y);
+    });
+});

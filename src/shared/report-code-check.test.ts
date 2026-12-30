@@ -195,7 +195,7 @@ describe("findMissingFilter（「AとBの注文」・除くはずの値の取得
 describe("findMissingFilter（「山田商店の注文が1件も無い時は」）", () => {
     const f = (t: string) => findMissingFilter('const d = await vja.report.begin("納品書");\nconst rows = await vja.db.query("SELECT * FROM orders");', t, ["取引先", "品名"], ["納品書"], ["宛先"]);
     test("絞り込みが無ければ指摘する", () => {
-        for (const t of ["山田商店の注文が1件も無い時は終わる。あれば納品書をPDFにする", "まず確認し、佐藤工業の注文がなければ終わる"]) expect(f(t).length).toBe(1);
+        for (const t of ["山田商店の注文が1件も無い時は終わる。あれば納品書をPDFにする", "まず確認し、佐藤工業の注文がなければ終わる", "ノートの注文がひとつも無い場合は終わる"]) expect(f(t).length).toBe(1);
     });
     test("値とは限らない言葉は指摘しない", () => {
         for (const t of ["対象の注文が無い時は終わる", "今日の注文がなければ終わる", "注文の明細が無ければ終わる", "取引先の注文が無ければ終わる", "注文が1件も無い時は終わる"]) expect(f(t)).toEqual([]);

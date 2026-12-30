@@ -600,11 +600,12 @@ ${_safeYamlFence(yamlDef)}
     // extRuntimeDoc: [任意]拡張ランタイムのyaml定義。空なら拡張関数のセクション自体を出さない（従来と同一のプロンプトになる）。
     // imagesCtx: [任意]画像管理に登録した画像名の一覧。空ならセクション自体を出さない。
     // reportsCtx: [任意]このイベントの利用帳票の定義の文面（buildReportsCtxText）。空ならセクション自体を出さない。
+    // reportCases: [任意]依頼文にある、崩れやすい場合分け（findReportCases。"norows"/"emptyinput"）。その時だけ手順の型を足す。
     // isAppEvent: [任意]アプリイベント（Bun側で起動・終了時に実行。画面・ダイアログ・トーストが無い）の時true。環境の制約をセクションで伝える。
     // optionalApiServices: [任意]このイベントで有効な任意APIカテゴリ（AWS/通知/ファイル等）のサービス名の配列。空ならセクション自体を出さない。
     //   YAMLドラフト段階で、依頼文の「SNSへ通知」「Lambdaを呼ぶ」等を、そのサービスを使うこととして書かせるために渡す。
     //   API定義文は渡さない（YAMLへそのまま写って、API名・コード混じりのYAMLになる。2026-10-23）。
-    const ENG_TEXT_TO_YAML_SYS_PROMPT = function ({ widgetsCtx, tablesCtx, extRuntimeDoc, imagesCtx, reportsCtx, isAppEvent, optionalApiServices }) {
+    const ENG_TEXT_TO_YAML_SYS_PROMPT = function ({ widgetsCtx, tablesCtx, extRuntimeDoc, imagesCtx, reportsCtx, reportCases, isAppEvent, optionalApiServices }) {
         const extRuntimeSection = (extRuntimeDoc && extRuntimeDoc.trim())
             ? _fillTpl(_loadPromptTpl("text-to-yaml.ext-runtime.eng.md"), { extRuntimeDoc: extRuntimeDoc.trim() })
             : "";
@@ -623,7 +624,7 @@ ${_safeYamlFence(yamlDef)}
             tablesCtx: tablesCtx || "(No DB tables)",
             // 利用帳票がONのイベントだけ出す（無ければ空文字で、帳票を使わないイベントのプロンプトは変わらない）
             reportsSection: reportsCtx
-                ? "[Available Reports Context]\nReports registered in the project (the ones listed under 利用帳票). When the request asks to print or output a report/PDF, write the steps in Japanese by the pattern below.\n" + reportsCtx + "\n" + _loadPromptTpl("text-to-yaml.reports.eng.md").trim() + "\n\n"
+                ? "[Available Reports Context]\nReports registered in the project (the ones listed under 利用帳票). When the request asks to print or output a report/PDF, write the steps in Japanese by the pattern below.\n" + reportsCtx + "\n" + _loadPromptTpl("text-to-yaml.reports.eng.md").trim() + "\n" + (reportCases || []).map((c) => _fillTpl(_loadPromptTpl("text-to-yaml.reports-" + c.name + ".eng.md"), c.vars).trim() + "\n").join("") + "\n"
                 : "",
             extRuntimeSection,
         }).trim() + "\n";

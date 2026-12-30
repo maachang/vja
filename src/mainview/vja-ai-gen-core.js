@@ -900,6 +900,40 @@ function markEditingWidget(widgetsCtx, w, evName) {
     return widgetsCtx.split("\n").map((l) => l === target ? l + " <- this YAML is for its " + evName + " event" : l).join("\n");
 }
 
+// 帳票の依頼文にある、7Bが手順を崩しやすい場合分け（2026-12-30）。該当する時だけ、手順の型をプロンプトへ足す（他の依頼のプロンプトは変わらない）。
+// 条件・部品名は、7Bに埋めさせると外すため、依頼文と部品の一覧から決めて型に入れておく。戻り値: [{ name: プロンプト名, vars: 埋める値 }]
+//  norows: 「ノートの注文がひとつも無い場合は」。型が無いと「数量が「0」」という列の条件に化ける
+//  emptyinput: 「入力欄が空なら全商品」。型が無いと「id が「-1」」のような作り物の条件になる
+function findReportCases(inputText, tables, widgets) {
+    const cases = [];
+    const none = inputText.match(/(?:^|[、。\s])([^\s、。]*)が(?:[^\s、。「」が]{0,5})(?:(?:無|な)(?:い(?:時|とき|場合|なら)|けれ|かった)|(?:ゼロ|[0０]件))/);
+    if (none) {
+        const cond = none[1].replace(/^(?:もし|まず)/, "").match(/^(.+)の[^の]{1,8}$/)?.[1] || "";
+        // 「ノート」「山田商店」のような値だけの言葉。「数量が3以上」「対象」「入力欄の会社」等は、書かれた条件のまま入れる
+        const value = cond.replace(/^「(.*)」$/, "$1");
+        const plain = value && !/[がはの「」欄]|という|以上|以下|未満|^(?:対象|該当|条件|指定|選択|登録|今日|本日|昨日|今月|先月|今年)/.test(value);
+        // 「分類がA」は、手順の決まりの形「category が「A」」にする（日本語の列名のままだと、固定の条件の直しfixFixedConditionInputが働かない）
+        const col = (tables || []).flatMap((t) => t.columns || []).find((c) => c.labelJa && cond.startsWith(c.labelJa + "が"));
+        const rest = col ? cond.slice(col.labelJa.length + 1).replace(/^「(.*)」$/, "$1") : "";
+        const named = !col ? cond : col.name + " が" + (/[はの「」]|以上|以下|未満|より|以外|ない/.test(rest) ? " " + rest : "「" + rest + "」");
+        cases.push({ name: "norows", vars: { getStep: !cond ? "(table) テーブルの全件を取得する" : "(table) テーブルから、" + (plain ? "(column) が「" + value + "」" : named) + "のレコードを取得する" } });
+    }
+    if (/空|未入力|入っていな|入力がな|入力が無|何もな|何も無/.test(inputText) && /全|すべて/.test(inputText)) {
+        const label = inputText.match(/([^\s、。「」のにをがはで]+)の入力欄/)?.[1];
+        const column = (tables || []).flatMap((t) => t.columns || []).find((c) => label && c.labelJa === label)?.name;
+        // 列名を名前に含む入力の部品。複数ある時は、どれも「名前の入力欄」と読めるので、一覧の先頭を使う
+        const widget = column && (widgets || []).find((w) => !["button", "label", "datagrid"].includes(w.tag) && w.name.toLowerCase().includes(column.toLowerCase()))?.name;
+        if (widget) cases.push({ name: "emptyinput", vars: { widget, column, label } });
+    }
+    return cases;
+}
+
+// 「入力欄が空なら全商品」の型に部品名を入れて渡しても、7Bが「名前の入力欄」と書き戻すことがある。JSが別の欄を選ぶため、部品名へ直す
+function fixEmptyInputName(yamlText, reportCases) {
+    const c = reportCases.find((x) => x.name === "emptyinput");
+    return c ? yamlText.replace(new RegExp("「?" + escapeRegExp(c.vars.label) + "」?の入力欄」?", "g"), c.vars.widget) : yamlText;
+}
+
 // 帳票を使うイベントのYAMLから、依頼文に無いのに7Bが手順の型を写して足したものを取り除く（2026-12-28）。
 //  ① 並び順の言葉が無い依頼の「〜の順に」 ② 「全件」の依頼で、条件の言葉も無いのに付いた条件
 //     （「請求先は「御中」」のような差し込みの値と、「1部だけ」のような個数は、条件の言葉と数えない。条件の値が依頼文の他の所にある時は残す）
@@ -1023,7 +1057,8 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
 
     // アプリイベントには画面が無いため、ウィジェット一覧は渡さず、環境の制約をプロンプトで伝える
     const editing = (isAppEvent || isFormEvent) ? null : getWidget(wid);
-    const sysPrompt = _PROMPT_DEF.TEXT_TO_YAML_SYS_PROMPT({ widgetsCtx: isAppEvent ? "" : markEditingWidget(allWidgetsCtx, editing, evName), tablesCtx: tablesCtx, extRuntimeDoc: getProjectData().extRuntime?.doc, imagesCtx: imagesCtx, reportsCtx: reportsCtx, isAppEvent: isAppEvent, optionalApiServices: optionalApiLabels });
+    const reportCases = enabledReports.length > 0 ? findReportCases(inputText, (getProjectData().tables || []).filter((t) => enabledTables.includes(t.name)), getProjectData().widgets) : [];
+    const sysPrompt = _PROMPT_DEF.TEXT_TO_YAML_SYS_PROMPT({ widgetsCtx: isAppEvent ? "" : markEditingWidget(allWidgetsCtx, editing, evName), tablesCtx: tablesCtx, extRuntimeDoc: getProjectData().extRuntime?.doc, imagesCtx: imagesCtx, reportsCtx: reportsCtx, reportCases: reportCases, isAppEvent: isAppEvent, optionalApiServices: optionalApiLabels });
     const gridColumns = (getProjectData().widgets || []).flatMap(datagridColumnNames);
     const userPrompt = _PROMPT_DEF.TEXT_TO_YAML_USER_PROMPT(generalizeCellChangeExample(evName, inputText, gridColumns));
 
@@ -1123,7 +1158,7 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
             const fixedText = window.KANJI_FIX.fixTextGlyphs(converted, [inputText, ...knownNames, ...gridColumns].join("\n"));
             const reportDefs = (pd.reports || []).filter((r) => enabledReports.includes(r.name));
             const usedTables = (pd.tables || []).filter((t) => enabledTables.includes(t.name));
-            const stripped = keepRequestInDescription(removeUnaskedReportSteps(fixTaxClassValue(fixReportFilterColumn(fixNamedInputInYaml(addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(fixedText, enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns), inputText, pd.tables, pd.widgets), inputText, reportDefs, usedTables), reportDefs, usedTables, inputText), inputText, enabledReports, reportDefs), inputText, enabledReports);
+            const stripped = keepRequestInDescription(removeUnaskedReportSteps(fixTaxClassValue(fixReportFilterColumn(fixNamedInputInYaml(fixEmptyInputName(addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(fixedText, enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns), reportCases), inputText, pd.tables, pd.widgets), inputText, reportDefs, usedTables), reportDefs, usedTables, inputText), inputText, enabledReports, reportDefs), inputText, enabledReports);
 
             // モーダルを再表示する前にデータモデルに新YAMLと依頼テキストを書き込み
             _applyGeneratedEventYaml(wid, evName, stripped, inputText);
@@ -1398,7 +1433,7 @@ async function codeExplainGenerate(wid, evName) {
 
 Object.assign(window, {
     buildTablesCtxText, getVjaApiWhitelist, narrowTablesByRequest, buildGenPromptContext,
-    findMissingAwaits, fixMissingAwaits, stripTsTypeAnnotations, fixByteMojibake, fixEventCodeGlyphs, isSaveDialogSplit, generalizeCellChangeExample, findDroppedInputs, findLeakedExampleTables, fixNamedInputInYaml, fixTaxClassValue, fixReportFilterColumn, removeUnaskedReportSteps, keepRequestInDescription, trimReportApiDoc, datagridColumnNames, findUnknownWidgetNames, formatJsCode, escapeRegExp,
+    findMissingAwaits, fixMissingAwaits, stripTsTypeAnnotations, fixByteMojibake, fixEventCodeGlyphs, isSaveDialogSplit, generalizeCellChangeExample, findDroppedInputs, findLeakedExampleTables, fixNamedInputInYaml, findReportCases, fixEmptyInputName, fixTaxClassValue, fixReportFilterColumn, removeUnaskedReportSteps, keepRequestInDescription, trimReportApiDoc, datagridColumnNames, findUnknownWidgetNames, formatJsCode, escapeRegExp,
     generateEventJs, yamlAiGenerate,
     generateTextToYaml, markEditingWidget, textToYamlGenerate,
     generateJsToYaml, jsToYamlGenerate, generateCodeExplain, codeExplainGenerate, findWidgetNamesInCode, isYamlActionsEmpty,

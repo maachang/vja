@@ -50,6 +50,12 @@ describe("fixFixedConditionInput（固定の条件なのに入力欄を読む）
     test("依頼文の固定の値に置き換える", () => {
         expect(fixFixedConditionInput(c, "分類がBの商品を印刷したい")).toBe(c.replace('vja.widget.get("edtCategory")', '"B"'));
     });
+    test("SQLの値が変数でなく同じ文字の時も置き換える。別の文字・入力を使う依頼は変えない", () => {
+        const k = 'const c = vja.widget.get("edtName");\nif (!c || c !== "お茶") {\n  f();\n} else {\n  const p = ["お茶"];\n  await vja.db.query(sql, p);\n}';
+        expect(fixFixedConditionInput(k, "お茶の注文がなければ終わる")).toBe(k.replace('vja.widget.get("edtName")', '"お茶"'));
+        expect(fixFixedConditionInput(k.replace('["お茶"]', '["ペン"]'), "お茶の注文がなければ終わる")).toBe(k.replace('["お茶"]', '["ペン"]'));
+        expect(fixFixedConditionInput(k, "名前の入力欄がお茶なら印刷")).toBe(k);
+    });
     test("入力を使う依頼・依頼文に無い値・値で分けるだけの処理・複数の値は変えない", () => {
         for (const r of ["選択した分類がBなら印刷したい", "分類がAの商品を印刷したい", ""]) expect(fixFixedConditionInput(c, r)).toBe(c);
         const d = 'var c = vja.widget.get("x");\nif (c === "A") f(1); else if (c === "B") f(2);\nawait vja.db.query(sql, [c]);';

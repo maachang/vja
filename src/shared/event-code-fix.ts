@@ -73,7 +73,7 @@ export const fixGridArrayAccess = (code: string, gridNames: string[]): string =>
 
 // 「分類がBの商品を…」の依頼で、入力欄を読んで「B」の時だけ検索するコードを、固定の値で検索する形に直す
 // （var c = vja.widget.get("edtCategory"); if (c === "B") { …query(sql, [c]) } → var c = "B";）。入力欄が空だと何も起きないため。
-// 対象は、その変数を1つの固定の文字とだけ比べ、同じ変数を [ ] の中（SQLの値）にも使い、文字が依頼文にあり、
+// 対象は、その変数を1つの固定の文字とだけ比べ、同じ変数か同じ文字を [ ] の中（SQLの値）にも使い、文字が依頼文にあり、
 // 依頼文に入力・選択などの語が無い時に限る。
 // 比べる文字が無くても、YAMLの手順が「category が「A」のレコードを取得する」と固定の値を決めていて、SQLの値がその列の1つだけなら、
 // 同じように直す（2026-12-29）。不要になる「入力が空なら終わる」の判定も外す
@@ -91,7 +91,8 @@ export const fixFixedConditionInput = (code: string, request: string, yamlText =
             guards.push(e);
             return head + JSON.stringify(value);
         }
-        return cmp.size === 1 && request.includes(lit) && new RegExp(`\\[[^\\]"'\`]*(?<![\\w$.])${e}(?![\\w$])[^\\]"'\`]*\\]`).test(code) ? head + JSON.stringify(lit) : all;
+        const used = cmp.size === 1 && (new RegExp(`\\[[^\\]"'\`]*(?<![\\w$.])${e}(?![\\w$])[^\\]"'\`]*\\]`).test(code) || new RegExp(`\\[\\s*(["'\`])${lit.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\1\\s*,?\\s*\\]`).test(code));
+        return used && request.includes(lit) ? head + JSON.stringify(lit) : all;
     });
     return guards.reduce((s, e) => s.replace(new RegExp(`^[ \\t]*if\\s*\\(\\s*!${e}\\s*\\)\\s*\\{[^{}]*\\breturn\\b[^{}]*\\}[ \\t]*\\n?`, "gm"), ""), out);
 };

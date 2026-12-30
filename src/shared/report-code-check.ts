@@ -117,7 +117,7 @@ export const findMissingFilter = (code: string, request: string, columnLabels: s
     const pair = [...request.matchAll(/(?<=^|[、。\s])「?([^\s、。「」とを]+)」?と「?([^\s、。「」とを]{1,2}[^\s、。「」とをのにはがで]*)」?(の[^\s、。をでにがは]{1,8}|(?:だけ)?を(?:載せ|入れ|印刷|出力))/g)]
         .map((m) => ({ a: m[1].replace(/^[^にはで]{2,}?(?:には|では|に|は|で)(?=.)/, ""), b: m[2], tail: m[3] })).find((x) => !notValue(x.a) && !notValue(x.b));
     if (pair && !only && !label) return [{ line: lineOf(code, select), message: `依頼文の「${pair.a}と${pair.b}${pair.tail}」の条件がSQLに無く、全件を取得しています。SELECT に WHERE 列 IN (?, ?) を足し、値に「${pair.a}」と「${pair.b}」を渡して、その行だけを取得してください` }];
-    const none = [...request.matchAll(/(?<=^|[、。\s])「?([^\s、。「」の]{2,})」?の[^\s、。「」のをに]{1,6}(?=が(?:[1１一]件も|[1１一ひと]つも)?(?:無|な[いけ]))/g)]
+    const none = [...request.matchAll(/(?<=^|[、。\s])「?([^\s、。「」の]{2,})」?の[^\s、。「」のをに]{1,6}(?=が(?:[1１一]件も|(?:[1１一]|ひと)つも)?(?:無|な[いけ]))/g)]
         .find((m) => !notValue(m[1]) && !/^(?:対象|該当|条件|指定|選択|登録|今日|本日|昨日|今月|先月|今年|全|すべて|画面|入力|注文|商品|顧客|取引|売上|在庫|データ|帳票|表)/.test(m[1]));
     const found = (only || label || literal || none)?.[0];
     return found ? [{ line: lineOf(code, select), message: `依頼文にある絞り込みの条件（「${found}」）がSQLに無く、全件を取得しています。SELECT に WHERE を足して、条件に合う行だけを取得してください` }] : [];
