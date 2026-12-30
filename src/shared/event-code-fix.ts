@@ -192,6 +192,7 @@ export const fixBoundaryCompare = (code: string, text: string): string => {
 // （rows.forEach((x, i) => { if (x.price > 100) { doc.cell("明細", i, …) } }) → let rowNo = 0; … doc.cell("明細", rowNo, …); rowNo++;）。
 // 飛ばした行の番号が空き、明細の途中に空の行ができるため。continue（forEachではreturn）で飛ばす形も同じ。
 // 対象は、その表への書き込みがすべて同じ { } の中にあり、行番号が0から始まる繰り返しの番号（か 一覧.indexOf(行)）だけの時。
+// 行番号に、実在しない doc.rowCount 等（undefinedになり、エラーで止まる）を使っているものも、同じ番号に直す。
 // 後に合計の行を足す等、ほかの行番号でも書いている表は触らない。依頼文が空の行を頼んでいる時も変えない
 export const fixSkippedReportRows = (code: string, request = ""): string => {
     if (/空行|空の行|空白の?行|行(?:目)?を?(?:空け|あけ|空に)/.test(request)) return code;
@@ -204,7 +205,7 @@ export const fixSkippedReportRows = (code: string, request = ""): string => {
         for (const table of tables) {
             const b = blank(out);
             const calls = [...b.matchAll(call)].map((m) => {
-                const at = m.index! + m[0].length, a = out.slice(at).match(/^\s*(["'`])((?:(?!\1).)*)\1\s*,\s*([\w$]+(?:\.indexOf\(\s*[\w$]+\s*\))?)\s*(?=,)/);
+                const at = m.index! + m[0].length, a = out.slice(at).match(/^\s*(["'`])((?:(?!\1).)*)\1\s*,\s*([\w$]+(?:\.indexOf\(\s*[\w$]+\s*\)|\.\w+(?:\(\s*(?:(["'])[^"'()]*\4\s*)?\))?)?)\s*(?=,)/);
                 return { at: m.index!, name: a?.[2], row: a?.[3], rowAt: a ? at + a[0].lastIndexOf(a[3]) : -1 };
             });
             // 表の名前か行番号が読み取れない書き込みがある時は、どの表か分からないので触らない
@@ -219,10 +220,13 @@ export const fixSkippedReportRows = (code: string, request = ""): string => {
             const st = opens(mine[0].at), block = st[st.length - 1];
             if (block === undefined || mine.some((c) => opens(c.at).pop() !== block)) continue;
             // 外側へたどり、その番号の繰り返しを探す。間にあってよいのは if / else だけ
+            const fake = new RegExp(`^${esc(doc)}\\.(?!(?:size|isLimited)\\b)`).test(mine[0].row!);
+            if (!fake && /\.(?!indexOf\()/.test(mine[0].row!)) continue;
             const ix = mine[0].row!.match(/^([\w$]+)\.indexOf\(\s*([\w$]+)\s*\)$/), v = esc(ix ? ix[2] : mine[0].row!), list = ix ? esc(ix[1]) : "";
             const loops = ix
                 ? [`for\\s*\\(\\s*(?:const|let|var)\\s+${v}\\s+of\\s+${list}\\s*\\)`, `(?<![\\w$.])${list}\\.forEach\\(\\s*\\(?\\s*${v}\\s*(?:,\\s*[\\w$]+\\s*)?\\)?\\s*=>`]
                 : [`for\\s*\\(\\s*(?:let|var)\\s+${v}\\s*=\\s*0\\s*;[^{};]*;[^{};]*\\)`, `for\\s*\\(\\s*const\\s*\\[\\s*${v}\\s*,\\s*[\\w$]+\\s*\\]\\s+of\\s+[^{};]*\\.entries\\(\\)\\s*\\)`, `\\.forEach\\(\\s*\\(\\s*[\\w$]+\\s*,\\s*${v}\\s*\\)\\s*=>`];
+            if (fake) loops.splice(0, 9, `for\\s*\\((?:[^(){}]|\\([^(){}]*\\))*\\)`, `\\.forEach\\(\\s*(?:\\([^(){}]*\\)|[\\w$]+)\\s*=>`);
             const loopRe = new RegExp(`(?:${loops.join("|")})\\s*$`);
             let loop = -1, at = -1;
             for (let k = st.length - 1; k >= 0; k--) {
@@ -235,7 +239,7 @@ export const fixSkippedReportRows = (code: string, request = ""): string => {
             // 書いた後に抜ける文があると、番号を増やせない。帳票を行ごとに作り直す形も対象外
             if (end < 0 || /\b(?:continue|return|break)\b/.test(b.slice(first, end)) || new RegExp(`(?<![\\w$.])${esc(doc)}\\s*=(?!=)`).test(b.slice(loop, closeOf(b, loop)))) continue;
             const skip = /^\.|^[\w$]+\.forEach/.test(b.slice(at)) ? "return" : "continue";
-            if (block === loop && !new RegExp(`\\bif\\s*\\([^{};]*\\)\\s*(?:\\{[^{}]*)?\\b${skip}\\b`).test(b.slice(loop, first))) continue;
+            if (!fake && block === loop && !new RegExp(`\\bif\\s*\\([^{};]*\\)\\s*(?:\\{[^{}]*)?\\b${skip}\\b`).test(b.slice(loop, first))) continue;
             // 繰り返しの文の先頭（直前の ; { } の次）。else の後ろや、式の途中には入れられない
             const from = Math.max(b.lastIndexOf(";", at - 1), b.lastIndexOf("{", at - 1), b.lastIndexOf("}", at - 1)) + 1;
             const start = from + b.slice(from).search(/\S/);

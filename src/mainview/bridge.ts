@@ -19,7 +19,7 @@ import { taxFieldNames } from "../shared/report-tax";
 import { plainFields, fillPlain, commonPageNoItem, buildReportSchema, PAGENO_FORMATS, PAGENO_SIZES } from "../shared/report-model";
 import { resolveApiOptEnabled, setApiOptMode, splitApiOptState } from "../shared/api-auto";
 import { fixAsyncForEach, fixBoundaryCompare, fixBoundaryWords, fixFixedConditionInput, fixGridArrayAccess, fixReportRowNumbers, fixSkippedReportRows } from "../shared/event-code-fix";
-import { findInventedReportRows, findMissingFilter, findReportCodeIssues, addMissingAmountCell, fixFixedTaxClass, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields } from "../shared/report-code-check";
+import { asksSeparatePdfs, findInventedReportRows, findMissingFilter, findReportCodeIssues, addMissingAmountCell, fixFixedTaxClass, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields } from "../shared/report-code-check";
 import { fixChineseGlyphs, fixTextGlyphs } from "../shared/kanji-fix";
 import { parseReportDraft, layoutReportDraft, suggestReportName } from "../shared/report-ai-layout";
 import { buildReportsCtxText } from "../shared/report-ai-ctx";
@@ -1090,7 +1090,7 @@ w.REPORT_TAX = { taxFieldNames };
 w.API_AUTO = { resolveApiOptEnabled, setApiOptMode, splitApiOptState };
 // 生成JSの文字列に混ざった中国語の字体を、依頼文・YAMLの字体へ戻す（イベントJS生成の後処理が使う）
 w.KANJI_FIX = { fixChineseGlyphs, fixTextGlyphs };
-w.REPORT_AI = { buildReportsCtxText, buildReportSchema, findInventedReportRows, findMissingFilter, findReportCodeIssues, addMissingAmountCell, fixFixedTaxClass, fixReportFieldNames, fixReportHeaderRows, fixReportRowNumbers, removeInventedReportFields };
+w.REPORT_AI = { asksSeparatePdfs, buildReportsCtxText, buildReportSchema, findInventedReportRows, findMissingFilter, findReportCodeIssues, addMissingAmountCell, fixFixedTaxClass, fixReportFieldNames, fixReportHeaderRows, fixReportRowNumbers, removeInventedReportFields };
 // 生成JSの、直し方が1つに決まる誤りの修正（イベントJS生成の後処理が使う）
 w.EVENT_CODE_FIX = { fixAsyncForEach, fixBoundaryCompare, fixBoundaryWords, fixFixedConditionInput, fixGridArrayAccess, fixSkippedReportRows };
 // フォームのQRコードウィジェットのプレビューも同じ関数で描く（vja-defs.js）。ライブラリ(qrcode.js)の読み込みは要らない

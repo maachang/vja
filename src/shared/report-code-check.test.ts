@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
+import { asksSeparatePdfs, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -199,5 +199,12 @@ describe("findMissingFilter（「山田商店の注文が1件も無い時は」�
     });
     test("値とは限らない言葉は指摘しない", () => {
         for (const t of ["対象の注文が無い時は終わる", "今日の注文がなければ終わる", "注文の明細が無ければ終わる", "取引先の注文が無ければ終わる", "注文が1件も無い時は終わる"]) expect(f(t)).toEqual([]);
+    });
+});
+
+describe("asksSeparatePdfs（PDFを分ける依頼か）", () => {
+    test("分ける依頼と、1件ずつ見ていくだけの依頼を見分ける", () => {
+        for (const t of ["取引先毎に作る", "別々のPDFにする", "1件ずつPDFにする", "各取引先のPDFを作る", "複数のPDFに分ける"]) expect(asksSeparatePdfs(t)).toBe(true);
+        for (const t of ["注文を1件ずつ調べて、高いものだけ載せる", "1行ずつ確認し、請求書に載せる", "毎日の注文を1枚の見積書にする"]) expect(asksSeparatePdfs(t)).toBe(false);
     });
 });

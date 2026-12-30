@@ -131,7 +131,7 @@ describe("fixSkippedReportRows（飛ばした行の番号が空き、明細に�
         ]) { expect(await run(B + loop)).not.toEqual(OK); expect(await run(fixSkippedReportRows(B + loop))).toEqual(OK); }
         expect(fixSkippedReportRows(B + 'rows.forEach((x, i) => {\n    if (x.p > 100) {\n        doc.cell("明細", i, "p", x.p);\n    }\n});')).toContain('let rowNo = 0;\nrows.forEach((x, i) => {\n    if (x.p > 100) {\n        doc.cell("明細", rowNo, "p", x.p);');
     });
-    test("全行を書く・一部の列だけ条件付き・両方の分岐で書く・別の行も足す・自前の番号・帳票を行ごとに作る形は変えない", () => {
+    test("全行を書く・一部の列だけ条件付き・両方の分岐で書く・別の行も足す・自前の番号・帳票を行ごとに作る形は変えない（実在しない doc.rowCount は直す）", async () => {
         for (const c of [
             B + 'rows.forEach((x, i) => { doc.cell("明細", i, "p", x.p); });',
             B + 'rows.forEach((x, i) => { doc.cell("明細", i, "p", x.p); if (x.q) { doc.cell("明細", i, "q", x.q); } });',
@@ -142,6 +142,11 @@ describe("fixSkippedReportRows（飛ばした行の番号が空き、明細に�
             B + 'for (let i = 0; i < rows.length; i++) { if (!rows[i]) return; doc.cell("明細", i, "p", 1); }',
             'rows.forEach((x, i) => { if (x.p > 100) { doc.cell("明細", i, "p", x.p); } });',
         ]) expect(fixSkippedReportRows(c)).toBe(c);
+        for (const row of ["doc.rowCount", "doc.rowCount()", 'doc.nextRow("明細")']) for (const loop of ["rows.forEach((x) => {", "for (const x of rows) {"]) {
+            const fixed = fixSkippedReportRows(B + `${loop} doc.cell("明細", ${row}, "p", x.p); }${loop.startsWith("rows") ? ");" : ""}`);
+            expect(await run(fixed)).toEqual([{ p: 200 }, { p: 100 }, { p: 150 }]);
+        }
+        for (const row of ['doc.size("明細")', "x.no", "x.id"]) { const c = B + `rows.forEach((x) => { doc.cell("明細", ${row}, "p", x.p); });`; expect(fixSkippedReportRows(c)).toBe(c); }
         const c = B + 'rows.forEach((x, i) => { if (x.p > 100) { doc.cell("明細", i, "p", x.p); } });';
         expect(fixSkippedReportRows(c, "100以下の行は空行にする")).toBe(c);
     });

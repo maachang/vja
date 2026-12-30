@@ -235,3 +235,7 @@ export const removeInventedReportFields = (code: string, source: string, request
         return !m || !docs.includes(m[1]) || m[5].includes("${") || known.includes(m[3]) || known.includes(m[5]);
     }).join("\n");
 };
+
+// PDFを分けて作る依頼か（「取引先ごとに請求書を作る」「注文1件につき1枚」）。「1件ずつ調べて」のように、見ていくだけのものは数えない
+export const asksSeparatePdfs = (request: string): boolean =>
+    /ごと|毎[にの]|別々|それぞれ|(?:件|行|枚|社|人|名)ずつ(?![^、。]{0,6}(?:調べ|見|確認|チェック|判定))|[1１一](?:件|行|社|人|名)(?:につき|に[1１一]枚)|各(?:社|取引先|得意先|顧客|会社|注文|商品|行)[^、。]*(?:PDF|[1１一]枚)|複数の?(?:PDF|ファイル)/.test(request);

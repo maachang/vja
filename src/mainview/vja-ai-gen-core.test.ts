@@ -324,3 +324,29 @@ describe("findReportCases（「〜が無ければ」「入力欄が空なら全�
         expect(g.fixEmptyInputName(y, [])).toBe(y);
     });
 });
+
+describe("movePdfOutOfLoop（繰り返しの中の「PDFを作成する」を、後へ出す）", () => {
+    let move: (y: string, t: string) => string;
+    beforeAll(async () => {
+        const g: any = globalThis;
+        g.window = g;
+        g.REPORT_AI = { ...(g.REPORT_AI || {}), asksSeparatePdfs: (await import("../shared/report-code-check")).asksSeparatePdfs };
+        const lenient = (): any => new Proxy(function () { }, { get: (_t, p) => (p === Symbol.toPrimitive ? () => "" : lenient()), apply: () => lenient(), set: () => true });
+        g.document = lenient();
+        (0, eval)(readFileSync(join(import.meta.dir, "vja-ai-gen-core.js"), "utf-8"));
+        move = g.movePdfOutOfLoop;
+    });
+    const Y = (after = "") => "アクション:\n  - 注文一覧の全行データを取得する\n  - 各行に対して以下を繰り返す:\n      - qty が 3 以上の場合:\n          - 取得した各行を、帳票「請求書」の表「明細」に1行ずつ入れる\n          - 帳票「請求書」の差し込み「発行日」に 今日 を入れる\n          - 帳票「請求書」のPDFを作成する\n" + after + "正常終了: なし";
+    it("差し込みとPDFの作成を、繰り返しと同じ段へ出す", () => {
+        const want = (after = "") => "アクション:\n  - 注文一覧の全行データを取得する\n  - 各行に対して以下を繰り返す:\n      - qty が 3 以上の場合:\n          - この行を、帳票「請求書」の表「明細」に1行入れる\n  - 帳票「請求書」の差し込み「発行日」に 今日 を入れる\n  - 帳票「請求書」のPDFを作成する\n" + after + "正常終了: なし";
+        expect(move(Y(), "数量が3以上の注文を印刷")).toBe(want());
+        expect(move(Y("          - 「できました」とダイアログを表示する\n"), "数量が3以上の注文を印刷")).toBe(want("  - 「できました」とダイアログを表示する\n"));
+        expect(move(Y("      - それ以外の場合: 何もしない\n"), "数量が3以上の注文を印刷")).toContain("1行入れる\n      - それ以外の場合: 何もしない\n  - 帳票");
+    });
+    it("PDFを分ける依頼・PDFの後に削除が続く・繰り返しの外・明細に入れる手順が無い時は変えない", () => {
+        expect(move(Y(), "注文ごとに請求書を作る")).toBe(Y());
+        const del = Y("          - orders テーブルから該当レコードを DELETE する\n");
+        expect(move(del, "数量が3以上の注文を印刷して削除")).toBe(del);
+        for (const y of ["アクション:\n  - 各行に対して以下を繰り返す:\n      - 合計を足す\n  - 帳票「請求書」のPDFを作成する", "アクション:\n  - 各行に対して以下を繰り返す:\n      - 帳票「請求書」のPDFを作成する"]) expect(move(y, "注文を印刷")).toBe(y);
+    });
+});
