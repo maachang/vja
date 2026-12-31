@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asksSeparatePdfs, conditionNames, fixNameConditionColumns, findDroppedConditions, removeInventedCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
+import { asksSeparatePdfs, separateUnit, conditionNames, fixNameConditionColumns, findDroppedConditions, removeInventedCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -98,6 +98,10 @@ describe("税区分・差し込みと列の取り違え・作り物の行（2026
         const c = B + 'doc.field("取引先", v);';
         expect(fixReportFieldNames(c, [def()], "請求先に値を入れたい")).toBe(B + 'doc.field("請求先", v);');
         for (const r of ["印刷したい", "請求先と件数を入れたい"]) expect(fixReportFieldNames(c, [def()], r)).toBe(c);
+        // 使用例の「客先」の写しは、相手先の差し込みが1つなら直す。もう入れてある時は変えない
+        const k = B + 'doc.field("客先", v);';
+        expect(fixReportFieldNames(k, [def()], "取引先ごとに印刷したい")).toBe(B + 'doc.field("請求先", v);');
+        expect(fixReportFieldNames(k + 'doc.field("請求先", w);', [def()], "印刷したい")).toBe(k + 'doc.field("請求先", w);');
     });
     test("作り物の行だけの明細を指摘する。頼まれた固定の行・取得した行は対象外", () => {
         const c = B + 'doc.cell("明細", 0, "品名", "分類Aの商品");';
@@ -332,5 +336,15 @@ describe("conditionNames・fixNameConditionColumns（条件の名前を、取引
         expect(ex("全件を", ["ノート", "田中"])).toBe(step("orders テーブルから、item_name が「ノート」以外で、customer が「田中」以外のレコードを"));
         for (const c of ["orders テーブルから、item_name が「ノート」以外のレコードを", "orders テーブルから、qty が「2」または「5」のレコードを"]) expect(ex(c)).toBe(step(c));
         expect(ex("全件を", ["消しゴム"])).toBe(step("全件を"));
+    });
+});
+
+describe("separateUnit（PDFを分ける依頼の、分け方）", () => {
+    const C = [{ name: "id" }, { name: "customer", labelJa: "取引先" }, { name: "item_name", labelJa: "品名" }, { name: "qty", labelJa: "数量" }];
+    it("行ごとと、列の値ごとを見分ける。分けない依頼・列が決まらない依頼は null", () => {
+        for (const t of ["注文1件につき1枚ずつ、別々の請求書のPDFを作りたい", "注文ごとに見積書をPDFにしたい", "注文を1件ずつ別の請求書にしたい", "見積書を注文1件ごとに作って", "注文1件につき1枚の見積書をPDFで作りたい"]) expect(separateUnit(t, C)).toEqual({ row: true });
+        for (const t of ["取引先ごとに請求書のPDFを分けて作りたい", "得意先ごとに1枚ずつ見積書を作りたい", "1社につき1枚、見積書を作る", "customerごとに請求書のPDFを作る", "各取引先の請求書を1枚ずつPDFにする"]) expect(separateUnit(t, C)).toEqual({ column: "customer" });
+        expect(separateUnit("品名ごとに請求書を分けて、それぞれPDFにしたい", C)).toEqual({ column: "item_name" });
+        for (const t of ["取引先ごとに並べて、請求書を印刷したい", "取引先ごとの小計を入れた請求書", "注文を取引先ごとに1枚にまとめて並べた請求書", "注文を取引先ごとに見て、1枚の請求書にまとめたい", "りんごとみかんを載せた請求書", "地域ごとに請求書のPDFを作る", "1件ずつ調べて、ペン以外を請求書にする", "注文を請求書にしたい"]) expect(separateUnit(t, C)).toBeNull();
     });
 });

@@ -301,6 +301,13 @@ describe("fixTaxClassValue（税区分の条件の値を、帳票の税区分名
 });
 
 describe("findReportCases（「〜が無ければ」「入力欄が空なら全件」の時だけ、手順の型を足す）", () => {
+    beforeAll(async () => { g.REPORT_AI = { ...(g.REPORT_AI || {}), separateUnit: (await import("../shared/report-code-check")).separateUnit }; });
+    it("PDFを分ける依頼は、行ごと・列の値ごとの型だけを足す", () => {
+        const tb = [{ name: "orders", columns: [{ name: "customer", labelJa: "取引先" }, { name: "item_name", labelJa: "品名" }] }];
+        expect(g.findReportCases("注文1件につき1枚ずつ、請求書のPDFを作りたい", tb, [])).toEqual([{ name: "eachrow", vars: {} }]);
+        expect(g.findReportCases("取引先ごとに請求書のPDFを分けて作りたい", tb, [])).toEqual([{ name: "eachgroup", vars: { column: "customer" } }]);
+        expect(g.findReportCases("取引先ごとに並べて請求書を印刷したい", tb, [])).toEqual([]);
+    });
     const g: any = globalThis;
     const tb = [{ columns: [{ name: "customer", labelJa: "取引先" }, { name: "qty", labelJa: "数量" }, { name: "category", labelJa: "分類" }] }], ws = [{ name: "btnCustomer", tag: "button" }, { name: "edtCustomer", tag: "inputtype" }];
     const f = (t: string) => g.findReportCases(t, tb, ws), step = (t: string) => f(t).map((c: any) => c.name + ":" + c.vars.getStep);

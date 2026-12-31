@@ -36,6 +36,36 @@ export const fixAsyncForEach = (code: string): string => {
     }
 };
 
+// 1行ごとに帳票を新しく作る繰り返し（「注文1件につき1枚」）で、行番号に繰り返しの番号を使っているものを、0行目に直す（2026-12-31）。
+// （for (let i…) { const doc = await vja.report.begin(…); doc.cell("明細", i, …) } → doc.cell("明細", 0, …)）。
+// 2枚目以降の明細の先頭に、空の行ができるため。その帳票への書き込みが、どれも同じ番号の時だけ。中の繰り返しが同じ名前の番号を使う時は変えない
+export const fixRowNoOfNewReport = (code: string): string => {
+    const b = blank(code), edits: { at: number; len: number }[] = [];
+    const LOOP = /\bfor\s*\(\s*(?:let|var)\s+([\w$]+)\s*=\s*0\s*;[^{};]*;[^{};]*\)\s*\{|\bfor\s*\(\s*(?:const|let|var)\s*\[\s*([\w$]+)\s*,\s*[\w$]+\s*\]\s+of\s+[^{};]*\.entries\(\)\s*\)\s*\{/g;
+    for (const m of b.matchAll(LOOP)) {
+        const v = (m[1] || m[2]).replace(/\$/g, "\\$&"), open = m.index! + m[0].length - 1, end = closeOf(b, open);
+        if (end < 0) continue;
+        const body = b.slice(open, end), begins = [...body.matchAll(/(?:const|let|var)\s+([\w$]+)\s*=\s*await\s+vja\.report\.begin\s*\(/g)];
+        if (begins.length !== 1 || /\bfor\s*\(|\bwhile\s*\(|\.(?:forEach|map|entries)\s*\(/.test(body.slice(1))) continue;
+        const doc = begins[0][1].replace(/\$/g, "\\$&");
+        const cells = [...body.matchAll(new RegExp(`(?<![\\w$.])${doc}\\.(?:cell|row)\\s*\\(\\s*,?\\s*`, "g"))].map((c) => {
+            const at = open + c.index!, a = code.slice(at).match(new RegExp(`^${doc}\\.(?:cell|row)\\s*\\(\\s*(["'\`])(?:(?!\\1).)*\\1\\s*,\\s*(?=${v}\\s*,)`));
+            return a ? { at: at + a[0].length, len: (m[1] || m[2]).length } : null;
+        });
+        if (cells.length > 0 && cells.every((c) => c)) edits.push(...(cells as { at: number; len: number }[]));
+    }
+    return edits.sort((p, q) => q.at - p.at).reduce((t, e) => t.slice(0, e.at) + "0" + t.slice(e.at + e.len), code);
+};
+
+// アプリに無い lodash の _.groupBy(rows, "customer") を、普通のJSに直す（2026-12-31）。「_ is not defined」で必ず止まるため。
+// 分ける基準が列名か、(x) => x.customer の形の時だけ。コードが自分で _ を用意している時は変えない
+export const fixLodashGroupBy = (code: string): string => {
+    const b = blank(code);
+    if (/\b(?:const|let|var|function)\s+_(?![\w$])|(?<![\w$.])_\s*=(?!=)|\(\s*_\s*[,)]|,\s*_\s*[,)]|(?<![\w$.])_\s*=>/.test(b)) return code;
+    return code.replace(/(?<![\w$.])_\.groupBy\(\s*([\w$]+(?:\.[\w$]+)*)\s*,\s*(?:(["'`])([A-Za-z_$][\w$]*)\2|\(?\s*([\w$]+)\s*\)?\s*=>\s*([\w$]+)\.([\w$]+))\s*\)/g, (all, list, _q, name, arg, used, prop, at) =>
+        b[at] !== "_" || (arg && arg !== used) ? all : `${list}.reduce((groups, x) => { (groups[x.${name || prop}] ||= []).push(x); return groups; }, {})`);
+};
+
 // 帳票の明細の行番号に、行のデータの値（row.id）を使っているものを、何行目かに直す
 // （doc.cell("明細", row.id, …) → rows.indexOf(row)）。idは0からの連番ではないので、明細に空の行ができる
 export const fixReportRowNumbers = (code: string): string => {

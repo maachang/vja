@@ -231,8 +231,8 @@ function fixEventCodeGlyphs(code, wid, evName, yamlText, addPrompt) {
     const source = [yamlText, addPrompt, getEventField(wid, evName, "doc")].join("\n");
     const R = window.REPORT_AI, request = getEventField(wid, evName, "doc") || "", reports = getProjectData().reports || [];
     const grids = (getProjectData().widgets || []).filter((w) => w.tag === "datagrid").map((w) => w.name);
-    const fixed = window.EVENT_CODE_FIX.fixGridArrayAccess(R.removeInventedReportFields(window.KANJI_FIX.fixChineseGlyphs(code, source), source, request), grids);
-    return window.EVENT_CODE_FIX.fixBoundaryCompare(window.EVENT_CODE_FIX.fixUnionCondition(window.EVENT_CODE_FIX.fixExtraSqlParams(window.EVENT_CODE_FIX.fixSkippedReportRows(window.EVENT_CODE_FIX.fixAsyncForEach(window.EVENT_CODE_FIX.fixFixedConditionInput(R.addMissingAmountCell(R.fixReportHeaderRows(R.fixFixedTaxClass(R.removeUnknownTotalFields(R.fixReportFieldNames(R.fixReportRowNumbers(fixed), reports, request), reports, request), reports, getProjectData().tables || [], request), reports, request), reports, request), request, yamlText)), request)), request), source);
+    const fixed = window.EVENT_CODE_FIX.fixGridArrayAccess(R.removeInventedReportFields(window.EVENT_CODE_FIX.fixLodashGroupBy(window.KANJI_FIX.fixChineseGlyphs(code, source)), source, request), grids);
+    return window.EVENT_CODE_FIX.fixBoundaryCompare(window.EVENT_CODE_FIX.fixUnionCondition(window.EVENT_CODE_FIX.fixExtraSqlParams(window.EVENT_CODE_FIX.fixRowNoOfNewReport(window.EVENT_CODE_FIX.fixSkippedReportRows(window.EVENT_CODE_FIX.fixAsyncForEach(window.EVENT_CODE_FIX.fixFixedConditionInput(R.addMissingAmountCell(R.fixReportHeaderRows(R.fixFixedTaxClass(R.removeUnknownTotalFields(R.fixReportFieldNames(R.fixReportRowNumbers(fixed), reports, request), reports, request), reports, getProjectData().tables || [], request), reports, request), reports, request), request, yamlText)), request))), request), source);
 }
 
 // AI生成コード（1行べた書き・インデント不揃い等）をPrettier(bun側)で整形する。
@@ -925,6 +925,9 @@ function findReportCases(inputText, tables, widgets) {
         const widget = column && (widgets || []).find((w) => !["button", "label", "datagrid"].includes(w.tag) && w.name.toLowerCase().includes(column.toLowerCase()))?.name;
         if (widget) cases.push({ name: "emptyinput", vars: { widget, column, label } });
     }
+    // PDFを分ける依頼（「取引先ごとに」「注文1件につき1枚」）。ほかの型は「全部で1枚」の形なので、この型だけを渡す
+    const unit = window.REPORT_AI.separateUnit(inputText, (tables || []).flatMap((t) => t.columns || []));
+    if (unit) return [unit.row ? { name: "eachrow", vars: {} } : { name: "eachgroup", vars: { column: unit.column } }];
     return cases;
 }
 

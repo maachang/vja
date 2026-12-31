@@ -175,6 +175,9 @@ export const addMissingAmountCell = (code: string, defs: ReportDef[], request: s
 // 差し込みと表の列の取り違えを直す（2026-12-28）。
 //  ① doc.cell("明細", 0, "件数", x): 「件数」が列に無く、差し込みにある → doc.field("件数", x)。これで0行目が空いた時は、i + 1 行目からの書き込みを i 行目からに直す
 //  ② doc.field("取引先", x): 差し込みに無い名前が1つだけで、まだ入れていない差し込みのうち、依頼に出てくるものも1つだけ → その名前にする
+//  ③ doc.field("客先", x): 帳票に「客先」が無く、相手先の差し込みが1つだけ（請求先）で、まだ入れていない → その名前にする（2026-12-31）。
+//     APIの説明の使用例の「客先」を7Bが写し、必ずエラーで止まるため。ほかの名前は、写しとは言えないので②だけ
+const PARTY_FIELD = /^(?:請求先|宛先|宛名|納品先|客先|取引先|得意先|顧客|お客様|会社)名?$/;
 export const fixReportFieldNames = (code: string, defs: ReportDef[], request: string): string => {
     let out = code;
     for (const b of code.matchAll(/(\w+)\s*=\s*await\s+vja\.report\.begin\s*\(\s*(["'`])((?:(?!\2).)*)\2/g)) {
@@ -195,7 +198,8 @@ export const fixReportFieldNames = (code: string, defs: ReportDef[], request: st
         const used = [...out.matchAll(new RegExp("\\b" + doc + "\\.field\\s*\\(\\s*([\"'`])([^\"'`]*)\\1", "g"))].map((m) => m[2]);
         const wrong = [...new Set(used.filter((f) => !sc.fields.includes(f) && !(sc.computed || []).includes(f)))];
         const rest = sc.fields.filter((f) => !used.includes(f) && request.includes(f));
-        if (wrong.length === 1 && rest.length === 1) out = out.replace(new RegExp("(\\b" + doc + "\\.field\\s*\\(\\s*)([\"'`])" + wrong[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\2", "g"), `$1"${rest[0]}"`);
+        const party = sc.fields.filter((f) => PARTY_FIELD.test(f)), to = rest.length === 1 ? rest[0] : wrong[0] === "客先" && party.length === 1 && !used.includes(party[0]) ? party[0] : "";
+        if (wrong.length === 1 && to) out = out.replace(new RegExp("(\\b" + doc + "\\.field\\s*\\(\\s*)([\"'`])" + wrong[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\2", "g"), `$1"${to}"`);
     }
     return out;
 };
@@ -239,7 +243,21 @@ export const removeInventedReportFields = (code: string, source: string, request
 
 // PDFを分けて作る依頼か（「取引先ごとに請求書を作る」「注文1件につき1枚」）。「1件ずつ調べて」のように、見ていくだけのものは数えない
 export const asksSeparatePdfs = (request: string): boolean =>
-    /ごと|毎[にの]|別々|それぞれ|(?:件|行|枚|社|人|名)ずつ(?![^、。]{0,6}(?:調べ|見|確認|チェック|判定))|[1１一](?:件|行|社|人|名)(?:につき|に[1１一]枚)|各(?:社|取引先|得意先|顧客|会社|注文|商品|行)[^、。]*(?:PDF|[1１一]枚)|複数の?(?:PDF|ファイル)/.test(request);
+    /(?<!りん|いち)ごと|毎[にの]|別々|それぞれ|(?:件|行|枚|社|人|名)ずつ(?![^、。]{0,6}(?:調べ|見|確認|チェック|判定))|[1１一](?:件|行|社|人|名)(?:につき|に[1１一]枚)|各(?:社|取引先|得意先|顧客|会社|注文|商品|行)[^、。]*(?:PDF|[1１一]枚)|複数の?(?:PDF|ファイル)/.test(request);
+
+// PDFを分ける依頼の、分け方（2026-12-31）。行ごと（「注文1件につき1枚」）は { row: true }、列の値ごと（「取引先ごとに」）は
+// { column: 列名 }。列が決まらない時と、「ごと」でもPDFは分けない依頼（「分類ごとに並べて」「取引先ごとの小計」）は null
+export const separateUnit = (request: string, columns: { name?: string; labelJa?: string }[]): { row: true } | { column: string } | null => {
+    if (!asksSeparatePdfs(request) || /(?<!につき|ずつ|に)[1１一]枚の[^、。]*(?:まとめ|並べ|載せ)|(?<!につき)[1１一]枚に(?:まとめ|並べ|載せ)|(?:ごと|毎|別)[にの]?、?(?:並|ソート|整列|小計|合計|集計|件数|改ページ|まとめて(?:並|[1１一]枚))/.test(request)) return null;
+    const words = [...request.matchAll(/([^\s、。「」のをにがはで]+?)(?:ごと|毎)|各([^\s、。「」のをにがはで]+)|[1１一](社|人|名)(?:につき|に|ずつ|ごと)|(社|人|名)ずつ/g)].map((m) => m[1] || m[2] || (m[3] || m[4] ? "会社" : "")).filter((w) => w && !/^(?:注文|明細|伝票|レコード)?(?:[1１一]?(?:件|行))?$/.test(w));
+    const party = partyColumns(columns);
+    for (const w of words) {
+        const named = columns.filter((c) => c.name && (c.name === w || (c.labelJa && w.endsWith(c.labelJa))));
+        if (named.length === 1) return { column: named[0].name! };
+        if (/(?:取引先|得意先|顧客|客先|お客様?|会社|社)$/.test(w) && party.length === 1 && party[0].name) return { column: party[0].name };
+    }
+    return words.length === 0 && /(?:注文|明細|伝票|レコード|件|行)(?:ごと|毎|ずつ)|[1１一](?:件|行)(?:につき|に[1１一]枚)|各(?:注文|明細|伝票|行)/.test(request) ? { row: true } : null;
+};
 
 // 依頼文にある絞り込みの条件（2026-12-30）。inText=その条件の値が、コードや手順の文字にあるか
 //  ① 境目の値（「単価が200円未満」の200） ② 除くもの（「ペンは飛ばして」「佐藤工業を除いて」） ③ 「山田商店の注文を」の山田商店

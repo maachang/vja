@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fixAsyncForEach, fixBoundaryCompare, fixBoundaryWords, fixExtraSqlParams, fixFixedConditionInput, fixGridArrayAccess, fixReportRowNumbers, fixSkippedReportRows, fixUnionCondition } from "./event-code-fix";
+import { fixAsyncForEach, fixBoundaryCompare, fixBoundaryWords, fixExtraSqlParams, fixFixedConditionInput, fixGridArrayAccess, fixLodashGroupBy, fixReportRowNumbers, fixRowNoOfNewReport, fixSkippedReportRows, fixUnionCondition } from "./event-code-fix";
 
 describe("fixAsyncForEach（終わりを待たない forEach を for...of にする）", () => {
     test("添字あり・なし・入れ子・文字列の中のかっこ", () => {
@@ -189,5 +189,36 @@ describe("fixUnionCondition（「Ａの注文とＢの注文」を両方の条�
             ["if (row.price === 200 && row.qty === 2 && row.ok) {", T],
             ['const s = "(a.price === 200 && a.qty === 2)";', T],
         ]) expect(fixUnionCondition(c, t)).toBe(c);
+    });
+});
+
+describe("fixLodashGroupBy（アプリに無い _.groupBy を、普通のJSに直す）", () => {
+    test("列名・関数の形を直し、直したコードが同じ結果になる", () => {
+        const rows = [{ c: "A", n: 1 }, { c: "B", n: 2 }, { c: "A", n: 3 }];
+        for (const by of ['"c"', "'c'", "(r) => r.c", "r => r.c"]) {
+            const out = fixLodashGroupBy(`const g = _.groupBy(rows, ${by});`);
+            expect(out).not.toContain("_.groupBy");
+            expect(new Function("rows", out + " return g;")(rows)).toEqual({ A: [rows[0], rows[2]], B: [rows[1]] });
+        }
+    });
+    test("自分で _ を用意している・文字列やコメントの中・ほかの形は変えない", () => {
+        for (const c of ['const _ = lib; _.groupBy(rows, "c");', 's = "_.groupBy(rows, c)";', '// _.groupBy(rows, "c")', "_.groupBy(rows, (r) => f(r));", 'my_.groupBy(rows, "c");', 'Object.groupBy(rows, (r) => r.c);']) expect(fixLodashGroupBy(c)).toBe(c);
+    });
+});
+
+describe("fixRowNoOfNewReport（1行ごとに新しい帳票を作る時の行番号を、0行目にする）", () => {
+    const wrap = (head: string, row: string, begin = 'const doc = await vja.report.begin("請求書");') => `${head} {\n  ${begin}\n  doc.cell("明細", ${row}, "品名", rows[i].name);\n  doc.cell("明細", ${row}, "数量", rows[i].qty);\n  await doc.pdf();\n}`;
+    const FOR = "for (let i = 0; i < rows.length; i++)";
+    test("for と entries() の番号を0にする。引用符が違っても直す", () => {
+        for (const h of [FOR, FOR.replace("let", "var"), "for (const [i, x] of rows.entries())"]) {
+            expect(fixRowNoOfNewReport(wrap(h, "i"))).toBe(wrap(h, "0"));
+            expect(fixRowNoOfNewReport(wrap(h, "i").replace(/"/g, "'"))).toBe(wrap(h, "0").replace(/"/g, "'"));
+        }
+    });
+    test("帳票が繰り返しの外・中に繰り返しがある・ほかの行番号でも書く時は変えない", () => {
+        const outside = 'const doc = await vja.report.begin("請求書");\n' + wrap(FOR, "i", "");
+        const nested = `for (let k = 0; k < g.length; k++) {\n  const doc = await vja.report.begin("請求書");\n  g[k].forEach((x, i) => { doc.cell("明細", i, "品名", x.name); });\n}`;
+        const mixed = wrap(FOR, "i").replace('"明細", i, "数量"', '"明細", 0, "数量"');
+        for (const c of [outside, nested, mixed, wrap(FOR, "0")]) expect(fixRowNoOfNewReport(c)).toBe(c);
     });
 });
