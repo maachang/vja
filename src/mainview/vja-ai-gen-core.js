@@ -968,6 +968,29 @@ function removeInventedCondition(yamlText, inputText, reportDefs, usedTables) {
     return window.REPORT_AI.removeInventedCondition(window.REPORT_AI.removeInventedTaxCondition(yamlText, inputText, columns), inputText, columns, names);
 }
 
+// 依頼文の条件の名前（「ノートの注文」のノート）が取引先か品名かをAIに1つずつ聞き、手順の取得の条件の列を直す（2026-12-31）。
+// 規則は report-code-check.ts の conditionNames・fixNameConditionColumns。答えが読めない名前は、手順を変えない
+async function fixNameConditions(yamlText, inputText, reportDefs, usedTables) {
+    if (!(reportDefs || []).length) return yamlText;
+    const names = [...reportDefs.map((r) => r.name), ..._reportFields(reportDefs).map((f) => f.key), ...usedTables.flatMap((t) => [t.name, t.description])];
+    const columns = usedTables.flatMap((t) => t.columns || []), kinds = {};
+    for (const { name, kind } of window.REPORT_AI.conditionNames(inputText, columns, names)) {
+        if (kind) { kinds[name] = kind; continue; }
+        await runAiGenerate({
+            systemPrompt: _PROMPT_DEF.NAME_KIND_SYS_PROMPT(),
+            userPrompt: name,
+            loadingMsg: "条件の列を確認中…",
+            onSuccess: async (answer) => {
+                const hit = answer.trim().match(/^「?(取引先|品名)/);
+                if (hit) kinds[name] = hit[1] === "品名" ? "item" : "party";
+            },
+            onCancel: async () => {},
+            onError: async () => {},
+        });
+    }
+    return window.REPORT_AI.fixNameConditionColumns(yamlText, inputText, columns, usedTables.map((t) => t.name), kinds);
+}
+
 // 手順の「各行に対して以下を繰り返す」の中に入った「差し込みに入れる」「PDFを作成する」を、繰り返しの後へ出す（2026-12-30）。
 // 中のままだと、JSが行ごとに帳票を作り、1枚にまとまらず1行ずつ別のPDFになるため。明細に入れる手順と条件は、中に残す。
 // 取引先ごと・1件ずつ等、PDFを分ける依頼は変えない。PDFの後にメッセージ等の表示以外の手順（削除・更新）が続く時も、
@@ -1190,7 +1213,8 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
             const fixedText = window.KANJI_FIX.fixTextGlyphs(converted, [inputText, ...knownNames, ...gridColumns].join("\n"));
             const reportDefs = (pd.reports || []).filter((r) => enabledReports.includes(r.name));
             const usedTables = (pd.tables || []).filter((t) => enabledTables.includes(t.name));
-            const stripped = keepRequestInDescription(movePdfOutOfLoop(removeInventedCondition(removeUnaskedReportSteps(fixTaxClassValue(fixReportFilterColumn(fixNamedInputInYaml(fixEmptyInputName(addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(window.EVENT_CODE_FIX.fixBoundaryWords(fixedText, inputText), enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns), reportCases), inputText, pd.tables, pd.widgets), inputText, reportDefs, usedTables), reportDefs, usedTables, inputText), inputText, enabledReports, reportDefs), inputText, reportDefs, usedTables), inputText), inputText, enabledReports);
+            const drafted = keepRequestInDescription(movePdfOutOfLoop(removeInventedCondition(removeUnaskedReportSteps(fixTaxClassValue(fixReportFilterColumn(fixNamedInputInYaml(fixEmptyInputName(addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(window.EVENT_CODE_FIX.fixBoundaryWords(fixedText, inputText), enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns), reportCases), inputText, pd.tables, pd.widgets), inputText, reportDefs, usedTables), reportDefs, usedTables, inputText), inputText, enabledReports, reportDefs), inputText, reportDefs, usedTables), inputText), inputText, enabledReports);
+            const stripped = await fixNameConditions(drafted, inputText, reportDefs, usedTables);
 
             // モーダルを再表示する前にデータモデルに新YAMLと依頼テキストを書き込み
             _applyGeneratedEventYaml(wid, evName, stripped, inputText);

@@ -661,6 +661,9 @@ ${_safeYamlFence(yamlDef)}
         });
     };
     o.TEXT_TO_YAML_RETRY_SAVEDIALOG_USER_PROMPT = ENG_TEXT_TO_YAML_RETRY_SAVEDIALOG_USER_PROMPT;
+
+    // 依頼文の条件の名前が、取引先か品名かを答えさせる（2026-12-31）。ユーザープロンプトは名前だけ
+    o.NAME_KIND_SYS_PROMPT = function () { return _loadPromptTpl("name-kind.sys.ja.md").trim(); };
     // YAMLの「クリックを呼び出す」の相手が間違っている時の、依頼の処理へ書き直させるやり直し（wrongNames: 相手の名前の配列）
     const ENG_TEXT_TO_YAML_RETRY_CLICKCALL_USER_PROMPT = function (originalUser, previousYaml, wrongNames) {
         return _fillTpl(_loadPromptTpl("text-to-yaml.retry-clickcall.user.eng.md"), {

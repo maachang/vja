@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asksSeparatePdfs, findDroppedConditions, removeInventedCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
+import { asksSeparatePdfs, conditionNames, fixNameConditionColumns, findDroppedConditions, removeInventedCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -286,4 +286,39 @@ test("findDroppedConditions: 「ただしお茶は除く」の「ただし」を
     const f = (w: string) => findDroppedConditions(code(w), "数量が2個以上の注文を請求書にする。ただしお茶は除く。", [{ name: "qty", labelJa: "数量" }], ["請求書"]);
     expect(f("qty >= 2 AND item_name != 'お茶'")).toEqual([]);
     expect(f("qty >= 2")[0].message).toContain("「お茶」を除くこと");
+});
+
+describe("conditionNames・fixNameConditionColumns（条件の名前を、取引先か品名の正しい列で探す）", () => {
+    const C = [{ name: "id" }, { name: "customer", labelJa: "取引先" }, { name: "item_name", labelJa: "品名" }, { name: "qty", labelJa: "数量" }, { name: "tax_class", labelJa: "税区分" }];
+    const names = (t: string, cols: any[] = C) => conditionNames(t, cols, ["orders", "請求書", "請求先"]);
+    it("AIに聞く名前と、会社と分かる名前を分ける。列の名指し・税区分・列が決まらない表は対象外", () => {
+        expect(names("ノートの注文を請求書にしたい")).toEqual([{ name: "ノート" }]);
+        expect(names("佐藤工業の注文とお茶の注文を請求書に")).toEqual([{ name: "佐藤工業", kind: "party" }, { name: "お茶" }]);
+        expect(names("品名がノートの注文を請求書に")).toEqual([]);
+        expect(names("軽減税率の注文を請求書に")).toEqual([]);
+        expect(names("ノートの注文を請求書に", C.slice(0, 2))).toEqual([]);
+    });
+    const step = (c: string) => `アクション:\n  - 注文を取得する:\n      - ${c}取得する\n  - 帳票「請求書」のPDFを作成する`;
+    const K = { ノート: "item", お茶: "item", 佐藤工業: "party", 田中: "party" } as const;
+    const fix = (y: string, t: string, tables = ["orders"]) => fixNameConditionColumns(y, t, C, tables, K);
+    it("列の取り違えを直す。日本語名でも、除く条件でも", () => {
+        expect(fix(step("orders テーブルから、customer が「ノート」のレコードを"), "ノートの注文")).toBe(step("orders テーブルから、item_name が「ノート」のレコードを"));
+        expect(fix(step("注文から、品名が「田中」以外のレコードを"), "田中を除いて")).toBe(step("注文から、取引先が「田中」以外のレコードを"));
+        const ok = step("orders テーブルから、customer が「佐藤工業」のレコードを");
+        expect(fix(ok, "佐藤工業の注文")).toBe(ok);
+        const other = step("orders テーブルから、customer が「消しゴム」のレコードを");
+        expect(fix(other, "消しゴムの注文")).toBe(other);
+    });
+    it("会社名と品名の「AとB」を、列ごとの「または」にする。ほかの条件がある時は変えない", () => {
+        const t = "佐藤工業の注文とお茶の注文を請求書に", want = step("orders テーブルから、customer が「佐藤工業」または item_name が「お茶」のレコードを");
+        for (const c of ["orders テーブルから、customer が「佐藤工業」または「お茶」のレコードを", "注文の明細 テーブルから、customer が「佐藤工業」のレコードを", "注文一覧の全行データを"]) expect(fix(step(c), t)).toBe(want);
+        expect(fix(want, t)).toBe(want);
+        const more = step("orders テーブルから、qty が「3」のレコードを");
+        expect(fix(more, t)).toBe(more);
+        expect(fix(step("全件を"), t, ["orders", "items"])).toBe(step("全件を"));
+        expect(fix(step("orders テーブルから、customer が「お茶の注文」または「佐藤工業」のレコードを"), t)).toBe(want);
+        const same = "ノートの注文とお茶の注文を請求書に", both = step("orders テーブルから、item_name が「ノート」または「お茶」のレコードを");
+        expect(fix(step("注文一覧の全行データを"), same)).toBe(step("orders テーブルから、item_name が「ノート」または item_name が「お茶」のレコードを"));
+        expect(fix(both.replace("item_name", "customer"), same)).toBe(both);
+    });
 });

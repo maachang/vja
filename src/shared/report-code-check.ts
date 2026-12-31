@@ -246,7 +246,10 @@ export const asksSeparatePdfs = (request: string): boolean =>
 // 税区分は「標準税率」と「標準10%」のように書き方が違うので、日本語の値は先頭の2文字が合えばよい
 type Column = { name?: string; labelJa?: string };
 const EITHER = "のどちらかに当てはまること";
-export const requestConditions = (requestText: string, columns: Column[], otherNames: string[]): { text: string; inText: (s: string) => boolean }[] => {
+const COMPANY = /(?:商店|商会|商事|工業|産業|製作所|会社|物産|建設|電機|（株）|\(株\))$/;
+const partyColumns = (columns: Column[]) => columns.filter((c) => /取引先|得意先|顧客|客先|納品先|会社|customer|client/i.test(`${c.name || ""} ${c.labelJa || ""}`));
+const unionKey = (part: string) => part.replace(/^.*[\s「]|」$/g, "");
+export const requestConditions = (requestText: string, columns: Column[], otherNames: string[]): { key: string; text: string; inText: (s: string) => boolean }[] => {
     // 「ただしお茶は除く」の「ただし」は、値に含めない
     const request = requestText.replace(/(^|[、。\s])(?:ただし|但し|なお|また|そして|それと|あと)(?=[^\s、。])/g, "$1");
     const labels = columns.map((c) => c.labelJa || "").filter(Boolean), names = [...labels, ...otherNames].filter(Boolean);
@@ -257,13 +260,13 @@ export const requestConditions = (requestText: string, columns: Column[], otherN
         && !/^(?:対象|該当|条件|指定|選択|登録|今日|本日|昨日|明日|今月|先月|来月|今年|昨年|去年|最新|最近|最後|最初|過去|直近|未|新規|全|すべて|残り|ほか|他|その|この|それ|これ|各|複数|画面|入力|注文|商品|顧客|取引|売上|在庫|データ|帳票|表|明細|空|[0-9０-９一二三]+(?:つ|件|行|枚|回|個|円)?$)/.test(w);
     const out = boundaryConditions(request, labels).map((c) => ({ key: String(c.value), text: `「${c.text}」`, inText: hasNumber(c.value) }));
     // 会社の名前と分かる値は、相手先の列が1つに決まる時に、列も伝える（品名の列で探すことがあるため）
-    const party = columns.filter((c) => /取引先|得意先|顧客|客先|納品先|会社|customer|client/i.test(`${c.name || ""} ${c.labelJa || ""}`));
-    const where = (w: string) => (party.length === 1 && party[0].name && /(?:商店|商会|商事|工業|産業|製作所|会社|物産|建設|電機|（株）|\(株\))$/.test(w) ? `（列は ${party[0].name}）` : "");
+    const party = partyColumns(columns);
+    const where = (w: string) => (party.length === 1 && party[0].name && COMPANY.test(w) ? `（列は ${party[0].name}）` : "");
     const add = (w: string, text: string) => { if (isValue(w) && !out.some((d) => d.key === w)) out.push({ key: w, text: text + where(w), inText: hasWord(w) }); };
     const word = "「?([^\\s、。「」のをがはにでと]{2,})」?", noun = "(?:注文|商品|明細|売上|取引|伝票|仕入|記録|行|データ|レコード)";
     for (const m of request.matchAll(new RegExp(`(?<=^|[、。\\sはにで])${word}(?:の${noun})?(?:は|を)(?:飛ば|除|外し|外す|抜い|抜く|(?:載せ|入れ|含め)(?:な|ず))`, "g"))) add(m[1], `「${m[1]}」を除くこと`);
     for (const m of request.matchAll(new RegExp(`(?<=^|[、。\\sはにで])${word}の${noun}(?=[をでにが、]|だけ|のみ|から|の(?:うち|中|内))`, "g"))) add(m[1], `「${m[1]}」のものだけにすること`);
-    for (const [p, q] of unionParts(request)) for (const w of [p, q]) add(w.replace(/^.*[\s「]|」$/g, ""), `「${p}」と「${q}」${EITHER}`);
+    for (const [p, q] of unionParts(request)) for (const w of [p, q]) add(unionKey(w), `「${p}」と「${q}」${EITHER}`);
     return out;
 };
 
@@ -307,6 +310,43 @@ export const removeInventedTaxCondition = (yamlText: string, request: string, co
         .replace(new RegExp(`(「[^」]*」[^\\s「」、]*?)${and}${cond}(?=[ \\t]*の?[ \\t]*(?:レコード|行))`), "$1")
         .replace(new RegExp(`(から、[ \\t]*)${cond}${and}(?=[^\\s、。「」]+[ \\t]*[がは])`), "$1")
         .replace(new RegExp(`(テーブル)から、[ \\t]*${cond}[ \\t]*の?[ \\t]*(?:レコード|行)を`), "$1の全件を"));
+};
+
+// 「ノートの注文」の「ノート」を、手順が取引先の列で探す誤り（明細が空になる）への対応（2026-12-31）。7Bは、手順と一緒に書くと
+// 列を取り違えるが、「取引先か品名か」だけを聞くと答えられる。依頼文の条件の名前と、それが取引先か品名か（会社と分かる名前だけ。
+// ほかは undefined で、AIに聞く）を返す。取引先の列と品名の列が1つずつの時だけ。依頼文が列を名指ししている名前は除く
+export type NameKind = "party" | "item";
+const nameColumns = (columns: Column[]) => {
+    const party = partyColumns(columns), item = columns.filter((c) => !party.includes(c) && /品名|商品名|製品名|品目|^(?:item|product)(?:_?name)?$/i.test(`${c.labelJa || c.name || ""}`));
+    return party.length === 1 && item.length === 1 && party[0].name && item[0].name ? { party: party[0], item: item[0] } : null;
+};
+export const conditionNames = (request: string, columns: Column[], otherNames: string[]): { name: string; kind?: NameKind }[] => {
+    const cols = nameColumns(columns);
+    if (!cols) return [];
+    const all = columns.flatMap((c) => [c.name, c.labelJa]).filter((n): n is string => !!n);
+    return requestConditions(request, columns, otherNames).map((c) => c.key)
+        .filter((k) => !/\d|税|軽減|標準/.test(k) && !all.some((n) => new RegExp(`${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[ \t]*[がは][ \t]*「?${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(request)))
+        .map((name) => ({ name, ...(COMPANY.test(name) ? { kind: "party" as const } : {}) }));
+};
+
+// 上の答え（kinds）で、手順の取得の条件の列を直す。
+//  ① 「customer が「ノート」」→「item_name が「ノート」」。値が「ノートの注文」になっていれば「ノート」にする
+//  ② 「佐藤工業の注文とお茶の注文」は、「customer が「佐藤工業」または item_name が「お茶」」の形にする。取得の手順が1つで、
+//     ほかの条件が無い時だけ。2つの名前の列が同じで、どちらも手順にある時は、そのままでよい
+export const fixNameConditionColumns = (yamlText: string, request: string, columns: Column[], tableNames: string[], kinds: Record<string, NameKind>): string => {
+    const cols = nameColumns(columns);
+    if (!cols) return yamlText;
+    const FETCH = /^[ \t]*-.*取得する["']?[ \t]*$/gm;
+    const swapped = yamlText.replace(FETCH, (step) => step.replace(/「([^」]+?)の(?:注文|商品|明細|売上|取引|伝票|仕入|記録|行|データ|レコード)」/g, (all, name) => (kinds[name] ? `「${name}」` : all)).replace(/([^\s、。「」]+?)([ \t]*[がは][ \t]*「([^」]+)」)/g, (all, col, tail, value) => {
+        const right = kinds[value] && cols[kinds[value]], wrong = right === cols.party ? cols.item : cols.party;
+        return !right ? all : col === wrong.name ? right.name + tail : col === wrong.labelJa ? (right.labelJa || right.name) + tail : all;
+    }));
+    const steps = swapped.match(FETCH) || [];
+    const pair = unionParts(request).map((p) => p.map(unionKey)).find(([p, q]) => kinds[p] && kinds[q]);
+    if (!pair || steps.length !== 1 || tableNames.length !== 1) return swapped;
+    const step = steps[0], values = [...step.matchAll(/「([^」]*)」/g)].map((m) => m[1]), conds = pair.map((v) => `${cols[kinds[v]].name} が「${v}」`);
+    if (values.some((v) => !pair.includes(v)) || /以外|でない|ではない|且つ|かつ|順/.test(step) || conds.every((c) => step.includes(c)) || (kinds[pair[0]] === kinds[pair[1]] && pair.every((v) => values.includes(v)))) return swapped;
+    return swapped.replace(step, () => `${step.match(/^[ \t]*/)![0]}- ${tableNames[0]} テーブルから、${conds.join("または ")}のレコードを取得する`);
 };
 
 // 計算で出る値（合計・消費税等）を、帳票に無い差し込みへ書いている行を取り除く（2026-12-30）。必ずエラーで止まり、PDFができないため。
