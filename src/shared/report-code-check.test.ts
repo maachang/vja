@@ -321,4 +321,16 @@ describe("conditionNames・fixNameConditionColumns（条件の名前を、取引
         expect(fix(step("注文一覧の全行データを"), same)).toBe(step("orders テーブルから、item_name が「ノート」または item_name が「お茶」のレコードを"));
         expect(fix(both.replace("item_name", "customer"), same)).toBe(both);
     });
+    it("手順から抜けた除く条件を足す。手順にある・「または」がある時は変えない", () => {
+        const ex = (c: string, names = ["ノート"]) => fixNameConditionColumns(step(c), "ノートは載せないで、残りの注文", C, ["orders"], K, names);
+        expect(names("ノートは載せないで、残りの注文を請求書に")).toEqual([{ name: "ノート", exclude: true }]);
+        for (const c of ["注文一覧の全行データを", "orders テーブルの全件を"]) expect(ex(c)).toBe(step("orders テーブルから、item_name が「ノート」以外のレコードを"));
+        expect(ex("orders テーブルから、qty が「3」以上のレコードを")).toBe(step("orders テーブルから、qty が「3」以上で、item_name が「ノート」以外のレコードを"));
+        expect(ex("orders テーブルから、customer が「佐藤工業」のレコードを")).toBe(step("orders テーブルから、customer が「佐藤工業」で、item_name が「ノート」以外のレコードを"));
+        expect(ex("注文の明細 テーブルから、数量が「0」でないレコードを")).toBe(step("注文の明細 テーブルから、数量が「0」でなく、item_name が「ノート」以外のレコードを"));
+        expect(ex("orders テーブルから、qty が「3」より大きいレコードを")).toBe(step("orders テーブルから、qty が「3」より大きく、item_name が「ノート」以外のレコードを"));
+        expect(ex("全件を", ["ノート", "田中"])).toBe(step("orders テーブルから、item_name が「ノート」以外で、customer が「田中」以外のレコードを"));
+        for (const c of ["orders テーブルから、item_name が「ノート」以外のレコードを", "orders テーブルから、qty が「2」または「5」のレコードを"]) expect(ex(c)).toBe(step(c));
+        expect(ex("全件を", ["消しゴム"])).toBe(step("全件を"));
+    });
 });

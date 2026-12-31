@@ -320,20 +320,22 @@ const nameColumns = (columns: Column[]) => {
     const party = partyColumns(columns), item = columns.filter((c) => !party.includes(c) && /品名|商品名|製品名|品目|^(?:item|product)(?:_?name)?$/i.test(`${c.labelJa || c.name || ""}`));
     return party.length === 1 && item.length === 1 && party[0].name && item[0].name ? { party: party[0], item: item[0] } : null;
 };
-export const conditionNames = (request: string, columns: Column[], otherNames: string[]): { name: string; kind?: NameKind }[] => {
+export const conditionNames = (request: string, columns: Column[], otherNames: string[]): { name: string; kind?: NameKind; exclude?: true }[] => {
     const cols = nameColumns(columns);
     if (!cols) return [];
     const all = columns.flatMap((c) => [c.name, c.labelJa]).filter((n): n is string => !!n);
-    return requestConditions(request, columns, otherNames).map((c) => c.key)
-        .filter((k) => !/\d|税|軽減|標準/.test(k) && !all.some((n) => new RegExp(`${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[ \t]*[がは][ \t]*「?${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(request)))
-        .map((name) => ({ name, ...(COMPANY.test(name) ? { kind: "party" as const } : {}) }));
+    return requestConditions(request, columns, otherNames)
+        .filter(({ key: k }) => !/\d|税|軽減|標準/.test(k) && !all.some((n) => new RegExp(`${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[ \t]*[がは][ \t]*「?${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(request)))
+        .map(({ key: name, text }) => ({ name, ...(COMPANY.test(name) ? { kind: "party" as const } : {}), ...(text.includes("を除くこと") ? { exclude: true as const } : {}) }));
 };
 
 // 上の答え（kinds）で、手順の取得の条件の列を直す。
 //  ① 「customer が「ノート」」→「item_name が「ノート」」。値が「ノートの注文」になっていれば「ノート」にする
 //  ② 「佐藤工業の注文とお茶の注文」は、「customer が「佐藤工業」または item_name が「お茶」」の形にする。取得の手順が1つで、
 //     ほかの条件が無い時だけ。2つの名前の列が同じで、どちらも手順にある時は、そのままでよい
-export const fixNameConditionColumns = (yamlText: string, request: string, columns: Column[], tableNames: string[], kinds: Record<string, NameKind>): string => {
+//  ③ 除く名前（excluded。「ノートは載せないで」）が手順のどこにも無い時は、「item_name が「ノート」以外」を取得の条件に足す。7Bは
+//     手順を作る時に除く条件をよく落とし、JSを作り直しても入らないことがあるため。取得の手順が1つで、「または」が無い時だけ
+export const fixNameConditionColumns = (yamlText: string, request: string, columns: Column[], tableNames: string[], kinds: Record<string, NameKind>, excluded: string[] = []): string => {
     const cols = nameColumns(columns);
     if (!cols) return yamlText;
     const FETCH = /^[ \t]*-.*取得する["']?[ \t]*$/gm;
@@ -342,6 +344,14 @@ export const fixNameConditionColumns = (yamlText: string, request: string, colum
         return !right ? all : col === wrong.name ? right.name + tail : col === wrong.labelJa ? (right.labelJa || right.name) + tail : all;
     }));
     const steps = swapped.match(FETCH) || [];
+    const body = swapped.split("\n").filter((l) => !/^説明/.test(l)).join("\n"), lost = excluded.filter((n) => kinds[n] && !body.includes(n));
+    if (lost.length > 0 && steps.length === 1 && tableNames.length === 1 && !/または|もしくは/.test(steps[0])) {
+        const add = lost.map((n) => `${cols[kinds[n]].name} が「${n}」以外`).join("で、"), step = steps[0];
+        const fixed = /「[^」]*」/.test(step)
+            ? step.replace(/(「[^」]*」[^\s「」、]*?)(?:の)?([ \t]*(?:レコード|行|データ)を)/, (_all, cond, tail) => `${/ない$|い$/.test(cond) ? cond.replace(/い$/, "く") : cond + "で"}、${add}の${tail.trim()}`)
+            : /全件|全行|全て|すべて|一覧|テーブル/.test(step) ? step.replace(/^([ \t]*-[ \t]*["']?).*?(を[^を]*取得する)/, (_all, head, tail) => `${head}${tableNames[0]} テーブルから、${add}のレコード${tail}`) : step;
+        return swapped.replace(step, () => fixed);
+    }
     const pair = unionParts(request).map((p) => p.map(unionKey)).find(([p, q]) => kinds[p] && kinds[q]);
     if (!pair || steps.length !== 1 || tableNames.length !== 1) return swapped;
     const step = steps[0], values = [...step.matchAll(/「([^」]*)」/g)].map((m) => m[1]), conds = pair.map((v) => `${cols[kinds[v]].name} が「${v}」`);

@@ -973,8 +973,8 @@ function removeInventedCondition(yamlText, inputText, reportDefs, usedTables) {
 async function fixNameConditions(yamlText, inputText, reportDefs, usedTables) {
     if (!(reportDefs || []).length) return yamlText;
     const names = [...reportDefs.map((r) => r.name), ..._reportFields(reportDefs).map((f) => f.key), ...usedTables.flatMap((t) => [t.name, t.description])];
-    const columns = usedTables.flatMap((t) => t.columns || []), kinds = {};
-    for (const { name, kind } of window.REPORT_AI.conditionNames(inputText, columns, names)) {
+    const columns = usedTables.flatMap((t) => t.columns || []), kinds = {}, found = window.REPORT_AI.conditionNames(inputText, columns, names);
+    for (const { name, kind } of found) {
         if (kind) { kinds[name] = kind; continue; }
         await runAiGenerate({
             systemPrompt: _PROMPT_DEF.NAME_KIND_SYS_PROMPT(),
@@ -988,7 +988,7 @@ async function fixNameConditions(yamlText, inputText, reportDefs, usedTables) {
             onError: async () => {},
         });
     }
-    return window.REPORT_AI.fixNameConditionColumns(yamlText, inputText, columns, usedTables.map((t) => t.name), kinds);
+    return window.REPORT_AI.fixNameConditionColumns(yamlText, inputText, columns, usedTables.map((t) => t.name), kinds, found.filter((n) => n.exclude).map((n) => n.name));
 }
 
 // 手順の「各行に対して以下を繰り返す」の中に入った「差し込みに入れる」「PDFを作成する」を、繰り返しの後へ出す（2026-12-30）。
