@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asksSeparatePdfs, findDroppedConditions, removeInventedCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
+import { asksSeparatePdfs, findDroppedConditions, removeInventedCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -255,4 +255,35 @@ describe("removeUnknownTotalFields（帳票に無い合計へ書いて止まる�
         expect(removeUnknownTotalFields(C('doc.field("金額合計", t);'), [def()], "合計も入れて印刷")).toBe(C('doc.field("金額合計", t);'));
         for (const l of ['doc.field("客先", "A社");', 'doc.field("取引先", "A社");', 'doc.field("金額合計", t); f();', 'x.field("金額合計", t);']) expect(removeUnknownTotalFields(C(l), [def()], "注文を印刷")).toBe(C(l));
     });
+});
+
+describe("removeInventedTaxCondition（頼まれていない税区分の条件）", () => {
+    const cols = [{ name: "qty", labelJa: "数量" }, { name: "tax_class", labelJa: "税区分" }];
+    const f = (s: string, r = "数量が3個以上の注文を請求書にする") => removeInventedTaxCondition(s, r, cols);
+    test("並んだ条件・1つだけの条件から外す", () => {
+        expect(f('  - "orders テーブルから、qty が「3」以上且つ tax_class が「一般」のレコードを取得する"')).toBe('  - "orders テーブルから、qty が「3」以上のレコードを取得する"');
+        expect(f("  - orders テーブルから、税区分が「標準10%」で、qty が「3」以上のレコードを id の順に取得する")).toBe("  - orders テーブルから、qty が「3」以上のレコードを id の順に取得する");
+        expect(f("  - orders テーブルから、tax_class が「一般」のレコードを取得する")).toBe("  - orders テーブルの全件を取得する");
+    });
+    test("依頼文が税に触れている・税区分以外の条件は変えない", () => {
+        const s = "  - orders テーブルから、tax_class が「標準10%」のレコードを取得する";
+        for (const r of ["軽減税率でない注文を印刷", "8%の注文を印刷"]) expect(f(s, r)).toBe(s);
+        const o = "  - orders テーブルから、status が「未入金」のレコードを取得する";
+        expect(f(o)).toBe(o);
+    });
+});
+
+test("findDroppedConditions: 「Ａの注文とＢの注文」の片方が抜けたら指摘する", () => {
+    const cols = [{ name: "customer", labelJa: "取引先" }, { name: "item_name", labelJa: "品名" }];
+    const code = (w: string) => `const rows = await vja.db.query("SELECT * FROM orders WHERE ${w}");\nconst doc = await vja.report.begin("請求書");`;
+    const f = (w: string) => findDroppedConditions(code(w), "山田商店の注文とペンの注文をまとめて印刷", cols, ["請求書"]);
+    expect(f("customer = '山田商店'")[0].message).toContain("どちらかに当てはまること");
+    expect(f("customer = '山田商店' OR item_name = 'ペン'")).toEqual([]);
+});
+
+test("findDroppedConditions: 「ただしお茶は除く」の「ただし」を値に含めない", () => {
+    const code = (w: string) => `const rows = await vja.db.query("SELECT * FROM orders WHERE ${w}");\nconst doc = await vja.report.begin("請求書");`;
+    const f = (w: string) => findDroppedConditions(code(w), "数量が2個以上の注文を請求書にする。ただしお茶は除く。", [{ name: "qty", labelJa: "数量" }], ["請求書"]);
+    expect(f("qty >= 2 AND item_name != 'お茶'")).toEqual([]);
+    expect(f("qty >= 2")[0].message).toContain("「お茶」を除くこと");
 });

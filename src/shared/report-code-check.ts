@@ -2,7 +2,7 @@
 // 対象は文字列リテラルで書かれた名前だけ（変数で渡された名前は調べない）。誤りは {line, message} で返す（1始まりの行番号）。
 // 【AIメモ】doc変数は「const doc = await vja.report.begin('名前')」の形から拾う。begin の名前が定義に無い時は、そのdocの中身は調べない（二重に指摘しない）。
 import { buildReportSchema, tablesOf } from "./report-model";
-import { boundaryConditions } from "./event-code-fix";
+import { boundaryConditions, unionParts } from "./event-code-fix";
 import type { ReportDef } from "./report-model";
 
 export type ReportCodeIssue = { line: number; message: string };
@@ -245,7 +245,10 @@ export const asksSeparatePdfs = (request: string): boolean =>
 //  ① 境目の値（「単価が200円未満」の200） ② 除くもの（「ペンは飛ばして」「佐藤工業を除いて」） ③ 「山田商店の注文を」の山田商店
 // 税区分は「標準税率」と「標準10%」のように書き方が違うので、日本語の値は先頭の2文字が合えばよい
 type Column = { name?: string; labelJa?: string };
-export const requestConditions = (request: string, columns: Column[], otherNames: string[]): { text: string; inText: (s: string) => boolean }[] => {
+const EITHER = "のどちらかに当てはまること";
+export const requestConditions = (requestText: string, columns: Column[], otherNames: string[]): { text: string; inText: (s: string) => boolean }[] => {
+    // 「ただしお茶は除く」の「ただし」は、値に含めない
+    const request = requestText.replace(/(^|[、。\s])(?:ただし|但し|なお|また|そして|それと|あと)(?=[^\s、。])/g, "$1");
     const labels = columns.map((c) => c.labelJa || "").filter(Boolean), names = [...labels, ...otherNames].filter(Boolean);
     const hasNumber = (n: number) => (s: string) => [...s.matchAll(/(?<![\w.])\d+(?:\.\d+)?(?![\w.])/g)].some((m) => Number(m[0]) === n);
     const hasWord = (w: string) => (s: string) => s.includes(w) || (/^[^\x00-\x7f]{3}/.test(w) && s.includes(w.slice(0, 2)));
@@ -260,6 +263,7 @@ export const requestConditions = (request: string, columns: Column[], otherNames
     const word = "「?([^\\s、。「」のをがはにでと]{2,})」?", noun = "(?:注文|商品|明細|売上|取引|伝票|仕入|記録|行|データ|レコード)";
     for (const m of request.matchAll(new RegExp(`(?<=^|[、。\\sはにで])${word}(?:の${noun})?(?:は|を)(?:飛ば|除|外し|外す|抜い|抜く|(?:載せ|入れ|含め)(?:な|ず))`, "g"))) add(m[1], `「${m[1]}」を除くこと`);
     for (const m of request.matchAll(new RegExp(`(?<=^|[、。\\sはにで])${word}の${noun}(?=[をでにが、]|だけ|のみ|から|の(?:うち|中|内))`, "g"))) add(m[1], `「${m[1]}」のものだけにすること`);
+    for (const [p, q] of unionParts(request)) for (const w of [p, q]) add(w.replace(/^.*[\s「]|」$/g, ""), `「${p}」と「${q}」${EITHER}`);
     return out;
 };
 
@@ -272,7 +276,11 @@ export const findDroppedConditions = (code: string, request: string, columns: Co
     const args = "(?:[^()\"'`]|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|`(?:\\\\[\\s\\S]|[^`\\\\])*`|\\([^()]*\\))*";
     const conds = code.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, "").replace(new RegExp(`\\.(?:showDialog|showConfirm|toast|error|log|info|warn|debug|cell|field)\\s*\\(${args}\\)`, "g"), "");
     const dropped = requestConditions(request, columns, otherNames).filter((c) => !c.inText(conds)).map((c) => c.text);
-    return dropped.length === 0 ? [] : [{ line: lineOf(code, at), message: `依頼文の条件（${dropped.join("、")}）がコードに無く、余計な行が帳票に載ります。SELECT の WHERE にその条件を足し、値を渡して、条件に合う行だけを取得してください` }];
+    const either = dropped.filter((d) => d.endsWith(EITHER)), rest = dropped.filter((d) => !d.endsWith(EITHER)), issue = (message: string) => ({ line: lineOf(code, at), message });
+    return [
+        ...(rest.length === 0 ? [] : [issue(`依頼文の条件（${rest.join("、")}）がコードに無く、余計な行が帳票に載ります。SELECT の WHERE にその条件を足し、値を渡して、条件に合う行だけを取得してください`)]),
+        ...(either.length === 0 ? [] : [issue(`依頼文の条件（${either[0]}）の片方がコードに無く、必要な行が帳票に載りません。SELECT の WHERE を「条件1 OR 条件2」の形にして、どちらかに当てはまる行を取得してください`)]),
+    ];
 };
 
 // 手順の取得の条件が、依頼文に無い数字（「id が「1」」「qty が「0」」）で、依頼文の条件は手順のどこにも無い時、その条件を外して
@@ -284,6 +292,21 @@ export const removeInventedCondition = (yamlText: string, request: string, colum
     if (conds.length === 0 || conds.some((c) => c.inText(steps.replace(/^.*(?:差し込み|ダイアログ|トースト).*$/gm, "")))) return yamlText;
     const digits = request.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
     return yamlText.replace(/^([ \t]*-[ \t]*["']?\S+[ \t]*テーブル)から、[^\s、。「」]+[ \t]*[がは][ \t]*「(\d+)」[ \t]*の?[ \t]*(?:レコード|行)を(.*取得する)/gm, (all, head, n, tail) => (new RegExp(`(?<!\\d)${n}(?!\\d)`).test(digits) ? all : `${head}の全件を${tail}`));
+};
+
+// 依頼文が税に触れていないのに、手順の取得の条件に入った税区分の条件（「qty が「3」以上且つ tax_class が「一般」の」）を外す（2026-12-31）。
+// 残すと、明細が空になるか、ほかの税区分の行が抜ける。税区分以外の文字の条件は、言い換え（「未払いの」→「status が「未入金」」）かも
+// しれないので触らない
+export const removeInventedTaxCondition = (yamlText: string, request: string, columns: Column[]): string => {
+    if (/税|軽減|標準|[%％]|パーセント/.test(request)) return yamlText;
+    const cols = columns.filter((c) => /税区分|税率/.test(c.labelJa || "") || /tax/i.test(c.name || "")).flatMap((c) => [c.name, c.labelJa]).filter((n): n is string => !!n);
+    if (cols.length === 0) return yamlText;
+    const cond = `(?:${cols.map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})[ \\t]*[がは][ \\t]*「[^」]*」(?:以外|でない|ではない)?`;
+    const and = "[ \\t]*(?:且つ|かつ|および|及び|で、?|、)[ \\t]*";
+    return yamlText.replace(/^[ \t]*-.*(?:レコード|行)を.*取得する.*$/gm, (step) => step
+        .replace(new RegExp(`(「[^」]*」[^\\s「」、]*?)${and}${cond}(?=[ \\t]*の?[ \\t]*(?:レコード|行))`), "$1")
+        .replace(new RegExp(`(から、[ \\t]*)${cond}${and}(?=[^\\s、。「」]+[ \\t]*[がは])`), "$1")
+        .replace(new RegExp(`(テーブル)から、[ \\t]*${cond}[ \\t]*の?[ \\t]*(?:レコード|行)を`), "$1の全件を"));
 };
 
 // 計算で出る値（合計・消費税等）を、帳票に無い差し込みへ書いている行を取り除く（2026-12-30）。必ずエラーで止まり、PDFができないため。

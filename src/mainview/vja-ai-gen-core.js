@@ -232,7 +232,7 @@ function fixEventCodeGlyphs(code, wid, evName, yamlText, addPrompt) {
     const R = window.REPORT_AI, request = getEventField(wid, evName, "doc") || "", reports = getProjectData().reports || [];
     const grids = (getProjectData().widgets || []).filter((w) => w.tag === "datagrid").map((w) => w.name);
     const fixed = window.EVENT_CODE_FIX.fixGridArrayAccess(R.removeInventedReportFields(window.KANJI_FIX.fixChineseGlyphs(code, source), source, request), grids);
-    return window.EVENT_CODE_FIX.fixBoundaryCompare(window.EVENT_CODE_FIX.fixExtraSqlParams(window.EVENT_CODE_FIX.fixSkippedReportRows(window.EVENT_CODE_FIX.fixAsyncForEach(window.EVENT_CODE_FIX.fixFixedConditionInput(R.addMissingAmountCell(R.fixReportHeaderRows(R.fixFixedTaxClass(R.removeUnknownTotalFields(R.fixReportFieldNames(R.fixReportRowNumbers(fixed), reports, request), reports, request), reports, getProjectData().tables || [], request), reports, request), reports, request), request, yamlText)), request)), source);
+    return window.EVENT_CODE_FIX.fixBoundaryCompare(window.EVENT_CODE_FIX.fixUnionCondition(window.EVENT_CODE_FIX.fixExtraSqlParams(window.EVENT_CODE_FIX.fixSkippedReportRows(window.EVENT_CODE_FIX.fixAsyncForEach(window.EVENT_CODE_FIX.fixFixedConditionInput(R.addMissingAmountCell(R.fixReportHeaderRows(R.fixFixedTaxClass(R.removeUnknownTotalFields(R.fixReportFieldNames(R.fixReportRowNumbers(fixed), reports, request), reports, request), reports, getProjectData().tables || [], request), reports, request), reports, request), request, yamlText)), request)), request), source);
 }
 
 // AI生成コード（1行べた書き・インデント不揃い等）をPrettier(bun側)で整形する。
@@ -960,11 +960,12 @@ function _reportFields(reportDefs) {
     return (reportDefs || []).flatMap((r) => r.pages || []).flatMap((p) => p.items || []).filter((it) => it.type === "field" && it.key);
 }
 
-// 依頼文に無い数字の条件（「id が「1」」）を外す。規則は report-code-check.ts の removeInventedCondition
+// 依頼文に無い数字の条件（「id が「1」」）と税区分の条件を外す。規則は report-code-check.ts の removeInventedCondition・removeInventedTaxCondition
 function removeInventedCondition(yamlText, inputText, reportDefs, usedTables) {
     if (!(reportDefs || []).length) return yamlText;
     const names = [...reportDefs.map((r) => r.name), ..._reportFields(reportDefs).map((f) => f.key), ...usedTables.flatMap((t) => [t.name, t.description])];
-    return window.REPORT_AI.removeInventedCondition(yamlText, inputText, usedTables.flatMap((t) => t.columns || []), names);
+    const columns = usedTables.flatMap((t) => t.columns || []);
+    return window.REPORT_AI.removeInventedCondition(window.REPORT_AI.removeInventedTaxCondition(yamlText, inputText, columns), inputText, columns, names);
 }
 
 // 手順の「各行に対して以下を繰り返す」の中に入った「差し込みに入れる」「PDFを作成する」を、繰り返しの後へ出す（2026-12-30）。

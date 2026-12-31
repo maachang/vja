@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fixAsyncForEach, fixBoundaryCompare, fixBoundaryWords, fixExtraSqlParams, fixFixedConditionInput, fixGridArrayAccess, fixReportRowNumbers, fixSkippedReportRows } from "./event-code-fix";
+import { fixAsyncForEach, fixBoundaryCompare, fixBoundaryWords, fixExtraSqlParams, fixFixedConditionInput, fixGridArrayAccess, fixReportRowNumbers, fixSkippedReportRows, fixUnionCondition } from "./event-code-fix";
 
 describe("fixAsyncForEach（終わりを待たない forEach を for...of にする）", () => {
     test("添字あり・なし・入れ子・文字列の中のかっこ", () => {
@@ -166,5 +166,28 @@ describe("fixExtraSqlParams（SQLに直接書いた値が、渡す値にも残�
             `await vja.db.query("SELECT * FROM a WHERE c = '山田商店' AND q = ?", [c, 3]);`,
             `const params = ["山田商店", 3];\nawait vja.db.query("SELECT * FROM a WHERE c = '山田商店' AND q >= ?", params);\nawait vja.db.query("SELECT * FROM b WHERE c = ? AND q = ?", params);`,
         ]) expect(fixExtraSqlParams(c)).toBe(c);
+    });
+});
+
+describe("fixUnionCondition（「Ａの注文とＢの注文」を両方の条件にする）", () => {
+    const T = "単価200円の注文と数量2個の注文を見積書にする";
+    test("AND を OR、&& を || に直す", () => {
+        expect(fixUnionCondition(`await vja.db.query(\n  "SELECT * FROM orders WHERE price = ? AND qty = ?",\n  [200, 2],\n);`, T)).toContain("price = ? OR qty = ?");
+        expect(fixUnionCondition(`const sql = "SELECT * FROM orders WHERE qty = 2 AND price = 200 ORDER BY id";\nawait vja.db.query(sql);`, T)).toContain("qty = 2 OR price = 200 ORDER");
+        expect(fixUnionCondition(`await vja.db.query('SELECT * FROM orders WHERE price = ? AND qty = ?', [200, 2]);`, T)).toContain("price = ? OR qty = ?'");
+        expect(fixUnionCondition("await vja.db.query(`SELECT * FROM orders WHERE price = ? AND qty = ?`, [200, 2]);", T)).toContain("price = ? OR qty = ?`");
+        expect(fixUnionCondition(`if (row.price === 200 && row.qty === 2) {`, T)).toBe(`if (row.price === 200 || row.qty === 2) {`);
+        expect(fixUnionCondition(`const a = "ペン";\nconst p = [a, "山田商店"];\nawait vja.db.query("SELECT * FROM o WHERE item = ? AND c = ?", p);`, "山田商店の注文とペンの注文を印刷")).toContain("item = ? OR c = ?");
+    });
+    test("両方を満たす依頼・値が分かれない・条件が3つある時は変えない", () => {
+        const S = (w: string, p: string) => `await vja.db.query("SELECT * FROM o WHERE ${w}", [${p}]);`;
+        for (const [c, t] of [
+            [S("price = ? AND qty = ?", "200, 2"), "単価200円で数量2個の注文を印刷"],
+            [S("price >= ? AND price <= ?", "100, 200"), "単価100円から200円の注文と、ペンの注文を印刷"],
+            [S("price = ? AND qty = ? AND c = ?", '200, 2, "A"'), T],
+            [S("price = ? AND qty = ?", "200, n"), T],
+            ["if (row.price === 200 && row.qty === 2 && row.ok) {", T],
+            ['const s = "(a.price === 200 && a.qty === 2)";', T],
+        ]) expect(fixUnionCondition(c, t)).toBe(c);
     });
 });

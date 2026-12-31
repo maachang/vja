@@ -293,3 +293,36 @@ export const fixExtraSqlParams = (code: string): string => {
     }
     return edits.sort((p, q) => q.at - p.at).reduce((s, e) => s.slice(0, e.at) + e.to + s.slice(e.at + e.len), code);
 };
+
+// 依頼文の「Ａの注文とＢの注文」の、ＡとＢ
+export const unionParts = (request: string): [string, string][] =>
+    [...request.matchAll(/([^、。\n]+?)の(注文|商品|明細|売上|取引|伝票|仕入|記録|行|データ|レコード)と、?([^、。\n]+?)の\2/g)].map((m) => [m[1], m[3]]);
+
+// 「単価200円の注文と数量2個の注文」（どちらかに当てはまる注文）を、price = 200 AND qty = 2（両方に当てはまる注文）と書く誤りを、
+// OR に直す（2026-12-31）。1行も当たらず、明細が空になるため。SQLの WHERE か JSの条件がちょうど2つで、2つの値が、
+// 依頼文の「Ａの注文」と「Ｂの注文」に1つずつ分かれている時だけ
+export const fixUnionCondition = (code: string, request: string): string => {
+    const text = request.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+    const pairs = unionParts(text);
+    if (pairs.length === 0) return code;
+    const has = (s: string, v: string) => (/^\d/.test(v) ? [...s.matchAll(/\d+(?:\.\d+)?/g)].some((m) => Number(m[0]) === Number(v)) : s.includes(v));
+    const split = (v?: string, w?: string) => !!v && !!w && pairs.some(([p, q]) => (has(p, v) && !has(q, v) && has(q, w) && !has(p, w)) || (has(q, v) && !has(p, v) && has(p, w) && !has(q, w)));
+    const unquote = (v: string) => v.replace(/^(["'])(.*)\1$/, "$2");
+    const b = blank(code), edits: { at: number; len: number; to: string }[] = [];
+    const VAL = `(\\?|\\d+(?:\\.\\d+)?|'[^']*')`, ONE = `[\\w.]+\\s*(?:=|[<>]=?)\\s*${VAL}`;
+    for (const { sql, at, list } of sqlUses(code, b)) {
+        const m = sql.match(new RegExp(`(\\bWHERE\\s+${ONE}\\s+)AND(\\s+)${ONE}(?=\\s*(?:ORDER\\b|LIMIT\\b|;|["'\`]?$))`, "i"));
+        if (!m) continue;
+        let k = (sql.slice(0, m.index).match(/\?/g) || []).length;
+        const marks = (sql.match(/\?/g) || []).length;
+        const value = (v: string) => (v !== "?" ? unquote(v) : list && list.items.length === marks ? literalOf(code, b, list.items[k++]) : undefined);
+        const v = value(m[2]), w = value(m[4]);
+        if (split(v, w)) edits.push({ at: at + m.index! + m[1].length, len: 3, to: "OR" });
+    }
+    const LIT = `(\\d+(?:\\.\\d+)?|"[^"\\n]*"|'[^'\\n]*')`, CMP = `[\\w$]+(?:\\.[\\w$]+)+\\s*(?:===?|[<>]=?)\\s*${LIT}`;
+    for (const m of code.matchAll(new RegExp(`((?:\\(|=>|\\breturn)\\s*${CMP}\\s*)&&\\s*${CMP}(?=\\s*[);])`, "g"))) {
+        const at = m.index! + m[1].length;
+        if (b.slice(at, at + 2) === "&&" && split(unquote(m[2]), unquote(m[3]))) edits.push({ at, len: 2, to: "||" });
+    }
+    return edits.sort((p, q) => q.at - p.at).reduce((s, e) => s.slice(0, e.at) + e.to + s.slice(e.at + e.len), code);
+};
