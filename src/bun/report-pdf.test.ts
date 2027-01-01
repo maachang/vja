@@ -174,6 +174,16 @@ describe("makeReportPdfHandler", () => {
         expect(r.error).toContain("ある名前: 客先");
         expect(r.error).toContain("ある列: 品名, 数量, 単価");
     });
+    t("保存先を省略して同時に30個作っても、名前が重ならず全部残る", async () => {
+        const h = makeReportPdfHandler(() => reports);
+        const made = await Promise.all(Array.from({ length: 30 }, () => h({ name: "請求書", tables: { 明細: rowsOf(1) } })));
+        const paths = new Set(made.map((r) => r.path!));
+        try {
+            expect(made.every((r) => r.ok)).toBe(true);
+            expect(paths.size).toBe(30);
+            expect([...paths].every((p) => existsSync(p))).toBe(true);
+        } finally { paths.forEach((p) => rmSync(p, { force: true })); }
+    });
     t("defを渡すと、登録済みの帳票ではなくその定義で描く（デザイナーのプレビュー）", async () => {
         const dir = mkdtempSync(join(tmpdir(), "vja-rpt-"));
         try {

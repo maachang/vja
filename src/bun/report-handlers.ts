@@ -17,6 +17,9 @@ import { normalizeReportDef, buildReportSchema } from "../shared/report-model";
 
 const safeName = (s: string): string => s.replace(/[\\/:*?"<>|\s]+/g, "_").slice(0, 60) || "report";
 
+// 一時ファイル名に付ける番号。時刻（ミリ秒）だけだと、同時に作ったPDFの名前が重なり、上書きされて消える（2027-01-01）
+let tempSeq = 0;
+
 type Reports = () => any[];
 const findDef = (reports: any[], name: string): { def?: any; error?: string } => {
     const def = reports.find((r: any) => r?.name === name);
@@ -44,7 +47,7 @@ export const makeReportPdfHandler = (getReports: Reports, opt: RenderOptions = {
             const bytes = await renderReportPdf(def, head || {}, tables || {}, { ...opt, images: Array.isArray(images) ? images : getImages() });
             const path = savePath && typeof savePath === "string"
                 ? savePath
-                : join(tmpdir(), `vja-report-${safeName(name)}-${Date.now()}.pdf`);
+                : join(tmpdir(), `vja-report-${safeName(name)}-${Date.now()}-${++tempSeq}.pdf`);
             mkdirSync(dirname(path), { recursive: true });
             writeFileSync(path, bytes);
             return { ok: true, path };
