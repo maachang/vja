@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asksSeparatePdfs, gatherOrder, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, fixNumberConditionColumns, fixProductCondition, findDroppedConditions, removeInventedCondition, removeInventedNumberCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
+import { asksSeparatePdfs, gatherOrder, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, fixNumberConditionColumns, fixProductCondition, normalizeColumnWords, findDroppedConditions, removeInventedCondition, removeInventedNumberCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -508,6 +508,7 @@ describe("fixProductCondition（「数量×単価が550円以上」を列ごと�
     });
     test("列ごとの条件の依頼・決められない依頼は変えない", () => {
         for (const t of ["単価が550円以上の注文。金額は数量×単価", "数量が550個以上で単価が550円以上の注文。金額は数量×単価", "数量×単価が300円以上の注文", "数量×単価が550円以上か、単価が550円以上の注文"]) expect(f(both, t)).toBe(step(both));
+        for (const c of ["price × qty が「550」以上", "qty×price が「550」以上", "qty が「1」以上で price * qty が「550」以上"]) expect(f(c, "数量×単価が550円以上の注文")).toBe(step(c));
         expect(f("qty が「550」以上または price が「550」以上", "数量×単価が550円以上の注文")).toBe(step("qty が「550」以上または price が「550」以上"));
         expect(f("amount が「550」以上", "金額が550円以上の注文。金額は数量×単価", [...columns, { name: "amount", labelJa: "金額" }])).toBe(step("amount が「550」以上"));
     });
@@ -526,5 +527,28 @@ describe("separateUnit（「会社別請求書」）", () => {
             expect(separateUnit(t, columns)).toBeNull();
             expect(asksSeparatePdfs(t)).toBe(false);
         }
+    });
+});
+
+describe("列の名前と違う言葉の依頼（「値段」「個数」「お客さん」）", () => {
+    const columns = [{ name: "customer", labelJa: "取引先" }, { name: "item_name", labelJa: "品名" }, { name: "qty", labelJa: "数量" }, { name: "price", labelJa: "単価" }];
+    const step = (c: string) => `アクション:\n  - "orders テーブルから、${c}のレコードを取得する"`;
+    test("normalizeColumnWords: 列が1つに決まる時だけ、列の日本語名にする", () => {
+        expect(normalizeColumnWords("お値段が200円以下で個数が3個以上。金額は個数×価格", columns)).toBe("単価が200円以下で数量が3個以上。金額は数量×単価");
+        const two = [{ name: "sell", labelJa: "販売価格" }, { name: "buy", labelJa: "仕入価格" }];
+        expect(normalizeColumnWords("価格が200円以下", two)).toBe("価格が200円以下");
+        expect(normalizeColumnWords("値段が200円以下", two)).toBe("値段が200円以下");
+        expect(normalizeColumnWords("価格が200円以下", [{ name: "price", labelJa: "価格" }])).toBe("価格が200円以下");
+        expect(normalizeColumnWords("個数が3個以上", [{ name: "stock", labelJa: "在庫数" }])).toBe("個数が3個以上");
+    });
+    test("置き換えた依頼文で、数字の条件を直せる（「」の無い数字も）", () => {
+        const r1 = normalizeColumnWords("個数が3個以上の注文だけを見積書に。金額は個数×値段", columns), r2 = normalizeColumnWords("個数×値段が400円以上の注文。金額は個数×値段", columns);
+        expect(removeInventedNumberCondition(step("qty が「3」以上で、price が「0」以下"), r1, columns)).toBe(step("qty が「3」以上"));
+        expect(removeInventedNumberCondition(step("qty が 3 以上で price が 0 以下"), r1, columns)).toBe(step("qty が 3 以上"));
+        expect(removeInventedNumberCondition(fixProductCondition(step("qty が 1000 以上で price が 400 以上"), r2, columns), r2, columns)).toBe(step("qty×price が 400 以上"));
+        expect(fixProductCondition(step("qty が 4000 以上"), r2, columns)).toBe(step("qty が 4000 以上"));
+    });
+    test("separateUnit: 「お客さんごと」「お客さま別に」", () => {
+        for (const t of ["お客さんごとに請求書を1枚ずつ作る", "お客さま別に請求書を作る", "お客様ごとに請求書を作る"]) expect(separateUnit(t, columns)).toEqual({ column: "customer" });
     });
 });

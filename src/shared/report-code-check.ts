@@ -266,7 +266,7 @@ const unitColumn = (w: string, columns: { name?: string; labelJa?: string }[]): 
     const party = partyColumns(columns), item = itemColumns(columns);
     const named = columns.filter((c) => c.name && (c.name === w || (c.labelJa && w.endsWith(c.labelJa))));
     if (named.length === 1) return named[0].name!;
-    if (/(?:取引先|得意先|顧客|客先|お客様?|会社|社)$/.test(w) && party.length === 1 && party[0].name) return party[0].name;
+    if (/(?:取引先|得意先|顧客|客先|お客(?:様|さま|さん)?|会社|社)$/.test(w) && party.length === 1 && party[0].name) return party[0].name;
     if (/^(?:商品|品目|品物|製品|品名|商品名)$/.test(w) && item.length === 1 && item[0].name) return item[0].name;
     return null;
 };
@@ -369,6 +369,7 @@ export const removeInventedCondition = (yamlText: string, request: string, colum
 // 依頼文の「数量×単価が550円以上」を、手順が列ごとの条件（「qty が「550」以上で price が「550」以上」）に分けた誤りを、
 // 1つの条件（「qty×price が「550」以上」）に直す（2027-01-01）。分けると、1件も見つからないか、違う行が載るため。
 // 「金額が550円以上」も、依頼文に「金額は数量×単価」とあり、金額という列が無ければ同じに扱う。
+// 手順が初めから「price × qty が「550」以上」と書けている時（列の前が掛け算の記号）は触らない。
 // 依頼文が、計算の外でも列を同じ数字で名指ししている時（「単価が550円以上」）と、「または」の条件は変えない
 export const fixProductCondition = (yamlText: string, request: string, columns: Column[]): string => {
     const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -386,9 +387,9 @@ export const fixProductCondition = (yamlText: string, request: string, columns: 
         const rest = text.replace(m[0], "");
         if ([m[1], m[2]].some((l) => new RegExp(`${esc(l)}[^、。\\d]{0,3}${n}(?!\\d)`).test(rest.replace(new RegExp(product, "g"), "")))) continue;
         const [a, b] = pair.map((p) => p[0].name!), names = pair.flatMap((p) => [p[0].name!, p[0].labelJa!]).map(esc).join("|");
-        const cond = `(?:${names})[ \\t]*[がは][ \\t]*([「"']${esc(n)}[」"'][ \\t]*(?:以上|以下|未満|より[^\\s、。「」ので]{1,3}))`;
+        const cond = `(?<![\\w×*＊]|[×*＊][ \\t]*)(?:${names})[ \\t]*[がは][ \\t]*([「"']?${esc(n)}[」"']?[ \\t]*(?:以上|以下|未満|より[^\\s、。「」ので]{1,3}))`;
         out = out.replace(/^[ \t]*-.*から、.*(?:レコード|行)を.*取得する.*$/gm, (step) => /または|もしくは|あるいは/.test(step) ? step
-            : step.replace(new RegExp(`${cond}(?:[ \\t]*(?:且つ|かつ|で|、)[ \\t]*、?[ \\t]*${cond})?`), (all, first, last) => `${a}×${b} が${last || first}`));
+            : step.replace(new RegExp(`${cond}(?:[ \\t]*(?:且つ|かつ|で|、)[ \\t]*、?[ \\t]*${cond})?`), (all, first, last) => `${a}×${b} が${(last || first).replace(/^(?=\d)/, " ")}`));
     }
     return out;
 };
@@ -407,10 +408,10 @@ export const removeInventedNumberCondition = (yamlText: string, request: string,
     const plain = text.replace(new RegExp(`(?:${labels})[ 　]*(?:[×xX*＊]|かける|掛ける|[にと])[ 　]*(?:${labels})(?:を(?:掛け|かけ)|の積)?`, "g"), "");
     const names = columns.filter((c) => c.name && c.labelJa && text.includes(c.labelJa) && !plain.includes(c.labelJa)).flatMap((c) => [c.name!, c.labelJa!]).map(esc);
     if (names.length === 0) return yamlText;
-    const cond = `(?:${names.join("|")})[ \\t]*[がは][ \\t]*[「"'](\\d+(?:\\.\\d+)?)[」"'][ \\t]*(?:以上|以下|未満|以外|より[^\\s、。「」ので]{1,3}|では?な[いく])`;
+    const cond = `(?:${names.join("|")})[ \\t]*[がは][ \\t]*[「"']?(\\d+(?:\\.\\d+)?)[」"']?[ \\t]*(?:以上|以下|未満|以外|より[^\\s、。「」ので]{1,3}|では?な[いく])`;
     const and = "[ \\t]*(?:且つ|かつ|で|、)[ \\t]*、?[ \\t]*", invented = (n: string) => !new RegExp(`(?<![\\d.])${esc(n)}(?![\\d.])`).test(text);
     return yamlText.replace(/^[ \t]*-.*から、.*(?:レコード|行)を.*取得する.*$/gm, (step) => /または|もしくは|あるいは/.test(step) ? step : step
-        .replace(new RegExp(`(?<=「[^」]*」[^\\s「」、]*?)${and}${cond}(?=[ \\t]*(?:の?[ \\t]*(?:レコード|行)|且つ|かつ|で|、))`, "g"), (all, n) => (invented(n) ? "" : all))
+        .replace(new RegExp(`(?<=(?:「[^」]*」|[がは][ \\t]*\\d+[ \\t]*)[^\\s「」、]*?)${and}${cond}(?=[ \\t]*(?:の?[ \\t]*(?:レコード|行)|且つ|かつ|で|、))`, "g"), (all, n) => (invented(n) ? "" : all))
         .replace(new RegExp(`(から、[ \\t]*)${cond}${and}(?=[^\\s、。「」]+[ \\t]*[がは])`), (all, head, n) => (invented(n) ? head : all)));
 };
 
@@ -428,6 +429,14 @@ export const removeInventedTaxCondition = (yamlText: string, request: string, co
         .replace(new RegExp(`(から、[ \\t]*)${cond}${and}(?=[^\\s、。「」]+[ \\t]*[がは])`), "$1")
         .replace(new RegExp(`(テーブル)から、[ \\t]*${cond}[ \\t]*の?[ \\t]*(?:レコード|行)を`), "$1の全件を"));
 };
+
+// 依頼文の「値段・価格」「個数」を、表の列の日本語名（「単価」「数量」）に置き換える（2027-01-01）。数字の条件を直す処理が、列の名前でしか
+// 依頼文を読めないため。その言葉を含む名前の列がある時（「販売価格」と「仕入価格」）と、当てはまる列が1つに決まらない時は、置き換えない
+export const normalizeColumnWords = (request: string, columns: Column[]): string =>
+    ([[/お?値段|価格/g, /単価|値段|価格|^(?:unit_?)?price$/i], [/個数/g, /^(?:数量|個数)$|^(?:qty|quantity)$/i]] as const).reduce((text, [word, column]) => {
+        const hit = columns.filter((c) => c.labelJa && (column.test(c.labelJa) || column.test(c.name || "")));
+        return hit.length !== 1 ? text : text.replace(word, (w) => (columns.some((c) => (c.labelJa || "").includes(w.replace(/^お/, ""))) ? w : hit[0].labelJa!));
+    }, request);
 
 // 手順の条件の、数字の列の取り違え（「単価が200円以下」→「qty が「200」以下」）を、依頼文が名指しした列に直す（2027-01-01）。
 // 条件の違う行が載ったPDFが、エラーも⚠も無くできるため（条件の検査は、数字があるかだけを見る）。
