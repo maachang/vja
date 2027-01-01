@@ -43,6 +43,13 @@ describe("buildReportsCtxText", () => {
         expect(buildReportsCtxText([d])).toContain("表 明細（10行まで）");
         expect(buildReportsCtxText([])).toBe("");
     });
+    test("手順を作る時は、表の列を箇条書きにせず1行に並べる", () => {
+        const t = buildReportsCtxText([def()], true);
+        expect(t).toMatch(/^    帳票の表「明細」に入れる列: .*, .*$/m);
+        expect(t).not.toContain("行数の上限");
+        expect(t).not.toMatch(/^      - amount/m);
+        expect(t).toContain("    差し込み項目の名前（");
+    });
     test("説明の型が不正なら定義の検査でエラー", () => {
         const d: any = def(); d.description = 1; d.pages[0].items[0].desc = 2; d.pages[0].tables[0].desc = 3;
         const e = checkReportDef(d).join("\n");

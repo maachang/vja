@@ -9,10 +9,13 @@ import { taxFieldNames, TAX_AMOUNT_KEY, TAX_CLASS_KEY } from "./report-tax";
 
 const withDesc = (s: string, d?: string) => (d && d.trim() ? `${s} // ${d.trim().replace(/\s*\n\s*/g, " ")}` : s);
 
-const tableCtx = (t: ReportTable, limit: number): string[] => {
+// forSteps=手順（YAML）を作る時の文面。列を「- 」の箇条書きにすると、7Bが手順と取り違え、「ノートの注文で見積書を作って」の
+// 手順の欄へそのまま写して、取得もPDFの作成も無い手順になることがあるので、列は1行に並べ、手順に要らない行数の上限は出さない（2027-01-02）
+const tableCtx = (t: ReportTable, limit: number, forSteps: boolean): string[] => {
     const lines: string[] = [];
     const lim = limit >= 0 ? `${limit}行まで` : "行数の上限なし";
-    lines.push(withDesc(`    表 ${t.name}（${lim}）`, t.desc) + ":");
+    if (!forSteps) lines.push(withDesc(`    表 ${t.name}（${lim}）`, t.desc) + ":");
+    const cols: string[] = [];
     const keys = (t.columns || []).map((c) => c.key);
     const classes = t.tax?.classes || [];
     const useTaxKey = !!t.tax && classes.length >= 2;
@@ -23,8 +26,10 @@ const tableCtx = (t: ReportTable, limit: number): string[] => {
         let hint = "";
         if (t.tax && k === TAX_AMOUNT_KEY) hint = `（金額。整数の円。${t.tax.mode === "inclusive" ? "税込" : "税抜"}）`;
         else if (t.tax && k === TAX_CLASS_KEY) hint = `（税区分名: ${classes.map((c) => c.name).join(", ")}）`;
-        lines.push(`      - ${k}${label}${hint}`);
+        cols.push(`${k}${label}${hint}`);
     }
+    if (forSteps) lines.push(withDesc(`    帳票の表「${t.name}」に入れる列: ${cols.join(", ")}`, t.desc));
+    else lines.push(...cols.map((c) => `      - ${c}`));
     if (t.tax) {
         lines.push(`      ※この表は、合計と税を帳票が自動計算する（金額と税区分の行を渡すだけ。合計・税は計算しない）`);
         lines.push(`      ※自動計算される名前（渡さない）: ${taxFieldNames(t).join(", ")}`);
@@ -34,7 +39,7 @@ const tableCtx = (t: ReportTable, limit: number): string[] => {
 };
 
 // defs=文面にする帳票（利用する帳票だけを渡す）。0件なら空文字
-export const buildReportsCtxText = (defs: ReportDef[]): string => {
+export const buildReportsCtxText = (defs: ReportDef[], forSteps = false): string => {
     const out: string[] = [];
     for (const def of defs) {
         const schema = buildReportSchema(def);
@@ -48,7 +53,7 @@ export const buildReportsCtxText = (defs: ReportDef[]): string => {
             for (const t of p.tables || []) {
                 if (!t.name) continue;
                 const sc = schema.tables.find((x) => x.name === t.name);
-                out.push(...tableCtx(t, sc ? sc.limit : -1));
+                out.push(...tableCtx(t, sc ? sc.limit : -1, forSteps));
             }
         }
     }

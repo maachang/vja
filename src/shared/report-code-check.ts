@@ -366,6 +366,26 @@ export const removeInventedCondition = (yamlText: string, request: string, colum
     return yamlText.replace(/^([ \t]*-[ \t]*["']?\S+[ \t]*テーブル)から、[^\s、。「」]+[ \t]*[がは][ \t]*「(\d+)」[ \t]*の?[ \t]*(?:レコード|行)を(.*取得する)/gm, (all, head, n, tail) => (new RegExp(`(?<!\\d)${n}(?!\\d)`).test(digits) ? all : `${head}の全件を${tail}`));
 };
 
+// 手順の取得の条件から、あり得ない条件を外す（2027-01-02）。残すと、JSがエラーで止まるか、明細が空になるため。
+//  ① 帳票にだけある列の条件（「amount が「0」以外」「amount が「金額」」）。データベースの表に無い列なので、必ずエラーになる。
+//     依頼文にある数字の条件（「金額が500円以上」→「amount が「500」以上」）は、計算の条件の言い換えなので残す
+//  ② 宛名の敬称だけの値（請求先は「各位」→「customer が「各位」」）。取引先の名前ではない
+// 条件が無くなったら「全件」にする（依頼文にある名前・数字の条件は、この後の処理と、JSの検査で補う）
+export const removeImpossibleCondition = (yamlText: string, request: string, columns: Column[], reportColumns: string[]): string => {
+    const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), known = new Set(columns.flatMap((c) => [c.name, c.labelJa]));
+    const text = request.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/(\d),(?=\d{3})/g, "$1");
+    const only = reportColumns.filter((c) => c && !known.has(c)).map(esc), honor = "(?:お客様|お客さま|お得意様|関係者|皆)?[ 　]*(?:各位|御中|様|さま|殿)";
+    const tail = "[ \\t]*(?:以上|以下|未満|以外|より[^\\s、。「」ので]{1,3}|では?な[いく])?", or = "(?:[ \\t]*(?:または|もしくは|か)[ \\t]*「[^」]*」)*";
+    const conds = [...(only.length > 0 ? [`(?:${only.join("|")})[ \\t]*[がは][ \\t]*「[^」]*」${or}${tail}`] : []), `[^\\s、。「」]+[ \\t]*[がは][ \\t]*「${honor}」${tail}`];
+    const bad = `(?:${conds.join("|")})`, and = "[ \\t]*(?:且つ|かつ|で|、)[ \\t]*、?[ \\t]*", end = "(?=[ \\t]*の?[ \\t]*(?:レコード|行|データ)を)";
+    const keep = (s: string) => [...s.matchAll(/「(\d+(?:\.\d+)?)」/g)].some((m) => new RegExp(`(?<![\\d.])${esc(m[1])}(?![\\d.])`).test(text));
+    return yamlText.replace(/^[ \t]*-.*から、.*(?:レコード|行|データ)を.*取得する.*$/gm, (step) => step
+        .replace(new RegExp(`(から、[ \\t]*)${bad}[ \\t]*の?[ \\t]*(?:レコード|行|データ)を(?:除き、?|除いて、?)?[ \\t]*`), (all) => (keep(all) ? all : "の全件を"))
+        .replace(new RegExp(`(?<=[」上下満外いく])${and}${bad}${end}`, "g"), (all) => (keep(all) ? all : ""))
+        .replace(new RegExp(`(から、[ \\t]*)${bad}${and}(?=[^\\s、。「」]+[ \\t]*[がは])`), (all, head) => (keep(all) ? all : head))
+        .replace(/の全件を(?=[^取 ])/, "の全件を "));
+};
+
 // 取得の手順が、表を「注文の全件」「注文の明細 テーブルから」「注文の中から」と日本語で呼んでいる時に、実際の表の名前へ直す（2027-01-01）。
 // 条件を直す処理は「orders テーブル」の形を見るので、日本語のままだと働かないため。利用テーブルも取得の手順も1つだけで、
 // 画面の部品（一覧等）から取る手順ではなく、依頼文が「一覧」と言っていない時に限る

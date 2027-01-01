@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { addDroppedNumberConditions, fixStepTableName, asksSeparatePdfs, gatherOrder, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, fixNumberConditionColumns, fixProductCondition, normalizeColumnWords, findDroppedConditions, removeInventedCondition, removeInventedNumberCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
+import { addDroppedNumberConditions, fixStepTableName, removeImpossibleCondition, asksSeparatePdfs, gatherOrder, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, fixNumberConditionColumns, fixProductCondition, normalizeColumnWords, findDroppedConditions, removeInventedCondition, removeInventedNumberCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -616,5 +616,23 @@ describe("fixNameConditionColumns（手順から抜けた、絞り込む名前�
         const branch = y("orders テーブルの全件を取得する", "\n      - customer が「山田商店」の場合: 明細に入れる");
         expect(fixNameConditionColumns(branch, "山田商店の注文なら入れる", columns, ["orders"], { 山田商店: "party" })).toBe(branch);
         expect(f("orders テーブルの全件を取得する", "山田商店の注文とノートの注文", { 山田商店: "party", ノート: "item" })).not.toContain("「山田商店」で、");
+    });
+});
+
+describe("removeImpossibleCondition（あり得ない取得の条件）", () => {
+    const columns = [{ name: "customer", labelJa: "取引先" }, { name: "item_name", labelJa: "品名" }, { name: "qty", labelJa: "数量" }, { name: "price", labelJa: "単価" }];
+    const f = (cond: string, request = "ノートの注文で見積書を作って。金額は数量×単価") => removeImpossibleCondition(`  - orders テーブルから、${cond}取得する`, request, columns, ["品名", "数量", "単価", "amount"]);
+    const all = "  - orders テーブルの全件を取得する", y = (c: string) => `  - orders テーブルから、${c}取得する`;
+    test("帳票にだけある列・敬称だけの値の条件を外す", () => {
+        for (const c of ["amount が「0」以外のレコードを", "amount が「金額」のレコードを", "amount が「0」のレコードを", "customer が「各位」のレコードを", "customer が「お客様各位」のレコードを"]) expect(f(c)).toBe(all);
+        expect(f("amount が「null」または「0」のレコードを除き、id の順に")).toBe("  - orders テーブルの全件を id の順に取得する");
+        expect(f("customer が「各位」のレコードを qty の順に")).toBe("  - orders テーブルの全件を qty の順に取得する");
+        expect(f("item_name が「ノート」で、amount が「0」以外のレコードを")).toBe(y("item_name が「ノート」のレコードを"));
+        expect(f("amount が「0」以外で、item_name が「ノート」のレコードを")).toBe(y("item_name が「ノート」のレコードを"));
+    });
+    test("表にある列・取引先の名前・依頼文にある数字の条件は残す", () => {
+        for (const c of ["item_name が「ノート」のレコードを", "数量 が「3」以上のレコードを", "customer が「山田商店」のレコードを", "customer が「山田商店様」のレコードを", "qty が「0」でないレコードを id の順に"]) expect(f(c)).toBe(y(c));
+        expect(f("amount が「500」以上のレコードを", "金額が500円以上の注文")).toBe(y("amount が「500」以上のレコードを"));
+        expect(f("item_name が「ノート」で、amount が「500」以上のレコードを", "ノートの注文で、金額が５００円以上のもの")).toBe(y("item_name が「ノート」で、amount が「500」以上のレコードを"));
     });
 });

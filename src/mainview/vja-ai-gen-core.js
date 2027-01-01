@@ -1153,11 +1153,12 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
     const isFormEvent = isFormLikeEvent(wid, evName);
     // YAMLドラフト生成時は依頼文にウィジェット名が出てこないケースが多いため、
     // 絞り込みを行わず常にフォーム全体のウィジェット一覧をAIへ渡す
-    const { allWidgetsCtx, tablesCtx, imagesCtx, reportsCtx, optionalApiLabels } = buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, false, domOverride);
+    const { allWidgetsCtx, tablesCtx, imagesCtx, optionalApiLabels } = buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, false, domOverride);
 
     // 上でAIへ渡した、ONのテーブル・帳票の名前（作り直したYAMLから行が抜けた時に補う）
     const enabledTables = ensureTableOptInitialized(wid, evName);
     const enabledReports = isAppEvent ? [] : ensureReportOptInitialized(wid, evName);
+    const reportsCtx = enabledReports.length > 0 ? window.REPORT_AI.buildReportsCtxText((getProjectData().reports || []).filter((r) => enabledReports.includes(r.name)), true) : "";
 
     // アプリイベントには画面が無いため、ウィジェット一覧は渡さず、環境の制約をプロンプトで伝える
     const editing = (isAppEvent || isFormEvent) ? null : getWidget(wid);
@@ -1264,7 +1265,9 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
             const usedTables = (pd.tables || []).filter((t) => enabledTables.includes(t.name));
             const drafted = keepRequestInDescription(splitReportSteps(movePdfOutOfLoop(removeInventedCondition(removeUnaskedReportSteps(fixTaxClassValue(fixReportFilterColumn(fixNamedInputInYaml(fixEmptyInputName(addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(window.EVENT_CODE_FIX.fixBoundaryWords(fixedText, inputText), enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns), reportCases), inputText, pd.tables, pd.widgets), inputText, reportDefs, usedTables), reportDefs, usedTables, inputText), inputText, enabledReports, reportDefs), inputText, reportDefs, usedTables), inputText), inputText, usedTables), inputText, enabledReports);
             const tabled = enabledReports.length > 0 ? window.REPORT_AI.fixStepTableName(drafted, inputText, usedTables.map((t) => t.name), (pd.widgets || []).map((w) => w.name)) : drafted;
-            const named = await fixNameConditions(enabledReports.length > 0 ? _fixNumberConditions(tabled, inputText, usedTables) : tabled, inputText, reportDefs, usedTables);
+            const reportColumns = reportDefs.flatMap((r) => (r.pages || []).flatMap((p) => (p.tables || []).flatMap((t) => (t.columns || []).map((c) => c.key))));
+            const possible = enabledReports.length > 0 ? window.REPORT_AI.removeImpossibleCondition(tabled, inputText, usedTables.flatMap((t) => t.columns || []), reportColumns) : tabled;
+            const named = await fixNameConditions(enabledReports.length > 0 ? _fixNumberConditions(possible, inputText, usedTables) : possible, inputText, reportDefs, usedTables);
             // 依頼に無い数字の条件は、ほかの条件がある時だけ外す。名前の条件（「山田商店の注文」）を補って初めて2つになることがあるので、もう一度外す
             const columns = usedTables.flatMap((t) => t.columns || []);
             const asked = enabledReports.length > 0 ? window.REPORT_AI.removeInventedNumberCondition(named, window.REPORT_AI.normalizeColumnWords(inputText, columns), columns) : named;
