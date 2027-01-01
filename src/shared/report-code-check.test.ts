@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asksSeparatePdfs, gatherOrder, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, fixNumberConditionColumns, fixProductCondition, normalizeColumnWords, findDroppedConditions, removeInventedCondition, removeInventedNumberCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
+import { addDroppedNumberConditions, asksSeparatePdfs, gatherOrder, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, fixNumberConditionColumns, fixProductCondition, normalizeColumnWords, findDroppedConditions, removeInventedCondition, removeInventedNumberCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -550,5 +550,27 @@ describe("列の名前と違う言葉の依頼（「値段」「個数」「お�
     });
     test("separateUnit: 「お客さんごと」「お客さま別に」", () => {
         for (const t of ["お客さんごとに請求書を1枚ずつ作る", "お客さま別に請求書を作る", "お客様ごとに請求書を作る"]) expect(separateUnit(t, columns)).toEqual({ column: "customer" });
+    });
+});
+
+describe("addDroppedNumberConditions（手順から抜けた数字の条件）", () => {
+    const tables = [{ name: "orders", columns: [{ name: "customer", labelJa: "取引先" }, { name: "qty", labelJa: "数量" }, { name: "price", labelJa: "単価" }] }];
+    const all = "説明: 依頼文\nアクション:\n  - orders テーブルの全件を取得する\n  - 取得した各行を入れる";
+    const f = (request: string, y = all) => addDroppedNumberConditions(y, request, tables);
+    const want = (c: string) => all.replace("の全件を", `から、${c}レコードを`);
+    test("全件の取得に、依頼文の条件を補う", () => {
+        expect(f("単価が150円以上の注文を、取引先ごとに別々の請求書に。金額は数量×単価")).toBe(want("price が「150」以上の"));
+        expect(f("数量が３個未満の注文")).toBe(want("qty が「3」未満の"));
+        expect(f("単価が1,000円を超える注文")).toBe(want("price が「1000」より大きい"));
+        expect(f("単価が100円より高く200円以下の注文")).toBe(want("price が「100」より大きく price が「200」以下の"));
+        expect(f("数量が2個以上で単価が150円より安い注文")).toBe(want("qty が「2」以上で price が「150」より小さい"));
+        expect(f("単価が150円以上の注文", all.replace("を取得", "を customer の順に取得"))).toBe(want("price が「150」以上の").replace("を取得", "を customer の順に取得"));
+    });
+    test("決められない依頼・条件が手順にある時は変えない", () => {
+        for (const t of ["全部の注文", "単価が200円以上の注文は除く", "単価が200円以上の注文は載せない", "数量が3個以上か、単価が200円以上の注文", "数量が3個以上または単価が200円以上の注文", "数量×単価が400円以上の注文", "数量と単価を掛けた額が400円以上の注文", "単価が150円以上で、数量×単価が400円以上の注文", "150円以上の注文", "単価200円の注文と数量2個の注文", "注文が3件以上ある時だけ"]) expect(f(t)).toBe(all);
+        const branch = all + "\n      - 単価が 150 以上の場合: 明細に加える";
+        expect(f("単価が150円以上なら明細に加える", branch)).toBe(branch);
+        const two = all + "\n  - items テーブルの全件を取得する";
+        expect(f("単価が150円以上の注文", two)).toBe(two);
     });
 });

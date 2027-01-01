@@ -366,6 +366,29 @@ export const removeInventedCondition = (yamlText: string, request: string, colum
     return yamlText.replace(/^([ \t]*-[ \t]*["']?\S+[ \t]*テーブル)から、[^\s、。「」]+[ \t]*[がは][ \t]*「(\d+)」[ \t]*の?[ \t]*(?:レコード|行)を(.*取得する)/gm, (all, head, n, tail) => (new RegExp(`(?<!\\d)${n}(?!\\d)`).test(digits) ? all : `${head}の全件を${tail}`));
 };
 
+// 手順から抜けた数字の条件（「単価が150円以上の注文を、取引先ごとに」→「orders テーブルの全件を取得する」）を、取得の手順に補う（2027-01-01）。
+// 抜けると、検査の指摘でJSを作り直すことになり、その時に「price >= ?」へ値を渡し忘れることがあるため。
+// 取得の手順が全件の1つだけで、依頼文の条件の数字が手順のどこにも無く、条件がすべて「列の日本語名＋数字＋以上・以下等」と読め、
+// 列がその表にある時に限る。除く条件（「200円以上は除く」）と、「または」「ＡかＢ」の依頼は変えない
+export const addDroppedNumberConditions = (yamlText: string, request: string, tables: { name?: string; columns?: Column[] }[]): string => {
+    const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const text = request.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/(\d),(?=\d{3})/g, "$1");
+    const labels = [...new Set(tables.flatMap((t) => t.columns || []).map((c) => c.labelJa || "").filter(Boolean))].sort((p, q) => q.length - p.length);
+    const steps = yamlText.split("\n").filter((l) => !/^説明/.test(l)), all = /^([ \t]*-[ \t]*["']?(\S+)[ \t]*テーブル)の全件を(.*取得する.*)$/gm;
+    const found = [...yamlText.matchAll(all)], gets = steps.filter((l) => /^[ \t]*-.*取得する/.test(l));
+    if (labels.length === 0 || found.length !== 1 || gets.length !== 1 || /または|もしくは|あるいは|どちらか|いずれか/.test(text) || unionParts(text).length > 0) return yamlText;
+    const bound = "(以上|以下|未満|を?超え(?:て|る)?|より[ 　も]*(?:大き|多|高|上|小さ|少な|安|低|下)[いくな]?)", one = `(\\d+(?:\\.\\d+)?)[円個本冊点枚]?${bound}`;
+    const columns = tables.find((t) => t.name === found[0][2])?.columns || [], conds: { column: string; n: string; op: string }[] = [];
+    for (const m of text.matchAll(new RegExp(`(?<!(?:[×xX*＊]|かける|掛ける|[にと])[ 　]*)(${labels.map(esc).join("|")})[がはの]?[ 　]*${one}(?:(?:で|かつ|、)*${one})?(?=([^、。]{0,12}))`, "g"))) {
+        const column = columns.filter((c) => c.labelJa === m[1]);
+        if (column.length !== 1 || !column[0].name || /除|外し|外す|飛ば|以外|ない|なけれ|か、?$|^か/.test(m[6])) return yamlText;
+        for (const [n, w] of [[m[2], m[3]], [m[4], m[5]]]) if (n) conds.push({ column: column[0].name, n, op: /^(?:以上|以下|未満)$/.test(w) ? w : /超|大き|多|高|上/.test(w) ? "より大きい" : "より小さい" });
+    }
+    if (conds.length === 0 || conds.length !== boundaryConditions(text, labels).length || conds.some((c) => new RegExp(`(?<![\\d.])${esc(c.n)}(?![\\d.])`).test(steps.join("\n")))) return yamlText;
+    const joined = conds.map((c, i) => `${c.column} が「${c.n}」${i < conds.length - 1 ? (c.op.endsWith("い") ? c.op.slice(0, -1) + "く " : c.op + "で ") : c.op + (c.op.endsWith("い") ? "" : "の")}`).join("");
+    return yamlText.replace(all, (_, head, _t, tail) => `${head}から、${joined}レコードを${tail}`);
+};
+
 // 依頼文の「数量×単価が550円以上」を、手順が列ごとの条件（「qty が「550」以上で price が「550」以上」）に分けた誤りを、
 // 1つの条件（「qty×price が「550」以上」）に直す（2027-01-01）。分けると、1件も見つからないか、違う行が載るため。
 // 「金額が550円以上」も、依頼文に「金額は数量×単価」とあり、金額という列が無ければ同じに扱う。

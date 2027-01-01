@@ -974,7 +974,7 @@ function removeInventedCondition(yamlText, inputText, reportDefs, usedTables) {
 // 手順の取得の条件の、数字の誤りを直す（列の取り違え・計算を列ごとに分けた条件・依頼に無い条件）。規則は report-code-check.ts
 function _fixNumberConditions(yamlText, inputText, usedTables) {
     const R = window.REPORT_AI, columns = usedTables.flatMap((t) => t.columns || []), request = R.normalizeColumnWords(inputText, columns);
-    return R.removeInventedNumberCondition(R.fixProductCondition(R.fixNumberConditionColumns(yamlText, request, usedTables), request, columns), request, columns);
+    return R.removeInventedNumberCondition(R.fixProductCondition(R.addDroppedNumberConditions(R.fixNumberConditionColumns(yamlText, request, usedTables), request, usedTables), request, columns), request, columns);
 }
 
 // 依頼文の条件の名前（「ノートの注文」のノート）が取引先か品名かをAIに1つずつ聞き、手順の取得の条件の列を直す（2026-12-31）。
