@@ -1251,7 +1251,7 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
             const reportDefs = (pd.reports || []).filter((r) => enabledReports.includes(r.name));
             const usedTables = (pd.tables || []).filter((t) => enabledTables.includes(t.name));
             const drafted = keepRequestInDescription(splitReportSteps(movePdfOutOfLoop(removeInventedCondition(removeUnaskedReportSteps(fixTaxClassValue(fixReportFilterColumn(fixNamedInputInYaml(fixEmptyInputName(addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(window.EVENT_CODE_FIX.fixBoundaryWords(fixedText, inputText), enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns), reportCases), inputText, pd.tables, pd.widgets), inputText, reportDefs, usedTables), reportDefs, usedTables, inputText), inputText, enabledReports, reportDefs), inputText, reportDefs, usedTables), inputText), inputText, usedTables), inputText, enabledReports);
-            const named = await fixNameConditions(enabledReports.length > 0 ? window.REPORT_AI.fixNumberConditionColumns(drafted, inputText, usedTables) : drafted, inputText, reportDefs, usedTables);
+            const named = await fixNameConditions(enabledReports.length > 0 ? window.REPORT_AI.removeInventedNumberCondition(window.REPORT_AI.fixNumberConditionColumns(drafted, inputText, usedTables), inputText, usedTables.flatMap((t) => t.columns || [])) : drafted, inputText, reportDefs, usedTables);
             const stripped = enabledReports.length > 0 ? fixGatherOrder(named, inputText, usedTables, pd.widgets) : named;
 
             // モーダルを再表示する前にデータモデルに新YAMLと依頼テキストを書き込み

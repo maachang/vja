@@ -364,6 +364,27 @@ export const removeInventedCondition = (yamlText: string, request: string, colum
     return yamlText.replace(/^([ \t]*-[ \t]*["']?\S+[ \t]*テーブル)から、[^\s、。「」]+[ \t]*[がは][ \t]*「(\d+)」[ \t]*の?[ \t]*(?:レコード|行)を(.*取得する)/gm, (all, head, n, tail) => (new RegExp(`(?<!\\d)${n}(?!\\d)`).test(digits) ? all : `${head}の全件を${tail}`));
 };
 
+// 手順の取得の条件が2つ以上ある時、依頼文が計算（「金額は数量×単価」）でしか触れていない列に、依頼文に無い数字の条件
+// （「qty が「3」以上で price が「0」以下の」）が付いていたら、それだけを外す（2027-01-01）。「「0」以下」「「0」未満」だと、明細が空になるため。
+// 「未払いの」→「paid が「0」」のような読み替えを壊さないよう、等しい条件（「0」のレコード）と、計算の外でも触れている列は残す。
+// 「有料の」「ゼロ円でない」等の、0 と読み替える言葉がある依頼と、「または」でつないだ条件も変えない
+export const removeInventedNumberCondition = (yamlText: string, request: string, columns: Column[]): string => {
+    if (/有料|無料|ただの|ゼロ|零|マイナス|プラス|赤字|黒字|在庫|売り?切れ|品切れ/.test(request)) return yamlText;
+    const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const text = request.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/(\d),(?=\d{3})/g, "$1");
+    const labels = columns.map((c) => c.labelJa || "").filter(Boolean).map(esc).join("|");
+    if (!labels) return yamlText;
+    // 計算の言い方（「数量×単価」「数量に単価を掛けた額」「単価と数量の積」）を除いた依頼文
+    const plain = text.replace(new RegExp(`(?:${labels})[ 　]*(?:[×xX*＊]|かける|掛ける|[にと])[ 　]*(?:${labels})(?:を(?:掛け|かけ)|の積)?`, "g"), "");
+    const names = columns.filter((c) => c.name && c.labelJa && text.includes(c.labelJa) && !plain.includes(c.labelJa)).flatMap((c) => [c.name!, c.labelJa!]).map(esc);
+    if (names.length === 0) return yamlText;
+    const cond = `(?:${names.join("|")})[ \\t]*[がは][ \\t]*[「"'](\\d+(?:\\.\\d+)?)[」"'][ \\t]*(?:以上|以下|未満|以外|より[^\\s、。「」ので]{1,3}|では?な[いく])`;
+    const and = "[ \\t]*(?:且つ|かつ|で|、)[ \\t]*、?[ \\t]*", invented = (n: string) => !new RegExp(`(?<![\\d.])${esc(n)}(?![\\d.])`).test(text);
+    return yamlText.replace(/^[ \t]*-.*から、.*(?:レコード|行)を.*取得する.*$/gm, (step) => /または|もしくは|あるいは/.test(step) ? step : step
+        .replace(new RegExp(`(?<=「[^」]*」[^\\s「」、]*?)${and}${cond}(?=[ \\t]*(?:の?[ \\t]*(?:レコード|行)|且つ|かつ|で|、))`, "g"), (all, n) => (invented(n) ? "" : all))
+        .replace(new RegExp(`(から、[ \\t]*)${cond}${and}(?=[^\\s、。「」]+[ \\t]*[がは])`), (all, head, n) => (invented(n) ? head : all)));
+};
+
 // 依頼文が税に触れていないのに、手順の取得の条件に入った税区分の条件（「qty が「3」以上且つ tax_class が「一般」の」）を外す（2026-12-31）。
 // 残すと、明細が空になるか、ほかの税区分の行が抜ける。税区分以外の文字の条件は、言い換え（「未払いの」→「status が「未入金」」）かも
 // しれないので触らない

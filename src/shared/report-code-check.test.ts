@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asksSeparatePdfs, gatherOrder, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, fixNumberConditionColumns, findDroppedConditions, removeInventedCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
+import { asksSeparatePdfs, gatherOrder, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, fixNumberConditionColumns, findDroppedConditions, removeInventedCondition, removeInventedNumberCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -448,4 +448,30 @@ test("findDroppedConditions: 「120円以上で200円以下の注文」の「200
     const f = (c: string) => findDroppedConditions(c, "単価が120円以上で200円以下の注文を請求書に載せて印刷したい", [{ name: "price", labelJa: "単価" }], ["請求書"]);
     expect(f(code("price BETWEEN ? AND ?", "120, 200"))).toEqual([]);
     expect(f(code("price >= ?", "120"))[0].message).toContain("200円以下");
+});
+
+describe("removeInventedNumberCondition（計算でしか触れていない列の、依頼に無い数字の条件）", () => {
+    const columns = [{ name: "item_name", labelJa: "品名" }, { name: "qty", labelJa: "数量" }, { name: "price", labelJa: "単価" }, { name: "paid", labelJa: "支払済み" }];
+    const step = (c: string) => `アクション:\n  - "orders テーブルから、${c}のレコードを取得する"`;
+    const f = (c: string, request: string) => removeInventedNumberCondition(step(c), request, columns);
+    const CC5 = "お茶は外して、数量が3個以上の注文の請求書を作る。金額は数量×単価";
+    test("ほかの条件を残して、その条件だけを外す", () => {
+        expect(f("qty が「3」以上で price が「0」以下", CC5)).toBe(step("qty が「3」以上"));
+        expect(f("qty が「3」以上で price が「0」以外で、item_name が「お茶」以外", CC5)).toBe(step("qty が「3」以上で、item_name が「お茶」以外"));
+        expect(f("qty が「3」以上で、price が「0」未満で、item_name が「お茶」以外", CC5)).toBe(step("qty が「3」以上で、item_name が「お茶」以外"));
+        expect(f("qty が「3」以上且つ price が「0」より大きい", CC5)).toBe(step("qty が「3」以上"));
+        expect(f("数量が「0」でなく、item_name が「ノート」以外", "ノートは載せずに、残りの注文を請求書に。金額は数量×単価")).toBe(step("item_name が「ノート」以外"));
+        expect(f("item_name が「お茶」以外で price が「0」以下", "お茶以外の注文。金額は数量に単価を掛けた額")).toBe(step("item_name が「お茶」以外"));
+    });
+    test("依頼にある条件・読み替えかもしれない条件は残す", () => {
+        for (const [c, r] of [
+            ["qty が「3」以上で price が「150」以上", "数量が3個以上で単価が150円以上の注文。金額は数量×単価"],
+            ["qty が「3」以上で price が「0」より大きい", "数量が3個以上で、単価が入っている注文。金額は数量×単価"],
+            ["qty が「3」以上で price が「0」より大きい", "数量が3個以上の有料の注文。金額は数量×単価"],
+            ["qty が「3」以上で paid が「0」", "数量が3個以上の未払いの注文。金額は数量×単価"],
+            ["qty が「3」以上で price が「0」", CC5],
+            ["qty が「3」以上または price が「0」以下", CC5],
+            ["price が「0」以下", CC5],
+        ]) expect(f(c, r)).toBe(step(c));
+    });
 });
