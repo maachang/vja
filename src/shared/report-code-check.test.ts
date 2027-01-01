@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { addDroppedNumberConditions, asksSeparatePdfs, gatherOrder, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, fixNumberConditionColumns, fixProductCondition, normalizeColumnWords, findDroppedConditions, removeInventedCondition, removeInventedNumberCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
+import { addDroppedNumberConditions, fixStepTableName, asksSeparatePdfs, gatherOrder, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, fixNumberConditionColumns, fixProductCondition, normalizeColumnWords, findDroppedConditions, removeInventedCondition, removeInventedNumberCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -566,11 +566,55 @@ describe("addDroppedNumberConditions（手順から抜けた数字の条件）",
         expect(f("数量が2個以上で単価が150円より安い注文")).toBe(want("qty が「2」以上で price が「150」より小さい"));
         expect(f("単価が150円以上の注文", all.replace("を取得", "を customer の順に取得"))).toBe(want("price が「150」以上の").replace("を取得", "を customer の順に取得"));
     });
+    test("条件が入力チェックの欄にだけある時も補う", () => {
+        const y = all.replace("アクション:", "入力チェック: 単価が200円以下\nアクション:");
+        expect(f("単価が200円以下の注文だけでよい", y)).toBe(y.replace("の全件を", "から、price が「200」以下のレコードを"));
+    });
     test("決められない依頼・条件が手順にある時は変えない", () => {
         for (const t of ["全部の注文", "単価が200円以上の注文は除く", "単価が200円以上の注文は載せない", "数量が3個以上か、単価が200円以上の注文", "数量が3個以上または単価が200円以上の注文", "数量×単価が400円以上の注文", "数量と単価を掛けた額が400円以上の注文", "単価が150円以上で、数量×単価が400円以上の注文", "150円以上の注文", "単価200円の注文と数量2個の注文", "注文が3件以上ある時だけ"]) expect(f(t)).toBe(all);
         const branch = all + "\n      - 単価が 150 以上の場合: 明細に加える";
         expect(f("単価が150円以上なら明細に加える", branch)).toBe(branch);
         const two = all + "\n  - items テーブルの全件を取得する";
         expect(f("単価が150円以上の注文", two)).toBe(two);
+    });
+});
+
+describe("fixStepTableName（手順の、日本語で呼んだ表の名前）", () => {
+    const y = (step: string) => `説明: 注文の全件を取得する\nアクション:\n  - ${step}\n  - 取得した各行を入れる`;
+    const f = (step: string, request = "注文を請求書にしたい", tables = ["orders"]) => fixStepTableName(y(step), request, tables, ["testResultGrid", "一覧表示"]);
+    test("実際の表の名前にする", () => {
+        for (const s of ["注文の全件を取得する", "注文一覧の全行データを取得する", "注文の明細 テーブルの全件を取得する", "注文の明細 テーブルから、全件を取得する"]) expect(f(s)).toBe(y("orders テーブルの全件を取得する"));
+        expect(f("注文の明細 テーブルの全件を customer の順に取得する")).toBe(y("orders テーブルの全件を customer の順に取得する"));
+        expect(f("注文の中から、数量が3個以上のレコードを取得する")).toBe(y("orders テーブルから、数量が3個以上のレコードを取得する"));
+        expect(f("注文の明細から、取引先が「佐藤工業」のレコードを取得する")).toBe(y("orders テーブルから、取引先が「佐藤工業」のレコードを取得する"));
+    });
+    test("正しい名前・部品・入力・画面の一覧・表が2つの時は変えない", () => {
+        for (const s of ["orders テーブルの全件を取得する", "testResultGrid の全行データを取得する", "一覧表示の全行データを取得する", "選択行から、値を取得する", "入力欄から、値を取得する", "名前の入力値を取得する"]) expect(f(s)).toBe(y(s));
+        expect(f("注文一覧の全行データを取得する", "一覧に表示されている注文を印刷したい")).toBe(y("注文一覧の全行データを取得する"));
+        expect(f("注文の全件を取得する", "注文を請求書にしたい", ["orders", "items"])).toBe(y("注文の全件を取得する"));
+        const two = y("注文の全件を取得する\n  - 商品の全件を取得する");
+        expect(fixStepTableName(two, "注文", ["orders"], [])).toBe(two);
+    });
+});
+
+describe("fixNameConditionColumns（手順から抜けた、絞り込む名前）", () => {
+    const columns = [{ name: "customer", labelJa: "取引先" }, { name: "item_name", labelJa: "品名" }, { name: "qty", labelJa: "数量" }];
+    const y = (step: string, more = "") => `アクション:\n  - ${step}\n  - 帳票「請求書」の差し込み「請求先」に 山田商店 を入れる${more}`;
+    const f = (step: string, request = "山田商店の注文で請求書を作りたい", kinds: any = { 山田商店: "party" }, ex: string[] = []) => fixNameConditionColumns(y(step), request, columns, ["orders"], kinds, ex);
+    test("取得の条件に足す", () => {
+        expect(f("orders テーブルの全件を取得する")).toBe(y("orders テーブルから、customer が「山田商店」のレコードを取得する"));
+        expect(f("orders テーブルの全件を id の順に取得する")).toBe(y("orders テーブルから、customer が「山田商店」のレコードを id の順に取得する"));
+        expect(f("orders テーブルから、qty が「3」以上のレコードを取得する")).toBe(y("orders テーブルから、customer が「山田商店」で、qty が「3」以上のレコードを取得する"));
+    });
+    test("足した後なら、依頼に無い数字の条件を外せる", () => {
+        const t = "山田商店の注文で見積書を作ってほしい。金額は単価に数量を掛けた値", cs = [...columns, { name: "price", labelJa: "単価" }], before = y("orders テーブルから、数量 が「1000」以上のレコードを取得する");
+        expect(removeInventedNumberCondition(before, t, cs)).toBe(before);
+        expect(removeInventedNumberCondition(fixNameConditionColumns(before, t, cs, ["orders"], { 山田商店: "party" }), t, cs)).toBe(y("orders テーブルから、customer が「山田商店」のレコードを取得する"));
+    });
+    test("もうある・場合分けにある・または・名前が2つの時は足さない", () => {
+        for (const s of ["orders テーブルから、customer が「山田商店」のレコードを取得する", "orders テーブルから、qty が「3」または qty が「5」のレコードを取得する"]) expect(f(s)).toBe(y(s));
+        const branch = y("orders テーブルの全件を取得する", "\n      - customer が「山田商店」の場合: 明細に入れる");
+        expect(fixNameConditionColumns(branch, "山田商店の注文なら入れる", columns, ["orders"], { 山田商店: "party" })).toBe(branch);
+        expect(f("orders テーブルの全件を取得する", "山田商店の注文とノートの注文", { 山田商店: "party", ノート: "item" })).not.toContain("「山田商店」で、");
     });
 });

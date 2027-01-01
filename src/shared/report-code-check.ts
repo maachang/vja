@@ -366,6 +366,17 @@ export const removeInventedCondition = (yamlText: string, request: string, colum
     return yamlText.replace(/^([ \t]*-[ \t]*["']?\S+[ \t]*テーブル)から、[^\s、。「」]+[ \t]*[がは][ \t]*「(\d+)」[ \t]*の?[ \t]*(?:レコード|行)を(.*取得する)/gm, (all, head, n, tail) => (new RegExp(`(?<!\\d)${n}(?!\\d)`).test(digits) ? all : `${head}の全件を${tail}`));
 };
 
+// 取得の手順が、表を「注文の全件」「注文の明細 テーブルから」「注文の中から」と日本語で呼んでいる時に、実際の表の名前へ直す（2027-01-01）。
+// 条件を直す処理は「orders テーブル」の形を見るので、日本語のままだと働かないため。利用テーブルも取得の手順も1つだけで、
+// 画面の部品（一覧等）から取る手順ではなく、依頼文が「一覧」と言っていない時に限る
+export const fixStepTableName = (yamlText: string, request: string, tableNames: string[], widgetNames: string[]): string => {
+    const steps = yamlText.match(/^[ \t]*-.*取得する["']?[ \t]*:?[ \t]*$/gm) || [];
+    if (tableNames.length !== 1 || steps.length !== 1 || /一覧(?!表)/.test(request)) return yamlText;
+    const m = steps[0].match(/^([ \t]*-[ \t]*["']?)([^\s、。「」]+?)(?:[ \t]*テーブル)?(?:の中|の明細)?(から、?(?:全件を)?|の全件を|の全行データを)[ \t]*(.*)$/);
+    if (!m || /[A-Za-z]|入力|選択|画面|ファイル|行$/.test(m[2]) || [...tableNames, ...widgetNames].some((n) => steps[0].includes(n))) return yamlText;
+    return yamlText.replace(steps[0], () => `${m[1]}${tableNames[0]} テーブル${/^から、?$/.test(m[3]) ? "から、" : "の全件を"}${/^取得/.test(m[4]) || /^から、?$/.test(m[3]) ? "" : " "}${m[4]}`);
+};
+
 // 手順から抜けた数字の条件（「単価が150円以上の注文を、取引先ごとに」→「orders テーブルの全件を取得する」）を、取得の手順に補う（2027-01-01）。
 // 抜けると、検査の指摘でJSを作り直すことになり、その時に「price >= ?」へ値を渡し忘れることがあるため。
 // 取得の手順が全件の1つだけで、依頼文の条件の数字が手順のどこにも無く、条件がすべて「列の日本語名＋数字＋以上・以下等」と読め、
@@ -374,7 +385,8 @@ export const addDroppedNumberConditions = (yamlText: string, request: string, ta
     const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const text = request.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/(\d),(?=\d{3})/g, "$1");
     const labels = [...new Set(tables.flatMap((t) => t.columns || []).map((c) => c.labelJa || "").filter(Boolean))].sort((p, q) => q.length - p.length);
-    const steps = yamlText.split("\n").filter((l) => !/^説明/.test(l)), all = /^([ \t]*-[ \t]*["']?(\S+)[ \t]*テーブル)の全件を(.*取得する.*)$/gm;
+    // 7Bが条件を「入力チェック: 単価が200円以下」に書くことがあるので、見るのはアクションの欄だけ
+    const steps = yamlText.slice(Math.max(0, yamlText.search(/^アクション:/m))).split("\n").filter((l) => !/^説明/.test(l)), all = /^([ \t]*-[ \t]*["']?(\S+)[ \t]*テーブル)の全件を(.*取得する.*)$/gm;
     const found = [...yamlText.matchAll(all)], gets = steps.filter((l) => /^[ \t]*-.*取得する/.test(l));
     if (labels.length === 0 || found.length !== 1 || gets.length !== 1 || /または|もしくは|あるいは|どちらか|いずれか/.test(text) || unionParts(text).length > 0) return yamlText;
     const bound = "(以上|以下|未満|を?超え(?:て|る)?|より[ 　も]*(?:大き|多|高|上|小さ|少な|安|低|下)[いくな]?)", one = `(\\d+(?:\\.\\d+)?)[円個本冊点枚]?${bound}`;
@@ -506,6 +518,8 @@ export const conditionNames = (request: string, columns: Column[], otherNames: s
 //     ほかの条件が無い時だけ。2つの名前の列が同じで、どちらも手順にある時は、そのままでよい
 //  ③ 除く名前（excluded。「ノートは載せないで」）が手順のどこにも無い時は、「item_name が「ノート」以外」を取得の条件に足す。7Bは
 //     手順を作る時に除く条件をよく落とし、JSを作り直しても入らないことがあるため。取得の手順が1つで、「または」が無い時だけ
+//  ④ 絞り込む名前（「山田商店の注文で」）が1つだけで、取得の手順にも「〜の場合」にも無い時は、「customer が「山田商店」」を足す（2027-01-01）。
+//     差し込み（請求先）に同じ名前があっても、絞り込みにはならないので、数えない
 export const fixNameConditionColumns = (yamlText: string, request: string, columns: Column[], tableNames: string[], kinds: Record<string, NameKind>, excluded: string[] = []): string => {
     const cols = nameColumns(columns);
     if (!cols) return yamlText;
@@ -522,6 +536,12 @@ export const fixNameConditionColumns = (yamlText: string, request: string, colum
             ? step.replace(/(「[^」]*」[^\s「」、]*?)(?:の)?([ \t]*(?:レコード|行|データ)を)/, (_all, cond, tail) => `${/ない$|い$/.test(cond) ? cond.replace(/い$/, "く") : cond + "で"}、${add}の${tail.trim()}`)
             : /全件|全行|全て|すべて|一覧|テーブル/.test(step) ? step.replace(/^([ \t]*-[ \t]*["']?).*?(を[^を]*取得する)/, (_all, head, tail) => `${head}${tableNames[0]} テーブルから、${add}のレコード${tail}`) : step;
         return swapped.replace(step, () => fixed);
+    }
+    const only = Object.keys(kinds), from = steps[0]?.match(/^([ \t]*-[ \t]*["']?\S+[ \t]*テーブル)(?:から、(?=.*(?:レコード|行)を)|の全件を)(.*)$/);
+    if (only.length === 1 && !excluded.includes(only[0]) && steps.length === 1 && tableNames.length === 1 && from && from[1].includes(tableNames[0]) && !/または|もしくは/.test(steps[0]) && unionParts(request).length === 0
+        && !swapped.split("\n").some((l) => (l === steps[0] || /場合/.test(l)) && l.includes(only[0]))) {
+        const cond = `${cols[kinds[only[0]]].name} が「${only[0]}」`;
+        return swapped.replace(steps[0], () => `${from[1]}から、${cond}${steps[0].includes("の全件を") ? "のレコードを" : "で、"}${from[2]}`);
     }
     const pair = unionParts(request).map((p) => p.map(unionKey)).find(([p, q]) => kinds[p] && kinds[q]);
     if (!pair || steps.length !== 1 || tableNames.length !== 1) return swapped;
