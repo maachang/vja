@@ -358,6 +358,33 @@ describe("movePdfOutOfLoop（繰り返しの中の「PDFを作成する」を、
     });
 });
 
+describe("fixGatherOrder（「取引先ごとに並べて」の並び順を、取得の手順へ入れる）", () => {
+    const g: any = globalThis;
+    const tb = [{ name: "orders", columns: [{ name: "customer", labelJa: "取引先" }, { name: "item_name", labelJa: "品名" }] }];
+    beforeAll(async () => { g.REPORT_AI = { ...(g.REPORT_AI || {}), gatherColumn: (await import("../shared/report-code-check")).gatherColumn }; });
+    const f = (step: string, t = "注文を取引先ごとに並べて請求書にする") => g.fixGatherOrder("アクション:\n  - " + step + "\n  - 取得した各行を入れる", t, tb, [{ name: "lstOrders" }]).split("\n")[1].slice(4);
+    it("違う列の順を直し、無ければ足す。条件は残す", () => {
+        expect(f("orders テーブルの全件を qty の順に取得する")).toBe("orders テーブルの全件を customer の順に取得する");
+        expect(f("orders テーブルの全件を取得する")).toBe("orders テーブルの全件を customer の順に取得する");
+        expect(f("orders テーブルから、qty が「3」以上のレコードを id の降順に取得する")).toBe("orders テーブルから、qty が「3」以上のレコードを customer の順に取得する");
+    });
+    it("画面に無い一覧の名前で取得する手順にも入れ、画面にある一覧の手順は変えない", () => {
+        expect(f("注文一覧の全行データを取得する")).toBe("注文一覧の全行データを customer の順に取得する");
+        expect(f("lstOrders の全行データを取得する")).toBe("lstOrders の全行データを取得する");
+    });
+    it("並べない依頼・ほかの並び順の依頼・取得が2つある手順は変えない", () => {
+        const s = "orders テーブルの全件を qty の順に取得する";
+        for (const t of ["注文を数量の順に並べて請求書にする", "取引先ごとに請求書を作る"]) expect(f(s, t)).toBe(s);
+        const two = "  - " + s + "\n  - " + s;
+        expect(g.fixGatherOrder(two, "取引先別に並べて請求書にする", tb)).toBe(two);
+    });
+    it("手順の型の仮の値「(値)」のままの条件は取り除く。意味のある「(選択行の id)」は残す", () => {
+        const rm = (v: string) => g.removeUnaskedReportSteps(`  - orders テーブルから、customer が「${v}」のレコードを qty の順に取得する`, "注文を取引先ごとに並べて請求書にする", ["r"]);
+        for (const v of ["(値)", "（値）", "(value)", "value"]) expect(rm(v)).toBe("  - orders テーブルの全件を qty の順に取得する");
+        expect(rm("(選択行の id)")).toContain("(選択行の id)");
+    });
+});
+
 describe("splitReportSteps（1枚にまとめる形の手順を、PDFを分ける形へ直す）", () => {
     const g: any = globalThis;
     const tb = [{ name: "orders", columns: [{ name: "customer", labelJa: "取引先" }, { name: "item_name", labelJa: "品名" }] }];

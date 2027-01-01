@@ -255,14 +255,25 @@ export const asksSeparatePdfs = (request: string): boolean =>
 export const separateUnit = (request: string, columns: { name?: string; labelJa?: string }[]): { row: true } | { column: string } | null => {
     if (!asksSeparatePdfs(request) || GATHER.test(request)) return null;
     const words = [...request.matchAll(new RegExp("([^\\s、。「」のをにがはで]+?)(?:ごと|毎|" + BY_UNIT + ")|各([^\\s、。「」のをにがはで]+)|[1１一](社|人|名)(?:につき|に|ずつ|ごと)|(社|人|名)ずつ", "g"))].map((m) => m[1] || m[2] || (m[3] || m[4] ? "会社" : "")).filter((w) => w && !/^(?:注文|明細|伝票|レコード)?(?:[1１一]?(?:件|行))?$/.test(w));
-    const party = partyColumns(columns), item = itemColumns(columns);
-    for (const w of words) {
-        const named = columns.filter((c) => c.name && (c.name === w || (c.labelJa && w.endsWith(c.labelJa))));
-        if (named.length === 1) return { column: named[0].name! };
-        if (/(?:取引先|得意先|顧客|客先|お客様?|会社|社)$/.test(w) && party.length === 1 && party[0].name) return { column: party[0].name };
-        if (/^(?:商品|品目|品物|製品|品名|商品名)$/.test(w) && item.length === 1 && item[0].name) return { column: item[0].name };
-    }
+    for (const w of words) { const column = unitColumn(w, columns); if (column) return { column }; }
     return words.length === 0 && /(?:注文|明細|伝票|レコード|件|行)(?:ごと|毎|ずつ|別[にので])|[1１一](?:件|行)(?:につき|に[1１一]枚)|各(?:注文|明細|伝票|行)/.test(request) ? { row: true } : null;
+};
+
+// 「取引先ごと」「会社別」「商品別」の、単位の言葉が指す列の名前。1つに決まらなければ null
+const unitColumn = (w: string, columns: { name?: string; labelJa?: string }[]): string | null => {
+    const party = partyColumns(columns), item = itemColumns(columns);
+    const named = columns.filter((c) => c.name && (c.name === w || (c.labelJa && w.endsWith(c.labelJa))));
+    if (named.length === 1) return named[0].name!;
+    if (/(?:取引先|得意先|顧客|客先|お客様?|会社|社)$/.test(w) && party.length === 1 && party[0].name) return party[0].name;
+    if (/^(?:商品|品目|品物|製品|品名|商品名)$/.test(w) && item.length === 1 && item[0].name) return item[0].name;
+    return null;
+};
+
+// 「取引先ごとに並べて」「会社別に並べ替えて」の、並べる列の名前（2027-01-01）。列が決まらない時と、「単価の高い順」のように
+// ほかの並び順もある時は null
+export const gatherColumn = (request: string, columns: { name?: string; labelJa?: string }[]): string | null => {
+    const m = request.match(/([^\s、。「」のをにがはで]+?)(?:ごと|毎|別)に?、?(?:並|ソート|整列)/);
+    return m && !/順/.test(request) ? unitColumn(m[1], columns) : null;
 };
 
 // PDFを分ける・分けないの依頼と、帳票を開始する位置の食い違い（2027-01-01）。

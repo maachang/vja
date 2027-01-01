@@ -941,7 +941,7 @@ function fixEmptyInputName(yamlText, reportCases) {
 //  ① 並び順の言葉が無い依頼の「〜の順に」 ② 「全件」の依頼で、条件の言葉も無いのに付いた条件
 //     （「請求先は「御中」」のような差し込みの値と、「1部だけ」のような個数は、条件の言葉と数えない。条件の値が依頼文の他の所にある時は残す）
 //  ③ 依頼文に名前が無い差し込みを入れる手順（作成者に「管理者」等）。日付・件数は、正しい値が決まるので残す
-//  ④ 値が空か「任意」の条件（「」「（任意の値）」）。「空の商品」等を頼まれた時の「」と、部品を指す「<取引先の入力欄>」は残す
+//  ④ 値が空か「任意」の条件（「」「（任意の値）」）と、手順の型の仮の値のままの条件（「(値)」「(value)」）。「空の商品」等を頼まれた時の「」と、部品を指す「<取引先の入力欄>」は残す
 // reportDefs=使う帳票の定義（差し込みの名前を知るため）
 function removeUnaskedReportSteps(yamlText, inputText, reports, reportDefs = []) {
     if (!(reports || []).length) return yamlText;
@@ -955,7 +955,7 @@ function removeUnaskedReportSteps(yamlText, inputText, reports, reportDefs = [])
         out = out.replace(/^([ \t]*-[ \t]*["']?\S+[ \t]*テーブル)から、.*(?:レコード|行)を(.*取得する)/gm, (step, head, tail) => [...step.matchAll(/「([^」]+)」/g)].some((m) => rest.includes(m[1])) ? step : toAll(head, tail));
     }
     out = out.replace(/^([ \t]*-[ \t]*["']?\S+[ \t]*テーブル)から、[^\s、。「」]+[ \t]*[がは][ \t]*「([^」]*)」[ \t]*(?:と同じ|に一致する)?の?[ \t]*(?:レコード|行)を(.*取得する)/gm, (step, head, value, tail) =>
-        (value.trim() ? /任意/.test(value) && !inputText.includes(value) : !/空|未入力|未設定|未登録|ない|無い|なし/.test(inputText)) ? toAll(head, tail) : step);
+        (value.trim() ? /任意|^[（(]?(?:値|value)[）)]?$/.test(value) && !inputText.includes(value) : !/空|未入力|未設定|未登録|ない|無い|なし/.test(inputText)) ? toAll(head, tail) : step);
     return out.replace(/^[ \t]*-[ \t]*["']?(?:帳票「[^」]*」の)?差し込み「([^」]+)」に(.*)を入れる["']?[ \t]*(?:\n|$)/gm, (all, field, value) => inputText.includes(field) || /日|件数|行数/.test(field + value) ? all : "");
 }
 // 帳票の差し込みの項目（名前keyと説明desc）
@@ -1016,6 +1016,17 @@ function movePdfOutOfLoop(yamlText, inputText) {
     const stay = block.filter((l, i) => !isField(l, i) && (i < pdf || i >= last)).map((l) => (row.test(l) ? l.replace(/取得した各行を/, "この行を").replace("1行ずつ", "1行") : l));
     const moved = [...block.filter(isField), ...block.slice(pdf, last)].map((l) => " ".repeat(Math.max(0, indent(lines[loop]) + (indent(l) > indent(block[pdf]) ? indent(l) - indent(block[pdf]) : 0))) + l.trimStart());
     return [...lines.slice(0, loop + 1), ...stay, ...moved, ...lines.slice(end)].join("\n");
+}
+
+// 「取引先ごとに並べて」「会社別に並べ替えて」の並び順の列を、取得の手順に入れる（2027-01-01）。7Bは「品名の順に」なら正しく書くが、
+// この言い方だと、関係の無い列（qty の順に）にする。条件のある依頼では「注文一覧の全行データを取得する」と、画面に無い一覧の名前で
+// 書いて並び順を落とすので、その形にも入れる（画面にある部品の一覧は変えない）。取得する手順が1つだけの時に限る。
+// fixNameConditions が取得の手順を書き直すので、その後に呼ぶ
+function fixGatherOrder(yamlText, inputText, tables, widgets) {
+    const column = window.REPORT_AI.gatherColumn(inputText, (tables || []).flatMap((t) => t.columns || []));
+    const step = /^([ \t]*-[ \t]*["']?(\S+?)[ \t]*(?:テーブル.*?(?:レコード|行|全件|データ)|の全行データ)を)[ \t]*(?:[^\s、。「」を]+[ \t]*の(?:昇|降)?順(?:番)?(?:に|で)[ \t]*)?(取得する)/gm;
+    const found = [...yamlText.matchAll(step)];
+    return column && found.length === 1 && !(widgets || []).some((w) => w.name === found[0][2]) ? yamlText.replace(step, `$1 ${column} の順に$3`) : yamlText;
 }
 
 // PDFを分ける依頼（「取引先ごとに請求書を1枚ずつ」）なのに、手順が全部の行を1枚にまとめる形の時に、行・値ごとの繰り返しの形へ直す（2027-01-01）。
@@ -1237,7 +1248,8 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
             const reportDefs = (pd.reports || []).filter((r) => enabledReports.includes(r.name));
             const usedTables = (pd.tables || []).filter((t) => enabledTables.includes(t.name));
             const drafted = keepRequestInDescription(splitReportSteps(movePdfOutOfLoop(removeInventedCondition(removeUnaskedReportSteps(fixTaxClassValue(fixReportFilterColumn(fixNamedInputInYaml(fixEmptyInputName(addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(window.EVENT_CODE_FIX.fixBoundaryWords(fixedText, inputText), enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns), reportCases), inputText, pd.tables, pd.widgets), inputText, reportDefs, usedTables), reportDefs, usedTables, inputText), inputText, enabledReports, reportDefs), inputText, reportDefs, usedTables), inputText), inputText, usedTables), inputText, enabledReports);
-            const stripped = await fixNameConditions(drafted, inputText, reportDefs, usedTables);
+            const named = await fixNameConditions(drafted, inputText, reportDefs, usedTables);
+            const stripped = enabledReports.length > 0 ? fixGatherOrder(named, inputText, usedTables, pd.widgets) : named;
 
             // モーダルを再表示する前にデータモデルに新YAMLと依頼テキストを書き込み
             _applyGeneratedEventYaml(wid, evName, stripped, inputText);
@@ -1512,7 +1524,7 @@ async function codeExplainGenerate(wid, evName) {
 
 Object.assign(window, {
     buildTablesCtxText, getVjaApiWhitelist, narrowTablesByRequest, buildGenPromptContext,
-    findMissingAwaits, fixMissingAwaits, stripTsTypeAnnotations, fixByteMojibake, fixEventCodeGlyphs, isSaveDialogSplit, generalizeCellChangeExample, findDroppedInputs, findLeakedExampleTables, fixNamedInputInYaml, findReportCases, fixEmptyInputName, fixTaxClassValue, fixReportFilterColumn, removeUnaskedReportSteps, movePdfOutOfLoop, splitReportSteps, keepRequestInDescription, trimReportApiDoc, datagridColumnNames, findUnknownWidgetNames, formatJsCode, escapeRegExp,
+    findMissingAwaits, fixMissingAwaits, stripTsTypeAnnotations, fixByteMojibake, fixEventCodeGlyphs, isSaveDialogSplit, generalizeCellChangeExample, findDroppedInputs, findLeakedExampleTables, fixNamedInputInYaml, findReportCases, fixEmptyInputName, fixTaxClassValue, fixReportFilterColumn, removeUnaskedReportSteps, movePdfOutOfLoop, fixGatherOrder, splitReportSteps, keepRequestInDescription, trimReportApiDoc, datagridColumnNames, findUnknownWidgetNames, formatJsCode, escapeRegExp,
     generateEventJs, yamlAiGenerate,
     generateTextToYaml, markEditingWidget, textToYamlGenerate,
     generateJsToYaml, jsToYamlGenerate, generateCodeExplain, codeExplainGenerate, findWidgetNamesInCode, isYamlActionsEmpty,

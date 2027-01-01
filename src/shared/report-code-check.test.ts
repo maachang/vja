@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asksSeparatePdfs, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, findDroppedConditions, removeInventedCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
+import { asksSeparatePdfs, gatherColumn, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, findDroppedConditions, removeInventedCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -359,6 +359,16 @@ describe("separateUnit（PDFを分ける依頼の、分け方）", () => {
             expect(asksSeparatePdfs(t)).toBe(false);
             expect(separateUnit(t, C)).toBeNull();
         }
+    });
+});
+
+describe("gatherColumn（「取引先ごとに並べて」の並べる列）", () => {
+    const C = [{ name: "customer", labelJa: "取引先" }, { name: "item_name", labelJa: "品名" }, { name: "tax_class", labelJa: "税区分" }];
+    it("並べる列を決める。並べない依頼・ほかの並び順もある依頼・列が無い言葉は null", () => {
+        for (const t of ["注文を取引先ごとに並べて、1枚の請求書にまとめたい", "会社別に並べ替えて", "得意先別に、並べる"]) expect(gatherColumn(t, C)).toBe("customer");
+        expect(gatherColumn("商品別に整列して", C)).toBe("item_name");
+        expect(gatherColumn("税区分ごとに並べて", C)).toBe("tax_class");
+        for (const t of ["取引先ごとに請求書を作る", "品名の順に並べて", "取引先ごとに並べて、その中は数量の多い順にする", "地域ごとに並べて", "注文を並べて"]) expect(gatherColumn(t, C)).toBeNull();
     });
 });
 
