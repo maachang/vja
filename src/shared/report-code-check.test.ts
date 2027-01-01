@@ -512,3 +512,19 @@ describe("fixProductCondition（「数量×単価が550円以上」を列ごと�
         expect(f("amount が「550」以上", "金額が550円以上の注文。金額は数量×単価", [...columns, { name: "amount", labelJa: "金額" }])).toBe(step("amount が「550」以上"));
     });
 });
+
+describe("separateUnit（「会社別請求書」）", () => {
+    const columns = [{ name: "customer", labelJa: "取引先" }, { name: "item_name", labelJa: "品名" }, { name: "qty", labelJa: "数量" }];
+    test("「別」の直後に書類の名前が続く時も、分ける依頼と読む", () => {
+        for (const [t, column] of [["会社別請求書をPDFで作る", "customer"], ["取引先別見積書を作りたい", "customer"], ["商品別納品書を出す", "item_name"]]) {
+            expect(separateUnit(t, columns)).toEqual({ column });
+            expect(asksSeparatePdfs(t)).toBe(true);
+        }
+    });
+    test("1つの表を指す言い方・1枚にまとめる依頼・単位でない「別」は分けない", () => {
+        for (const t of ["会社別一覧表を作る", "商品別売上報告書を作る", "会社別請求書一覧を作る", "会社別請求書の件数を表示する", "会社別請求書を1枚にまとめる", "個別請求書を作る", "特別請求書を作る"]) {
+            expect(separateUnit(t, columns)).toBeNull();
+            expect(asksSeparatePdfs(t)).toBe(false);
+        }
+    });
+});
