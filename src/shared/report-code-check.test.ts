@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asksSeparatePdfs, gatherOrder, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, fixNumberConditionColumns, findDroppedConditions, removeInventedCondition, removeInventedNumberCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
+import { asksSeparatePdfs, gatherOrder, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, fixNumberConditionColumns, fixProductCondition, findDroppedConditions, removeInventedCondition, removeInventedNumberCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -491,5 +491,24 @@ describe("separateUnit（「1件の注文に1枚」「1つの取引先につき1
             expect(separateUnit(t, columns)).toBeNull();
             expect(asksSeparatePdfs(t)).toBe(false);
         }
+    });
+});
+
+describe("fixProductCondition（「数量×単価が550円以上」を列ごとに分けた条件）", () => {
+    const columns = [{ name: "item_name", labelJa: "品名" }, { name: "qty", labelJa: "数量" }, { name: "price", labelJa: "単価" }];
+    const step = (c: string) => `アクション:\n  - orders テーブルから、${c}のレコードを取得する`;
+    const f = (c: string, request: string, cols = columns) => fixProductCondition(step(c), request, cols);
+    const both = "qty が「550」以上で price が「550」以上";
+    test("計算の条件1つに直す", () => {
+        for (const t of ["数量×単価が550円以上の注文。金額は数量×単価", "数量と単価を掛けた額が550円以上の注文", "数量に単価をかけた金額が550円以上の注文", "数量と単価の積が550円以上の注文", "金額が550円以上の注文だけ載せる。金額は数量×単価", "金額は数量×単価。注文の金額が550円以上のものを載せる"])
+            expect(f(both, t)).toBe(step("qty×price が「550」以上"));
+        expect(f("qty が「550」以上", "単価×数量が550円以上の注文")).toBe(step("price×qty が「550」以上"));
+        expect(f("qty が「1000」より大きく、price が「1000」より大きい", "数量×単価が1,000円を超える注文")).toBe(step("qty×price が「1000」より大きい"));
+        expect(f(both + "で、item_name が「ペン」以外", "ペンは除いて、数量×単価が550円以上の注文")).toBe(step("qty×price が「550」以上で、item_name が「ペン」以外"));
+    });
+    test("列ごとの条件の依頼・決められない依頼は変えない", () => {
+        for (const t of ["単価が550円以上の注文。金額は数量×単価", "数量が550個以上で単価が550円以上の注文。金額は数量×単価", "数量×単価が300円以上の注文", "数量×単価が550円以上か、単価が550円以上の注文"]) expect(f(both, t)).toBe(step(both));
+        expect(f("qty が「550」以上または price が「550」以上", "数量×単価が550円以上の注文")).toBe(step("qty が「550」以上または price が「550」以上"));
+        expect(f("amount が「550」以上", "金額が550円以上の注文。金額は数量×単価", [...columns, { name: "amount", labelJa: "金額" }])).toBe(step("amount が「550」以上"));
     });
 });

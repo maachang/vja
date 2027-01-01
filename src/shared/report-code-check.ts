@@ -366,6 +366,33 @@ export const removeInventedCondition = (yamlText: string, request: string, colum
     return yamlText.replace(/^([ \t]*-[ \t]*["']?\S+[ \t]*テーブル)から、[^\s、。「」]+[ \t]*[がは][ \t]*「(\d+)」[ \t]*の?[ \t]*(?:レコード|行)を(.*取得する)/gm, (all, head, n, tail) => (new RegExp(`(?<!\\d)${n}(?!\\d)`).test(digits) ? all : `${head}の全件を${tail}`));
 };
 
+// 依頼文の「数量×単価が550円以上」を、手順が列ごとの条件（「qty が「550」以上で price が「550」以上」）に分けた誤りを、
+// 1つの条件（「qty×price が「550」以上」）に直す（2027-01-01）。分けると、1件も見つからないか、違う行が載るため。
+// 「金額が550円以上」も、依頼文に「金額は数量×単価」とあり、金額という列が無ければ同じに扱う。
+// 依頼文が、計算の外でも列を同じ数字で名指ししている時（「単価が550円以上」）と、「または」の条件は変えない
+export const fixProductCondition = (yamlText: string, request: string, columns: Column[]): string => {
+    const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    let text = request.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/(\d),(?=\d{3})/g, "$1");
+    const named = columns.filter((c) => c.name && c.labelJa), label = named.map((c) => esc(c.labelJa!)).sort((p, q) => q.length - p.length).join("|");
+    if (!label) return yamlText;
+    const product = `(${label})[ 　]*(?:[×xX*＊]|かける|掛ける|[にと])[ 　]*(${label})(?:を(?:掛け|かけ)(?:た|合わせた)|の積)?(?:金額|額|値|もの)?`;
+    // 「金額は数量×単価」の金額を、計算の言い方に置き換えて読む
+    const def = text.match(new RegExp(`(?:^|[、。\\s])([^\\s、。「」のをにがはで]{1,6})は[ 　]*(${product})`));
+    if (def && !named.some((c) => c.labelJa === def[1])) text = text.replace(new RegExp(`(^|[、。\\sのでは])${esc(def[1])}が(?=[ 　]*\\d)`, "g"), (all, head) => `${head}${def[2]}が`);
+    let out = yamlText;
+    for (const m of text.matchAll(new RegExp(`${product}[がはの]?[ 　]*(\\d+(?:\\.\\d+)?)[円個本]?(?:以上|以下|未満|を?超え|より)`, "g"))) {
+        const pair = [m[1], m[2]].map((l) => named.filter((c) => c.labelJa === l)), n = m[3];
+        if (m[1] === m[2] || pair.some((p) => p.length !== 1)) continue;
+        const rest = text.replace(m[0], "");
+        if ([m[1], m[2]].some((l) => new RegExp(`${esc(l)}[^、。\\d]{0,3}${n}(?!\\d)`).test(rest.replace(new RegExp(product, "g"), "")))) continue;
+        const [a, b] = pair.map((p) => p[0].name!), names = pair.flatMap((p) => [p[0].name!, p[0].labelJa!]).map(esc).join("|");
+        const cond = `(?:${names})[ \\t]*[がは][ \\t]*([「"']${esc(n)}[」"'][ \\t]*(?:以上|以下|未満|より[^\\s、。「」ので]{1,3}))`;
+        out = out.replace(/^[ \t]*-.*から、.*(?:レコード|行)を.*取得する.*$/gm, (step) => /または|もしくは|あるいは/.test(step) ? step
+            : step.replace(new RegExp(`${cond}(?:[ \\t]*(?:且つ|かつ|で|、)[ \\t]*、?[ \\t]*${cond})?`), (all, first, last) => `${a}×${b} が${last || first}`));
+    }
+    return out;
+};
+
 // 手順の取得の条件が2つ以上ある時、依頼文が計算（「金額は数量×単価」）でしか触れていない列に、依頼文に無い数字の条件
 // （「qty が「3」以上で price が「0」以下の」）が付いていたら、それだけを外す（2027-01-01）。「「0」以下」「「0」未満」だと、明細が空になるため。
 // 「未払いの」→「paid が「0」」のような読み替えを壊さないよう、等しい条件（「0」のレコード）と、計算の外でも触れている列は残す。

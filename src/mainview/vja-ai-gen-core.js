@@ -971,6 +971,12 @@ function removeInventedCondition(yamlText, inputText, reportDefs, usedTables) {
     return window.REPORT_AI.removeInventedCondition(window.REPORT_AI.removeInventedTaxCondition(yamlText, inputText, columns), inputText, columns, names);
 }
 
+// 手順の取得の条件の、数字の誤りを直す（列の取り違え・計算を列ごとに分けた条件・依頼に無い条件）。規則は report-code-check.ts
+function _fixNumberConditions(yamlText, inputText, usedTables) {
+    const R = window.REPORT_AI, columns = usedTables.flatMap((t) => t.columns || []);
+    return R.removeInventedNumberCondition(R.fixProductCondition(R.fixNumberConditionColumns(yamlText, inputText, usedTables), inputText, columns), inputText, columns);
+}
+
 // 依頼文の条件の名前（「ノートの注文」のノート）が取引先か品名かをAIに1つずつ聞き、手順の取得の条件の列を直す（2026-12-31）。
 // 規則は report-code-check.ts の conditionNames・fixNameConditionColumns。答えが読めない名前は、手順を変えない
 async function fixNameConditions(yamlText, inputText, reportDefs, usedTables) {
@@ -1251,7 +1257,7 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
             const reportDefs = (pd.reports || []).filter((r) => enabledReports.includes(r.name));
             const usedTables = (pd.tables || []).filter((t) => enabledTables.includes(t.name));
             const drafted = keepRequestInDescription(splitReportSteps(movePdfOutOfLoop(removeInventedCondition(removeUnaskedReportSteps(fixTaxClassValue(fixReportFilterColumn(fixNamedInputInYaml(fixEmptyInputName(addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(window.EVENT_CODE_FIX.fixBoundaryWords(fixedText, inputText), enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns), reportCases), inputText, pd.tables, pd.widgets), inputText, reportDefs, usedTables), reportDefs, usedTables, inputText), inputText, enabledReports, reportDefs), inputText, reportDefs, usedTables), inputText), inputText, usedTables), inputText, enabledReports);
-            const named = await fixNameConditions(enabledReports.length > 0 ? window.REPORT_AI.removeInventedNumberCondition(window.REPORT_AI.fixNumberConditionColumns(drafted, inputText, usedTables), inputText, usedTables.flatMap((t) => t.columns || [])) : drafted, inputText, reportDefs, usedTables);
+            const named = await fixNameConditions(enabledReports.length > 0 ? _fixNumberConditions(drafted, inputText, usedTables) : drafted, inputText, reportDefs, usedTables);
             const stripped = enabledReports.length > 0 ? fixGatherOrder(named, inputText, usedTables, pd.widgets) : named;
 
             // モーダルを再表示する前にデータモデルに新YAMLと依頼テキストを書き込み
