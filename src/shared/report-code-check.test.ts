@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asksSeparatePdfs, gatherColumn, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, findDroppedConditions, removeInventedCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
+import { asksSeparatePdfs, gatherOrder, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, findDroppedConditions, removeInventedCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -231,6 +231,7 @@ describe("findDroppedConditions（条件の一部がコードから抜けてい�
         expect(find(C("SELECT * FROM orders", "[]", 'const a = rows.filter((x) => x.price >= 1000);\n'), "単価が1,000円以上の注文")).toEqual([]);
     });
     test("値とは限らない言葉・列や帳票の名前・帳票を使わないコードは指摘しない", () => {
+        for (const t of ["顧客ごとに並べた全部の注文を見積書に印刷したい", "取引先別に分けたすべての注文を印刷"]) expect(find(C("SELECT * FROM orders ORDER BY customer"), t)).toEqual([]);
         for (const t of ["対象の注文を請求書にする", "全部の注文を請求書にする", "入力欄に書かれた会社の注文を請求書にする", "最新の注文を印刷", "1件以上あれば請求書にする", "金額は数量×単価、請求書の明細を印刷", "取引先の注文を印刷", "残りの注文を印刷", "一覧の商品をPDFにする"]) expect(find(C("SELECT * FROM orders"), t)).toEqual([]);
         expect(find('const rows = await vja.db.query("SELECT * FROM orders");', "山田商店の注文を表示")).toEqual([]);
     });
@@ -362,13 +363,21 @@ describe("separateUnit（PDFを分ける依頼の、分け方）", () => {
     });
 });
 
-describe("gatherColumn（「取引先ごとに並べて」の並べる列）", () => {
-    const C = [{ name: "customer", labelJa: "取引先" }, { name: "item_name", labelJa: "品名" }, { name: "tax_class", labelJa: "税区分" }];
-    it("並べる列を決める。並べない依頼・ほかの並び順もある依頼・列が無い言葉は null", () => {
-        for (const t of ["注文を取引先ごとに並べて、1枚の請求書にまとめたい", "会社別に並べ替えて", "得意先別に、並べる"]) expect(gatherColumn(t, C)).toBe("customer");
-        expect(gatherColumn("商品別に整列して", C)).toBe("item_name");
-        expect(gatherColumn("税区分ごとに並べて", C)).toBe("tax_class");
-        for (const t of ["取引先ごとに請求書を作る", "品名の順に並べて", "取引先ごとに並べて、その中は数量の多い順にする", "地域ごとに並べて", "注文を並べて"]) expect(gatherColumn(t, C)).toBeNull();
+describe("gatherOrder（「取引先ごとに並べて」の並び順）", () => {
+    const C = [{ name: "customer", labelJa: "取引先" }, { name: "item_name", labelJa: "品名" }, { name: "qty", labelJa: "数量" }, { name: "price", labelJa: "単価" }, { name: "tax_class", labelJa: "税区分" }];
+    it("並べる列を決める", () => {
+        for (const t of ["注文を取引先ごとに並べて、1枚の請求書にまとめたい", "会社別に並べ替えて", "得意先別に、並べる", "得意先ごとにまとめて並べたすべての注文"]) expect(gatherOrder(t, C)?.order).toBe("customer の順");
+        expect(gatherOrder("会社別に並べ替えて", C)?.unit).toBe("会社");
+        expect(gatherOrder("商品別に整列して", C)?.order).toBe("item_name の順");
+        expect(gatherOrder("税区分ごとに並べて", C)?.order).toBe("tax_class の順");
+    });
+    it("2つ目の並び順を続ける", () => {
+        expect(gatherOrder("取引先ごとに並べて、同じ取引先の中では数量の多い順にする", C)?.order).toBe("customer の順、同じ customer の中では qty の降順");
+        expect(gatherOrder("品名別に並べ、その中は単価が安い順にする", C)?.order).toBe("item_name の順、同じ item_name の中では price の順");
+        expect(gatherOrder("会社別に並べ替えて、会社の中では品名順にする", C)?.order).toBe("customer の順、同じ customer の中では item_name の順");
+    });
+    it("並べない依頼・読み切れない並び順がある依頼・列が無い言葉は null", () => {
+        for (const t of ["取引先ごとに請求書を作る", "品名の順に並べて", "地域ごとに並べて", "注文を並べて", "取引先ごとに並べて、順番に見ていく", "数量の多い順で、取引先ごとに並べて", "取引先ごとに並べて、品名の順、単価の順にする", "取引先ごとに並べて、受付の古い順にする"]) expect(gatherOrder(t, C)).toBeNull();
     });
 });
 

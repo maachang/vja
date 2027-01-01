@@ -269,11 +269,17 @@ const unitColumn = (w: string, columns: { name?: string; labelJa?: string }[]): 
     return null;
 };
 
-// 「取引先ごとに並べて」「会社別に並べ替えて」の、並べる列の名前（2027-01-01）。列が決まらない時と、「単価の高い順」のように
-// ほかの並び順もある時は null
-export const gatherColumn = (request: string, columns: { name?: string; labelJa?: string }[]): string | null => {
-    const m = request.match(/([^\s、。「」のをにがはで]+?)(?:ごと|毎|別)に?、?(?:並|ソート|整列)/);
-    return m && !/順/.test(request) ? unitColumn(m[1], columns) : null;
+// 「取引先ごとに並べて」「会社別に並べ替えて」の並び順を、手順に書く言葉にする（2027-01-01）。「customer の順」。
+// 後に「同じ取引先の中では数量の多い順」と2つ目の並び順が1つある時は「customer の順、同じ customer の中では qty の降順」。
+// 列が決まらない時と、それ以外の「順」（「順番に見て」、先に書かれた並び順）がある時は null。unit=依頼文の単位の言葉（「取引先」「会社」）
+export const gatherOrder = (request: string, columns: { name?: string; labelJa?: string }[]): { unit: string; order: string } | null => {
+    const m = request.match(/([^\s、。「」のをにがはで]+?)(?:ごと|毎|別)に?、?(?:まとめて|分けて)?、?(?:並|ソート|整列)/), first = m && unitColumn(m[1], columns);
+    if (!m || !first) return null;
+    const count = request.split("順").length - 1;
+    if (count === 0) return { unit: m[1], order: `${first} の順` };
+    const n = request.slice(m.index! + m[0].length).match(/([^\s、。「」のをにがはで]+)[のが]?(多い|大きい|高い|新しい|降|逆|少ない|小さい|安い|低い|古い|昇)?順(?!番)/), second = n && unitColumn(n[1], columns);
+    if (count !== 1 || !n || !second || second === first) return null;
+    return { unit: m[1], order: `${first} の順、同じ ${first} の中では ${second} の${/^(?:多い|大きい|高い|新しい|降|逆)$/.test(n[2] || "") ? "降順" : "順"}` };
 };
 
 // PDFを分ける・分けないの依頼と、帳票を開始する位置の食い違い（2027-01-01）。
@@ -316,7 +322,7 @@ export const requestConditions = (requestText: string, columns: Column[], otherN
     const hasNumber = (n: number) => (s: string) => [...s.matchAll(/(?<![\w.])\d+(?:\.\d+)?(?![\w.])/g)].some((m) => Number(m[0]) === n);
     const hasWord = (w: string) => (s: string) => s.includes(w) || (/^[^\x00-\x7f]{3}/.test(w) && s.includes(w.slice(0, 2)));
     const isValue = (w: string) => !names.some((n) => n.includes(w) || w.includes(n)) && !/(?:名|名前|額|日|数|価|番号|欄|列|計|区分|順|一覧|テーブル|行|以外|目|分|用|中|済み?|もの|とき|時|場合)$/.test(w)
-        && !/(?:[れしっい]た|んだ|ある|いる)./.test(w) // 「書かれた会社」「選んだ会社」
+        && !/(?:[れしっい]た|んだ|ある|いる|(?:並べ|分け|まとめ)た)./.test(w) // 「書かれた会社」「選んだ会社」「並べた全部」
         && !/^(?:対象|該当|条件|指定|選択|登録|今日|本日|昨日|明日|今月|先月|来月|今年|昨年|去年|最新|最近|最後|最初|過去|直近|未|新規|全|すべて|残り|ほか|他|その|この|それ|これ|各|複数|画面|入力|注文|商品|顧客|取引|売上|在庫|データ|帳票|表|明細|空|[0-9０-９一二三]+(?:つ|件|行|枚|回|個|円)?$)/.test(w);
     const out = boundaryConditions(request, labels).map((c) => ({ key: String(c.value), text: `「${c.text}」`, inText: hasNumber(c.value) }));
     // 会社の名前と分かる値は、相手先の列が1つに決まる時に、列も伝える（品名の列で探すことがあるため）

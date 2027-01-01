@@ -1021,12 +1021,15 @@ function movePdfOutOfLoop(yamlText, inputText) {
 // 「取引先ごとに並べて」「会社別に並べ替えて」の並び順の列を、取得の手順に入れる（2027-01-01）。7Bは「品名の順に」なら正しく書くが、
 // この言い方だと、関係の無い列（qty の順に）にする。条件のある依頼では「注文一覧の全行データを取得する」と、画面に無い一覧の名前で
 // 書いて並び順を落とすので、その形にも入れる（画面にある部品の一覧は変えない）。取得する手順が1つだけの時に限る。
-// fixNameConditions が取得の手順を書き直すので、その後に呼ぶ
+// fixNameConditions が取得の手順を書き直すので、その後に呼ぶ。
+// 7Bが、単位の言葉を値と取り違えた条件（「会社別に並べて、会社の中では」→「customer が「会社」」）は、1件も見つからなくなるので取り除く
 function fixGatherOrder(yamlText, inputText, tables, widgets) {
-    const column = window.REPORT_AI.gatherColumn(inputText, (tables || []).flatMap((t) => t.columns || []));
+    const gather = window.REPORT_AI.gatherOrder(inputText, (tables || []).flatMap((t) => t.columns || []));
     const step = /^([ \t]*-[ \t]*["']?(\S+?)[ \t]*(?:テーブル.*?(?:レコード|行|全件|データ)|の全行データ)を)[ \t]*(?:[^\s、。「」を]+[ \t]*の(?:昇|降)?順(?:番)?(?:に|で)[ \t]*)?(取得する)/gm;
-    const found = [...yamlText.matchAll(step)];
-    return column && found.length === 1 && !(widgets || []).some((w) => w.name === found[0][2]) ? yamlText.replace(step, `$1 ${column} の順に$3`) : yamlText;
+    if (!gather) return yamlText;
+    const plain = yamlText.replace(new RegExp(`^([ \\t]*-[ \\t]*["']?\\S+[ \\t]*テーブル)から、[^\\s、。「」]+[ \\t]*[がは][ \\t]*「${escapeRegExp(gather.unit)}」[ \\t]*の?[ \\t]*(?:レコード|行)を(.*取得する)`, "gm"), "$1の全件を$2");
+    const found = [...plain.matchAll(step)];
+    return found.length === 1 && !(widgets || []).some((w) => w.name === found[0][2]) ? plain.replace(step, `$1 ${gather.order}に$3`) : yamlText;
 }
 
 // PDFを分ける依頼（「取引先ごとに請求書を1枚ずつ」）なのに、手順が全部の行を1枚にまとめる形の時に、行・値ごとの繰り返しの形へ直す（2027-01-01）。

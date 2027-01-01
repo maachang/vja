@@ -361,12 +361,19 @@ describe("movePdfOutOfLoop（繰り返しの中の「PDFを作成する」を、
 describe("fixGatherOrder（「取引先ごとに並べて」の並び順を、取得の手順へ入れる）", () => {
     const g: any = globalThis;
     const tb = [{ name: "orders", columns: [{ name: "customer", labelJa: "取引先" }, { name: "item_name", labelJa: "品名" }] }];
-    beforeAll(async () => { g.REPORT_AI = { ...(g.REPORT_AI || {}), gatherColumn: (await import("../shared/report-code-check")).gatherColumn }; });
+    beforeAll(async () => { g.REPORT_AI = { ...(g.REPORT_AI || {}), gatherOrder: (await import("../shared/report-code-check")).gatherOrder }; });
     const f = (step: string, t = "注文を取引先ごとに並べて請求書にする") => g.fixGatherOrder("アクション:\n  - " + step + "\n  - 取得した各行を入れる", t, tb, [{ name: "lstOrders" }]).split("\n")[1].slice(4);
     it("違う列の順を直し、無ければ足す。条件は残す", () => {
         expect(f("orders テーブルの全件を qty の順に取得する")).toBe("orders テーブルの全件を customer の順に取得する");
         expect(f("orders テーブルの全件を取得する")).toBe("orders テーブルの全件を customer の順に取得する");
         expect(f("orders テーブルから、qty が「3」以上のレコードを id の降順に取得する")).toBe("orders テーブルから、qty が「3」以上のレコードを customer の順に取得する");
+    });
+    it("単位の言葉を値と取り違えた条件は取り除き、ほかの値の条件は残す", () => {
+        expect(f("orders テーブルから、customer が「会社」のレコードを price の降順に取得する", "注文を会社別に並べて請求書にする")).toBe("orders テーブルの全件を customer の順に取得する");
+        expect(f("orders テーブルから、customer が「山田商店」のレコードを取得する", "山田商店の注文を会社別に並べて請求書にする")).toBe("orders テーブルから、customer が「山田商店」のレコードを customer の順に取得する");
+    });
+    it("2つ目の並び順も入れる", () => {
+        expect(f("orders テーブルの全件を item_name の順に取得する", "取引先ごとに並べて、その中は品名の順にして請求書にする")).toBe("orders テーブルの全件を customer の順、同じ customer の中では item_name の順に取得する");
     });
     it("画面に無い一覧の名前で取得する手順にも入れ、画面にある一覧の手順は変えない", () => {
         expect(f("注文一覧の全行データを取得する")).toBe("注文一覧の全行データを customer の順に取得する");
