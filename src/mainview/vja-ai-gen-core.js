@@ -517,7 +517,7 @@ function buildGenPromptContext(wid, evName, isAppEvent, isFormEvent, narrowConte
         if (targetTables.length > 0 && _PROMPT_DEF.VJA_FRONT_API_DB_ENG) {
             blocks.push("## データベース (vja.db.*)\n" + _PROMPT_DEF.VJA_FRONT_API_DB_ENG);
         }
-        optionalApiDocCtx = trimReportApiDoc(blocks.join("\n\n"), (getProjectData().reports || []).filter((r) => ((getProjectData().reportOptOverrides || {})[wid + "_" + evName] || []).includes(r.name)));
+        optionalApiDocCtx = trimReportApiDoc(blocks.join("\n\n"), (getProjectData().reports || []).filter((r) => ((getProjectData().reportOptOverrides || {})[wid + "_" + evName] || []).includes(r.name)), getEventField(wid, evName, "doc") || "");
     }
     window.vja?.log?.debug?.(
         "[AI生成] 追加VJAランタイム(任意API) — 有効カテゴリ: "
@@ -1129,7 +1129,9 @@ function fixNamedInputInYaml(yamlText, inputText, tables, widgets) {
 
 // 帳票APIの説明から、使う帳票に無い列（amount=金額、tax=税区分）の例と規則を除く。金額の列が無い帳票でも、7Bが例を写して
 // doc.cell('明細', i, 'amount', x.price) と書き、実行時エラーになるため（2026-12-28、3/3回）。reports=使う帳票の定義（空なら変えない）
-function trimReportApiDoc(doc, reports) {
+// 依頼文の計算が「数量×単価」だけで、表に数量・単価・金額の列がある時は、例もその形にする。元の例には単価の行が無く、金額に x.price を
+// 入れているので、7Bが写して「単価」を飛ばし、金額に単価を入れるため（2027-01-01）。割引・税・定数を含む計算の時は、例を変えない
+function trimReportApiDoc(doc, reports, request = "") {
     const tables = (reports || []).flatMap((r) => (r.pages || []).flatMap((p) => p.tables || []));
     if (tables.length === 0) return doc;
     // 税区分が1つの表は、税区分を渡すとエラーになるので、税の例は区分が2つ以上の時だけ残す
@@ -1138,6 +1140,10 @@ function trimReportApiDoc(doc, reports) {
     if (!hasTax) out = out.replace(/ doc\.cell\('明細', i, 'tax', [^)]*\);/, "");
     if (!tables.some((t) => t.tax || (t.columns || []).some((c) => c.key === "amount"))) {
         out = out.replace(/ doc\.cell\('明細', i, 'amount', [^)]*\);/, "").replace(/ A table row key 'amount' is [^.]*\./, "");
+    }
+    const calc = (request.match(/金額[^、。\n]*/g) || []).find((c) => /[×＊*]|掛け|かけ[るた]|かける|(?<!見)積(?!書)/.test(c));
+    if (calc && !/[0-9０-９+＋－\-÷/割引税]/.test(calc) && tables.some((t) => ["数量", "単価", "amount"].every((k) => (t.columns || []).some((c) => c.key === k)))) {
+        out = out.replace("doc.cell('明細', i, 'amount', x.price);", "doc.cell('明細', i, '数量', x.qty); doc.cell('明細', i, '単価', x.price); doc.cell('明細', i, 'amount', x.qty * x.price);");
     }
     return out;
 }

@@ -193,6 +193,17 @@ describe("trimReportApiDoc（使う帳票に無い金額・税の例を除く）
         expect(one).toContain("'amount', x.price");
         expect(g.trimReportApiDoc(doc, [])).toBe(doc);
     });
+    it("依頼の計算が数量×単価だけで、表にその列がある時は、例もその形にする", () => {
+        const r = rep(["品名", "数量", "単価", "amount"]), before = g.trimReportApiDoc(doc, r);
+        for (const t of ["請求書を作りたい。金額は数量×単価", "金額は単価かける数量", "金額は数量と単価の積", "金額には数量に単価を掛けた値を入れる"]) {
+            const out = g.trimReportApiDoc(doc, r, t);
+            expect(out).toContain("doc.cell('明細', i, '単価', x.price); doc.cell('明細', i, 'amount', x.qty * x.price);");
+            expect(out).not.toContain("'amount', x.price");
+        }
+        for (const t of ["", "請求書を作りたい", "金額は単価", "金額は数量×単価×0.9", "金額は数量×単価から割引を引く", "金額が入った見積書"]) expect(g.trimReportApiDoc(doc, r, t)).toBe(before);
+        const noPrice = rep(["品名", "数量", "amount"]);
+        expect(g.trimReportApiDoc(doc, noPrice, "金額は数量×単価")).toBe(g.trimReportApiDoc(doc, noPrice));
+    });
 });
 
 describe("fixNamedInputInYaml（依頼文と違う入力欄を使うYAMLを直す）", () => {
