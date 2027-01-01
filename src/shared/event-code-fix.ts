@@ -3,11 +3,11 @@
 //  直してよいか決まらない形（return を含む等）は、触らずそのまま返す。
 
 // 文字列・コメントの中身を同じ長さの空白に置き換える（かっこの対応を数えるため）。${…}の中も空白にする
-const blank = (code: string): string =>
+export const blank = (code: string): string =>
     code.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`/g, (s) => s.replace(/[^\n]/g, " "));
 
 // open の位置の { に対応する } の位置（無ければ -1）
-const closeOf = (b: string, open: number): number => {
+export const closeOf = (b: string, open: number): number => {
     for (let i = open, n = 0; i < b.length; i++) {
         if (b[i] === "{") n++;
         else if (b[i] === "}" && --n === 0) return i;

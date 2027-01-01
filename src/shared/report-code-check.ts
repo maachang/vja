@@ -2,7 +2,7 @@
 // 対象は文字列リテラルで書かれた名前だけ（変数で渡された名前は調べない）。誤りは {line, message} で返す（1始まりの行番号）。
 // 【AIメモ】doc変数は「const doc = await vja.report.begin('名前')」の形から拾う。begin の名前が定義に無い時は、そのdocの中身は調べない（二重に指摘しない）。
 import { buildReportSchema, tablesOf } from "./report-model";
-import { boundaryConditions, unionParts } from "./event-code-fix";
+import { blank as blankCode, boundaryConditions, closeOf, unionParts } from "./event-code-fix";
 import type { ReportDef } from "./report-model";
 
 export type ReportCodeIssue = { line: number; message: string };
@@ -114,8 +114,9 @@ export const findMissingFilter = (code: string, request: string, columnLabels: s
     const literal = values.map((v) => request.match(new RegExp(esc(v) + "」?の[^\\s、。をでにがは]{1,8}"))).find(Boolean);
     const names = [...columnLabels, ...fieldNames, ...reportNames].filter(Boolean);
     const notValue = (s: string) => /(?:名|名前|額|日|数|価|番号|欄|列|計|区分|税|率|順|一覧|テーブル)$/.test(s) || names.some((n) => n.includes(s) || s.includes(n));
+    // 「注文ごとに1つのPDF」の「ごと」は、「注文ご」と「に1つ」ではない（2027-01-01。正しいコードに、ありえない条件を足させていた）
     // Aは区切りから「と」まで。「商品一覧表にみかんとぶどうを印刷」は、最初の助詞の後を取る（「はがき」「のり」は切らない）
-    const pair = [...request.matchAll(/(?<=^|[、。\s])「?([^\s、。「」とを]+)」?と「?([^\s、。「」とを]{1,2}[^\s、。「」とをのにはがで]*)」?(の[^\s、。をでにがは]{1,8}|(?:だけ)?を(?:載せ|入れ|印刷|出力))/g)]
+    const pair = [...request.matchAll(/(?<=^|[、。\s])「?([^\s、。「」とを]+)(?<!(?<!りん|いち|たま|だん)ご)」?と「?([^\s、。「」とを]{1,2}[^\s、。「」とをのにはがで]*)」?(の[^\s、。をでにがは]{1,8}|(?:だけ)?を(?:載せ|入れ|印刷|出力))/g)]
         .map((m) => ({ a: m[1].replace(/^[^にはで]{2,}?(?:には|では|に|は|で)(?=.)/, ""), b: m[2], tail: m[3] })).find((x) => !notValue(x.a) && !notValue(x.b));
     if (pair && !only && !label) return [{ line: lineOf(code, select), message: `依頼文の「${pair.a}と${pair.b}${pair.tail}」の条件がSQLに無く、全件を取得しています。SELECT に WHERE 列 IN (?, ?) を足し、値に「${pair.a}」と「${pair.b}」を渡して、その行だけを取得してください` }];
     const none = [...request.matchAll(/(?<=^|[、。\s])「?([^\s、。「」の]{2,})」?の[^\s、。「」のをに]{1,6}(?=が(?:[1１一]件も|(?:[1１一]|ひと)つも)?(?:無|な[いけ]))/g)]
@@ -257,6 +258,30 @@ export const separateUnit = (request: string, columns: { name?: string; labelJa?
         if (/(?:取引先|得意先|顧客|客先|お客様?|会社|社)$/.test(w) && party.length === 1 && party[0].name) return { column: party[0].name };
     }
     return words.length === 0 && /(?:注文|明細|伝票|レコード|件|行)(?:ごと|毎|ずつ)|[1１一](?:件|行)(?:につき|に[1１一]枚)|各(?:注文|明細|伝票|行)/.test(request) ? { row: true } : null;
+};
+
+// PDFを分ける・分けないの依頼と、帳票を開始する位置の食い違い（2027-01-01）。
+//  ① 分ける依頼なのに、繰り返しの外で1回だけ開始している（同じ行へ上書きし、最後の1件だけのPDFになる）
+//  ② 分ける依頼ではないのに、繰り返しの中で開始している（1行ずつ別のPDFになる）
+// 手順は正しくても、7BがJSにする時に起きる。最初の1回だけ開始する if (!doc) の形は、②に数えない
+export const findReportSplitMismatch = (code: string, request: string, columns: { name?: string; labelJa?: string }[]): ReportCodeIssue[] => {
+    const b = blankCode(code), begins = [...b.matchAll(/\bvja\.report\.begin\s*\(/g)].map((m) => m.index!);
+    if (begins.length === 0) return [];
+    // その位置を囲むブロックの、{ の直前の文
+    const heads = (at: number): string[] => [...b.slice(0, at).matchAll(/\{/g)].filter((m) => { const end = closeOf(b, m.index!); return end < 0 || end > at; }).map((m) => b.slice(0, m.index!).match(/[^;{}]*(?:\([^{}]*\)[^;{}]*)?$/)![0]);
+    const isLoop = (h: string) => /\b(?:for|while)\b|\.(?:forEach|map)\s*\(/.test(h), isFunction = (h: string) => /=>\s*$|\bfunction\b/.test(h);
+    const line = lineOf(code, begins[0]);
+    const unit = separateUnit(request, columns);
+    if (unit && begins.every((at) => !heads(at).some((h) => isLoop(h) || isFunction(h)))) {
+        const how = "row" in unit ? "取得した1行につき1つのPDFですが、vja.report.begin を繰り返しの外で1回だけ呼んでいるため、PDFが1つしかできません。先に条件に合う行をすべて取得し、その行を1行ずつ回す for...of の中で、begin・cell（行番号は 0）・await doc.pdf() をすべて行ってください"
+            : `${unit.column} の値1つにつき1つのPDFですが、vja.report.begin を繰り返しの外で1回だけ呼んでいるため、PDFが1つしかできません。先に条件に合う行をすべて取得し、その行を ${unit.column} の値ごとに分けてから、値ごとに回す for...of の中で、begin・cell（行番号は値ごとに0から）・await doc.pdf() をすべて行ってください`;
+        return [{ line, message: `依頼は${how}` }];
+    }
+    const inLoop = begins.find((at) => { const h = heads(at); return h.some(isLoop) && !h.some((x) => /\bif\s*\(\s*!\s*\w+\s*\)\s*$/.test(x)); });
+    // 「会社別に」「1件の注文に1枚」のように、分ける意味かもしれない言い方の時は、正しいコードを壊さないように②を指摘しない
+    const maybeSplit = asksSeparatePdfs(request) || /別[にの]|分け|[1１一](?:件|社|人|名)の[^、。]{1,8}に[1１一]枚/.test(request);
+    if (!maybeSplit && inLoop !== undefined) return [{ line: lineOf(code, inLoop), message: `vja.report.begin を繰り返しの中で呼んでいるため、1行ずつ別のPDFになります。依頼は1つのPDFなので、繰り返しの前で begin を1回だけ呼び、繰り返しの中では行番号を0から増やして cell だけを書き、繰り返しの後で await doc.pdf() を1回だけ呼んでください` }];
+    return [];
 };
 
 // 依頼文にある絞り込みの条件（2026-12-30）。inText=その条件の値が、コードや手順の文字にあるか

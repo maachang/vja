@@ -357,3 +357,23 @@ describe("movePdfOutOfLoop（繰り返しの中の「PDFを作成する」を、
         for (const y of ["アクション:\n  - 各行に対して以下を繰り返す:\n      - 合計を足す\n  - 帳票「請求書」のPDFを作成する", "アクション:\n  - 各行に対して以下を繰り返す:\n      - 帳票「請求書」のPDFを作成する"]) expect(move(y, "注文を印刷")).toBe(y);
     });
 });
+
+describe("splitReportSteps（1枚にまとめる形の手順を、PDFを分ける形へ直す）", () => {
+    const g: any = globalThis;
+    const tb = [{ name: "orders", columns: [{ name: "customer", labelJa: "取引先" }, { name: "item_name", labelJa: "品名" }] }];
+    const f = (y: string, t: string) => g.splitReportSteps(y, t, tb);
+    beforeAll(async () => { g.REPORT_AI = { ...(g.REPORT_AI || {}), separateUnit: (await import("../shared/report-code-check")).separateUnit }; });
+    const GET = "アクション:\n  - orders テーブルから、price が「200」以下のレコードを取得する\n";
+    const Y = GET + "  - 取得した各行を、帳票「請求書」の表「明細」に1行ずつ入れる:\n      - 品名: item_name\n  - 帳票「請求書」の差し込み「発行日」に 現在日付 を入れる\n  - 帳票「請求書」のPDFを作成する\n  - PDFを開く\n正常終了: なし";
+    it("列の値ごと・行ごとの繰り返しの中へ入れる", () => {
+        const rest = "          - 品名: item_name\n      - 帳票「請求書」の差し込み「発行日」に 現在日付 を入れる\n      - 帳票「請求書」のPDFを作成する\n      - PDFを開く\n正常終了: なし";
+        expect(f(Y, "得意先ごとに請求書を1枚ずつ作る")).toBe(GET + "  - 取得した行を customer の値ごとのグループに分け、グループごとに以下を繰り返す:\n      - 帳票「請求書」を新しく開始する\n      - グループの各行を、帳票「請求書」の表「明細」に1行ずつ入れる:\n" + rest);
+        expect(f(Y, "注文1件につき1枚の請求書を作る")).toBe(GET + "  - 取得した各行に対して以下を繰り返す:\n      - 帳票「請求書」を新しく開始する\n      - この行を、帳票「請求書」の表「明細」の0行目に入れる:\n" + rest);
+    });
+    it("分けない依頼・もう分けてある手順・形が違う手順は変えない", () => {
+        for (const t of ["注文を請求書にする", "取引先ごとに並べて請求書を作る"]) expect(f(Y, t)).toBe(Y);
+        const done = f(Y, "取引先ごとに請求書を作る");
+        expect(f(done, "取引先ごとに請求書を作る")).toBe(done);
+        for (const y of [Y.replace("  - 帳票「請求書」のPDFを作成する\n", ""), Y + "\n  - 帳票「請求書」のPDFを作成する", Y.replace("  - 取得した各行を", "  - 帳票「請求書」の差し込み「請求先」に customer を入れる\n  - 取得した各行を")]) expect(f(y, "取引先ごとに請求書を作る")).toBe(y);
+    });
+});

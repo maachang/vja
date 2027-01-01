@@ -1018,6 +1018,26 @@ function movePdfOutOfLoop(yamlText, inputText) {
     return [...lines.slice(0, loop + 1), ...stay, ...moved, ...lines.slice(end)].join("\n");
 }
 
+// PDFを分ける依頼（「取引先ごとに請求書を1枚ずつ」）なのに、手順が全部の行を1枚にまとめる形の時に、行・値ごとの繰り返しの形へ直す（2027-01-01）。
+// 分ける型を渡しても、7Bが普段の型で書くことがある。手順に無いと、JSを作り直させても正しく分けられないため。
+// 「取得した各行を…1行ずつ入れる」と「PDFを作成する」が同じ段に1つずつある時だけ
+function splitReportSteps(yamlText, inputText, tables) {
+    const unit = window.REPORT_AI.separateUnit(inputText, (tables || []).flatMap((t) => t.columns || []));
+    if (!unit || /繰り返|新しく開始/.test(yamlText)) return yamlText;
+    const lines = yamlText.split("\n"), indent = (l) => l.length - l.trimStart().length;
+    const at = (re) => lines.flatMap((l, i) => (re.test(l) ? [i] : []));
+    const rows = at(/^\s*-\s*["']?取得した各行を、?帳票「[^」]*」の表「[^」]*」に1行ずつ入れる/), pdfs = at(/^\s*-.*帳票「[^」]*」のPDFを作成する["']?\s*$/);
+    if (rows.length !== 1 || pdfs.length !== 1 || pdfs[0] < rows[0]) return yamlText;
+    const [row] = rows, depth = indent(lines[row]);
+    if (indent(lines[pdfs[0]]) !== depth || lines.slice(row, pdfs[0]).some((l) => l.trim() && indent(l) < depth) || lines.slice(0, row).some((l) => /^\s*-.*(?:差し込み「|の表「)/.test(l))) return yamlText;
+    let end = pdfs[0] + 1; // 作ったPDFを開く手順も、繰り返しの中へ
+    while (end < lines.length && indent(lines[end]) === depth && /^\s*-.*PDF.*開く["']?\s*$/.test(lines[end])) end++;
+    const pad = " ".repeat(depth), report = lines[row].match(/帳票「[^」]*」/)[0];
+    const head = unit.row ? "取得した各行に対して以下を繰り返す:" : `取得した行を ${unit.column} の値ごとのグループに分け、グループごとに以下を繰り返す:`;
+    const block = lines.slice(row, end).map((l, i) => "    " + (i > 0 ? l : unit.row ? l.replace("取得した各行を", "この行を").replace("に1行ずつ入れる", "の0行目に入れる") : l.replace("取得した各行を", "グループの各行を")));
+    return [...lines.slice(0, row), `${pad}- ${head}`, `${pad}    - ${report}を新しく開始する`, ...block, ...lines.slice(end)].join("\n");
+}
+
 // 取得の条件の列の取り違え（「請求先は佐藤工業。明細は佐藤工業の注文」→「品名が「佐藤工業」」）を、正しい列へ直す（2026-12-29）。
 // 明細が空の請求書が、エラーも無くできるため。条件の値が、依頼文で差し込み（請求先）に入れる値と同じで、その差し込みが指す列が
 // 1つに決まる時に限る。指す列=日本語名が差し込みの名前・説明にある列。無ければ、どちらも相手先を表す言葉の列。
@@ -1216,7 +1236,7 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
             const fixedText = window.KANJI_FIX.fixTextGlyphs(converted, [inputText, ...knownNames, ...gridColumns].join("\n"));
             const reportDefs = (pd.reports || []).filter((r) => enabledReports.includes(r.name));
             const usedTables = (pd.tables || []).filter((t) => enabledTables.includes(t.name));
-            const drafted = keepRequestInDescription(movePdfOutOfLoop(removeInventedCondition(removeUnaskedReportSteps(fixTaxClassValue(fixReportFilterColumn(fixNamedInputInYaml(fixEmptyInputName(addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(window.EVENT_CODE_FIX.fixBoundaryWords(fixedText, inputText), enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns), reportCases), inputText, pd.tables, pd.widgets), inputText, reportDefs, usedTables), reportDefs, usedTables, inputText), inputText, enabledReports, reportDefs), inputText, reportDefs, usedTables), inputText), inputText, enabledReports);
+            const drafted = keepRequestInDescription(splitReportSteps(movePdfOutOfLoop(removeInventedCondition(removeUnaskedReportSteps(fixTaxClassValue(fixReportFilterColumn(fixNamedInputInYaml(fixEmptyInputName(addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(window.EVENT_CODE_FIX.fixBoundaryWords(fixedText, inputText), enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns), reportCases), inputText, pd.tables, pd.widgets), inputText, reportDefs, usedTables), reportDefs, usedTables, inputText), inputText, enabledReports, reportDefs), inputText, reportDefs, usedTables), inputText), inputText, usedTables), inputText, enabledReports);
             const stripped = await fixNameConditions(drafted, inputText, reportDefs, usedTables);
 
             // モーダルを再表示する前にデータモデルに新YAMLと依頼テキストを書き込み
@@ -1492,7 +1512,7 @@ async function codeExplainGenerate(wid, evName) {
 
 Object.assign(window, {
     buildTablesCtxText, getVjaApiWhitelist, narrowTablesByRequest, buildGenPromptContext,
-    findMissingAwaits, fixMissingAwaits, stripTsTypeAnnotations, fixByteMojibake, fixEventCodeGlyphs, isSaveDialogSplit, generalizeCellChangeExample, findDroppedInputs, findLeakedExampleTables, fixNamedInputInYaml, findReportCases, fixEmptyInputName, fixTaxClassValue, fixReportFilterColumn, removeUnaskedReportSteps, movePdfOutOfLoop, keepRequestInDescription, trimReportApiDoc, datagridColumnNames, findUnknownWidgetNames, formatJsCode, escapeRegExp,
+    findMissingAwaits, fixMissingAwaits, stripTsTypeAnnotations, fixByteMojibake, fixEventCodeGlyphs, isSaveDialogSplit, generalizeCellChangeExample, findDroppedInputs, findLeakedExampleTables, fixNamedInputInYaml, findReportCases, fixEmptyInputName, fixTaxClassValue, fixReportFilterColumn, removeUnaskedReportSteps, movePdfOutOfLoop, splitReportSteps, keepRequestInDescription, trimReportApiDoc, datagridColumnNames, findUnknownWidgetNames, formatJsCode, escapeRegExp,
     generateEventJs, yamlAiGenerate,
     generateTextToYaml, markEditingWidget, textToYamlGenerate,
     generateJsToYaml, jsToYamlGenerate, generateCodeExplain, codeExplainGenerate, findWidgetNamesInCode, isYamlActionsEmpty,

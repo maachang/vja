@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asksSeparatePdfs, separateUnit, conditionNames, fixNameConditionColumns, findDroppedConditions, removeInventedCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
+import { asksSeparatePdfs, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, findDroppedConditions, removeInventedCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -346,5 +346,39 @@ describe("separateUnit（PDFを分ける依頼の、分け方）", () => {
         for (const t of ["取引先ごとに請求書のPDFを分けて作りたい", "得意先ごとに1枚ずつ見積書を作りたい", "1社につき1枚、見積書を作る", "customerごとに請求書のPDFを作る", "各取引先の請求書を1枚ずつPDFにする"]) expect(separateUnit(t, C)).toEqual({ column: "customer" });
         expect(separateUnit("品名ごとに請求書を分けて、それぞれPDFにしたい", C)).toEqual({ column: "item_name" });
         for (const t of ["取引先ごとに並べて、請求書を印刷したい", "取引先ごとの小計を入れた請求書", "注文を取引先ごとに1枚にまとめて並べた請求書", "注文を取引先ごとに見て、1枚の請求書にまとめたい", "りんごとみかんを載せた請求書", "地域ごとに請求書のPDFを作る", "1件ずつ調べて、ペン以外を請求書にする", "注文を請求書にしたい"]) expect(separateUnit(t, C)).toBeNull();
+    });
+});
+
+describe("findReportSplitMismatch（PDFを分ける・分けないと、帳票を開始する位置の食い違い）", () => {
+    const C = [{ name: "customer", labelJa: "取引先" }, { name: "item_name", labelJa: "品名" }];
+    const f = (code: string, t: string) => findReportSplitMismatch(code, t, C).map((x) => `${x.line}:${x.message}`);
+    const outside = (q = '"') => `const rows = await vja.db.query(${q}SELECT * FROM orders${q});\nconst doc = await vja.report.begin(${q}請求書${q});\nrows.forEach((x) => {\n    doc.cell(${q}明細${q}, 0, ${q}品名${q}, x.item_name);\n});\nconst r = await doc.pdf();`;
+    const inside = (head: string) => `const rows = await vja.db.query("SELECT * FROM orders");\n${head}\n    const doc = await vja.report.begin("請求書");\n    doc.cell("明細", 0, "品名", x.item_name);\n    const r = await doc.pdf();\n}`;
+    it("分ける依頼で、繰り返しの外で1回だけ開始しているものを指摘する（引用符によらない）", () => {
+        for (const q of ['"', "'"]) {
+            expect(f(outside(q), "注文を1件につき1枚の請求書にする")[0]).toMatch(/^2:依頼は取得した1行につき1つのPDF/);
+            expect(f(outside(q), "取引先ごとに請求書を作る")[0]).toMatch(/^2:依頼はcustomer の値1つにつき1つのPDF/);
+        }
+    });
+    it("分けない依頼で、繰り返しの中で開始しているものを指摘する", () => {
+        for (const h of ["for (var i = 0; i < rows.length; i++) {", "for (const x of rows) {", "rows.forEach(async (x) => {"]) expect(f(inside(h), "お茶の注文を請求書にする")[0]).toMatch(/^3:vja\.report\.begin を繰り返しの中で/);
+    });
+    it("正しい位置・帳票を使わないコード・最初の1回だけ開始する形・繰り返しから呼ぶ関数の中は指摘しない", () => {
+        expect(f(outside(), "お茶の注文を請求書にする")).toEqual([]);
+        for (const h of ["for (const x of rows) {", "async function make(x) {", "const make = async (x) => {"]) expect(f(inside(h), "注文ごとに請求書を作る")).toEqual([]);
+        expect(f("const rows = await vja.db.query('SELECT 1');", "注文ごとに請求書を作る")).toEqual([]);
+        expect(f('let doc = null;\nfor (const x of rows) {\n    if (!doc) {\n        doc = await vja.report.begin("請求書");\n    }\n}', "注文を請求書にする")).toEqual([]);
+        // 分ける意味かもしれない言い方
+        for (const t of ["会社別に請求書を作る", "1件の注文に1枚の請求書を作る", "請求書を取引先で分けて作る"]) expect(f(inside("for (const x of rows) {"), t)).toEqual([]);
+        // 並べるだけの依頼は、分ける依頼と数えない
+        expect(f(outside(), "取引先ごとに並べて請求書を印刷する")).toEqual([]);
+    });
+});
+
+describe("findMissingFilter（「ごと」を「AとB」と読まない）", () => {
+    const f = (t: string) => findMissingFilter('await vja.db.query("SELECT * FROM orders"); vja.report.begin("請求書")', t, ["品名"], ["請求書"]).map((x) => x.message);
+    it("「注文ごとに1つのPDF」は条件ではない。「りんごとみかんの注文」は条件", () => {
+        for (const t of ["全部の注文を、注文ごとに1つのPDFの請求書にする", "注文1件ごとに別のPDFで請求書を出したい"]) expect(f(t)).toEqual([]);
+        for (const [a, b] of [["りんご", "みかん"], ["たまご", "牛乳"]]) expect(f(`${a}と${b}の注文を請求書にする`)[0]).toContain(`「${a}」と「${b}」`);
     });
 });
