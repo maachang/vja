@@ -242,22 +242,27 @@ export const removeInventedReportFields = (code: string, source: string, request
     }).join("\n");
 };
 
+// 「会社別に」「取引先別の請求書」の「別」。「1件ずつ別のPDF」「お茶だけ別のPDF」「特別に」「種別の」等は、分ける単位ではない（2027-01-01）
+const BY_UNIT = "(?<=[^\\s、。「」のをにがはで])(?<!ずつ|つき|だけ|のみ|特|個|区|性|種|差|送)別(?=[にので])";
+// 「ごと」「別」があっても、PDFは1つの依頼（「1枚の請求書にまとめ」「取引先ごとの小計」「会社別に並べて」「分けないで」）
+const GATHER = /(?<!につき|ずつ|に)[1１一]枚の[^、。]*(?:まとめ|並べ|載せ)|(?<!につき)[1１一]枚に(?:まとめ|並べ|載せ)|(?<!につき|ずつ|に)[1１一]つの(?:PDF|ファイル|帳票|[^\s、。のにごを]{1,8}書)|(?<!ずつ|に)[1１一]つに(?:まとめ|並べ|載せ)|(?:ごと|毎|別)[にの]?、?(?:並|ソート|整列|小計|合計|集計|件数|改ページ|まとめて(?:並|[1１一]枚))|分け(?:ない|ず|なく)/;
 // PDFを分けて作る依頼か（「取引先ごとに請求書を作る」「注文1件につき1枚」）。「1件ずつ調べて」のように、見ていくだけのものは数えない
 export const asksSeparatePdfs = (request: string): boolean =>
-    /(?<!りん|いち)ごと|毎[にの]|別々|それぞれ|(?:件|行|枚|社|人|名)ずつ(?![^、。]{0,6}(?:調べ|見|確認|チェック|判定))|[1１一](?:件|行|社|人|名)(?:につき|に[1１一]枚)|各(?:社|取引先|得意先|顧客|会社|注文|商品|行)[^、。]*(?:PDF|[1１一]枚)|複数の?(?:PDF|ファイル)/.test(request);
+    (new RegExp(BY_UNIT).test(request) && !GATHER.test(request)) || /(?<!りん|いち)ごと|毎[にの]|別々|それぞれ|(?:件|行|枚|社|人|名)ずつ(?![^、。]{0,6}(?:調べ|見|確認|チェック|判定))|[1１一](?:件|行|社|人|名)(?:につき|に[1１一]枚)|各(?:社|取引先|得意先|顧客|会社|注文|商品|行)[^、。]*(?:PDF|[1１一]枚)|複数の?(?:PDF|ファイル)/.test(request);
 
 // PDFを分ける依頼の、分け方（2026-12-31）。行ごと（「注文1件につき1枚」）は { row: true }、列の値ごと（「取引先ごとに」）は
 // { column: 列名 }。列が決まらない時と、「ごと」でもPDFは分けない依頼（「分類ごとに並べて」「取引先ごとの小計」）は null
 export const separateUnit = (request: string, columns: { name?: string; labelJa?: string }[]): { row: true } | { column: string } | null => {
-    if (!asksSeparatePdfs(request) || /(?<!につき|ずつ|に)[1１一]枚の[^、。]*(?:まとめ|並べ|載せ)|(?<!につき)[1１一]枚に(?:まとめ|並べ|載せ)|(?:ごと|毎|別)[にの]?、?(?:並|ソート|整列|小計|合計|集計|件数|改ページ|まとめて(?:並|[1１一]枚))/.test(request)) return null;
-    const words = [...request.matchAll(/([^\s、。「」のをにがはで]+?)(?:ごと|毎)|各([^\s、。「」のをにがはで]+)|[1１一](社|人|名)(?:につき|に|ずつ|ごと)|(社|人|名)ずつ/g)].map((m) => m[1] || m[2] || (m[3] || m[4] ? "会社" : "")).filter((w) => w && !/^(?:注文|明細|伝票|レコード)?(?:[1１一]?(?:件|行))?$/.test(w));
-    const party = partyColumns(columns);
+    if (!asksSeparatePdfs(request) || GATHER.test(request)) return null;
+    const words = [...request.matchAll(new RegExp("([^\\s、。「」のをにがはで]+?)(?:ごと|毎|" + BY_UNIT + ")|各([^\\s、。「」のをにがはで]+)|[1１一](社|人|名)(?:につき|に|ずつ|ごと)|(社|人|名)ずつ", "g"))].map((m) => m[1] || m[2] || (m[3] || m[4] ? "会社" : "")).filter((w) => w && !/^(?:注文|明細|伝票|レコード)?(?:[1１一]?(?:件|行))?$/.test(w));
+    const party = partyColumns(columns), item = itemColumns(columns);
     for (const w of words) {
         const named = columns.filter((c) => c.name && (c.name === w || (c.labelJa && w.endsWith(c.labelJa))));
         if (named.length === 1) return { column: named[0].name! };
         if (/(?:取引先|得意先|顧客|客先|お客様?|会社|社)$/.test(w) && party.length === 1 && party[0].name) return { column: party[0].name };
+        if (/^(?:商品|品目|品物|製品|品名|商品名)$/.test(w) && item.length === 1 && item[0].name) return { column: item[0].name };
     }
-    return words.length === 0 && /(?:注文|明細|伝票|レコード|件|行)(?:ごと|毎|ずつ)|[1１一](?:件|行)(?:につき|に[1１一]枚)|各(?:注文|明細|伝票|行)/.test(request) ? { row: true } : null;
+    return words.length === 0 && /(?:注文|明細|伝票|レコード|件|行)(?:ごと|毎|ずつ|別[にので])|[1１一](?:件|行)(?:につき|に[1１一]枚)|各(?:注文|明細|伝票|行)/.test(request) ? { row: true } : null;
 };
 
 // PDFを分ける・分けないの依頼と、帳票を開始する位置の食い違い（2027-01-01）。
@@ -291,6 +296,7 @@ type Column = { name?: string; labelJa?: string };
 const EITHER = "のどちらかに当てはまること";
 const COMPANY = /(?:商店|商会|商事|工業|産業|製作所|会社|物産|建設|電機|（株）|\(株\))$/;
 const partyColumns = (columns: Column[]) => columns.filter((c) => /取引先|得意先|顧客|客先|納品先|会社|customer|client/i.test(`${c.name || ""} ${c.labelJa || ""}`));
+const itemColumns = (columns: Column[]) => { const party = partyColumns(columns); return columns.filter((c) => !party.includes(c) && /品名|商品名|製品名|品目|^(?:item|product)(?:_?name)?$/i.test(`${c.labelJa || c.name || ""}`)); };
 const unionKey = (part: string) => part.replace(/^.*[\s「]|」$/g, "");
 export const requestConditions = (requestText: string, columns: Column[], otherNames: string[]): { key: string; text: string; inText: (s: string) => boolean }[] => {
     // 「ただしお茶は除く」の「ただし」は、値に含めない
@@ -360,7 +366,7 @@ export const removeInventedTaxCondition = (yamlText: string, request: string, co
 // ほかは undefined で、AIに聞く）を返す。取引先の列と品名の列が1つずつの時だけ。依頼文が列を名指ししている名前は除く
 export type NameKind = "party" | "item";
 const nameColumns = (columns: Column[]) => {
-    const party = partyColumns(columns), item = columns.filter((c) => !party.includes(c) && /品名|商品名|製品名|品目|^(?:item|product)(?:_?name)?$/i.test(`${c.labelJa || c.name || ""}`));
+    const party = partyColumns(columns), item = itemColumns(columns);
     return party.length === 1 && item.length === 1 && party[0].name && item[0].name ? { party: party[0], item: item[0] } : null;
 };
 export const conditionNames = (request: string, columns: Column[], otherNames: string[]): { name: string; kind?: NameKind; exclude?: true }[] => {

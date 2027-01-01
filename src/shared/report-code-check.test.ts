@@ -347,6 +347,19 @@ describe("separateUnit（PDFを分ける依頼の、分け方）", () => {
         expect(separateUnit("品名ごとに請求書を分けて、それぞれPDFにしたい", C)).toEqual({ column: "item_name" });
         for (const t of ["取引先ごとに並べて、請求書を印刷したい", "取引先ごとの小計を入れた請求書", "注文を取引先ごとに1枚にまとめて並べた請求書", "注文を取引先ごとに見て、1枚の請求書にまとめたい", "りんごとみかんを載せた請求書", "地域ごとに請求書のPDFを作る", "1件ずつ調べて、ペン以外を請求書にする", "注文を請求書にしたい"]) expect(separateUnit(t, C)).toBeNull();
     });
+    it("「会社別に」「注文別に」も分ける依頼と読む。商品は品名の列にする", () => {
+        for (const t of ["会社別に分けて、それぞれ見積書をPDFにして", "取引先別の請求書をPDFにする", "得意先別で請求書を出す", "取引先別に1つの請求書を作る"]) expect(separateUnit(t, C)).toEqual({ column: "customer" });
+        for (const t of ["商品別に請求書を分ける", "商品ごとに見積書を作る", "品名別に見積書を作る"]) expect(separateUnit(t, C)).toEqual({ column: "item_name" });
+        expect(separateUnit("注文別に請求書を作る", C)).toEqual({ row: true });
+        for (const t of ["注文1件ごとに別のPDFで見積書を出す", "注文ごとに1つのPDFの請求書にする"]) expect(separateUnit(t, C)).toEqual({ row: true });
+        expect(separateUnit("取引先ごとに1つのファイルにまとめる", C)).toEqual({ column: "customer" });
+    });
+    it("「別」があっても、分けない依頼は分ける依頼と読まない", () => {
+        for (const t of ["取引先別に並べて印刷", "会社別の小計を入れた請求書", "会社別に分けた表を1つのPDFにする", "取引先別には分けない請求書", "取引先別に分けずに請求書を作る", "お茶の注文だけ別のPDFにする", "特別に値引きした注文を請求書にする", "種別の列がAの注文を請求書に"]) {
+            expect(asksSeparatePdfs(t)).toBe(false);
+            expect(separateUnit(t, C)).toBeNull();
+        }
+    });
 });
 
 describe("findReportSplitMismatch（PDFを分ける・分けないと、帳票を開始する位置の食い違い）", () => {
