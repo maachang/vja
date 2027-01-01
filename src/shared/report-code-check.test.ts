@@ -475,3 +475,21 @@ describe("removeInventedNumberCondition（計算でしか触れていない列�
         ]) expect(f(c, r)).toBe(step(c));
     });
 });
+
+describe("separateUnit（「1件の注文に1枚」「1つの取引先につき1枚」）", () => {
+    const columns = [{ name: "customer", labelJa: "取引先" }, { name: "item_name", labelJa: "品名" }, { name: "qty", labelJa: "数量" }];
+    test("分ける依頼と読む", () => {
+        for (const t of ["1件の注文に1枚の請求書を作り、全部PDFで出したい。それぞれ別々のファイルにする", "1件の注文に1枚、請求書を作る", "１件の注文につき請求書を１枚作る", "1つの注文に対して1つのPDFを作る", "一件の伝票に一枚の見積書", "1件の注文に対して1枚の請求書に載せる"]) {
+            expect(separateUnit(t, columns)).toEqual({ row: true });
+            expect(asksSeparatePdfs(t)).toBe(true);
+        }
+        for (const t of ["1つの取引先につき1枚の請求書を作る", "1社の顧客に請求書を1通作る"]) expect(separateUnit(t, columns)).toEqual({ column: "customer" });
+        expect(separateUnit("1つの商品に1つのPDFを作る", columns)).toEqual({ column: "item_name" });
+    });
+    test("分けない依頼は変えない", () => {
+        for (const t of ["注文を1枚の請求書にまとめる", "1件の注文を1枚の請求書に載せる", "1件の注文に1つの明細を入れて、請求書を1枚作る", "最新の1件の注文を請求書にする", "1件の注文に数量が3個以上の明細があれば請求書を作る"]) {
+            expect(separateUnit(t, columns)).toBeNull();
+            expect(asksSeparatePdfs(t)).toBe(false);
+        }
+    });
+});
