@@ -323,6 +323,7 @@ export const requestConditions = (requestText: string, columns: Column[], otherN
     const hasWord = (w: string) => (s: string) => s.includes(w) || (/^[^\x00-\x7f]{3}/.test(w) && s.includes(w.slice(0, 2)));
     const isValue = (w: string) => !names.some((n) => n.includes(w) || w.includes(n)) && !/(?:名|名前|額|日|数|価|番号|欄|列|計|区分|順|一覧|テーブル|行|以外|目|分|用|中|済み?|もの|とき|時|場合)$/.test(w)
         && !/(?:[れしっい]た|んだ|ある|いる|(?:並べ|分け|まとめ)た)./.test(w) // 「書かれた会社」「選んだ会社」「並べた全部」
+        && !/^[0-9０-９][0-9０-９,.]*[^0-9０-９]{0,3}(?:以上|以下|未満)$/.test(w) // 「120円以上で200円以下の注文」の「200円以下」（境目の値として別に見る）
         && !/^(?:対象|該当|条件|指定|選択|登録|今日|本日|昨日|明日|今月|先月|来月|今年|昨年|去年|最新|最近|最後|最初|過去|直近|未|新規|全|すべて|残り|ほか|他|その|この|それ|これ|各|複数|画面|入力|注文|商品|顧客|取引|売上|在庫|データ|帳票|表|明細|空|[0-9０-９一二三]+(?:つ|件|行|枚|回|個|円)?$)/.test(w);
     const out = boundaryConditions(request, labels).map((c) => ({ key: String(c.value), text: `「${c.text}」`, inText: hasNumber(c.value) }));
     // 会社の名前と分かる値は、相手先の列が1つに決まる時に、列も伝える（品名の列で探すことがあるため）
@@ -376,6 +377,28 @@ export const removeInventedTaxCondition = (yamlText: string, request: string, co
         .replace(new RegExp(`(「[^」]*」[^\\s「」、]*?)${and}${cond}(?=[ \\t]*の?[ \\t]*(?:レコード|行))`), "$1")
         .replace(new RegExp(`(から、[ \\t]*)${cond}${and}(?=[^\\s、。「」]+[ \\t]*[がは])`), "$1")
         .replace(new RegExp(`(テーブル)から、[ \\t]*${cond}[ \\t]*の?[ \\t]*(?:レコード|行)を`), "$1の全件を"));
+};
+
+// 手順の条件の、数字の列の取り違え（「単価が200円以下」→「qty が「200」以下」）を、依頼文が名指しした列に直す（2027-01-01）。
+// 条件の違う行が載ったPDFが、エラーも⚠も無くできるため（条件の検査は、数字があるかだけを見る）。
+// 依頼文で「列の日本語名＋数字＋以上・以下等」とつながり（「単価が100円を超えて200円以下」の200も単価）、その数字の列が1つに決まり、
+// 手順の列と同じ表にある時に限る。「数量×単価が550円以上」のような計算の結果と、依頼文が手順の列も同じ数字で名指ししている時は変えない
+export const fixNumberConditionColumns = (yamlText: string, request: string, tables: { columns?: Column[] }[]): string => {
+    const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const text = request.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/(\d),(?=\d{3})/g, "$1");
+    const columns = tables.flatMap((t) => t.columns || []), labels = [...new Set(columns.map((c) => c.labelJa || "").filter(Boolean))].sort((p, q) => q.length - p.length);
+    if (labels.length === 0) return yamlText;
+    const bound = "(?:以上|以下|未満|を?超え(?:て|る)?|より[ 　も]*(?:大き|多|高|上|小さ|少な|安|低|下)[いくな]?)", one = `(\\d+(?:\\.\\d+)?)[円個本冊点枚]?${bound}`;
+    const asked = new Map<number, Set<string>>();
+    for (const m of text.matchAll(new RegExp(`(?<!(?:[×xX*＊]|かける|掛ける)[ 　]*)(${labels.map(esc).join("|")})[がはの]?[ 　]*${one}(?:(?:で|かつ|、)*${one})?`, "g")))
+        for (const n of [m[2], m[3]]) if (n) asked.set(Number(n), (asked.get(Number(n)) || new Set()).add(m[1]));
+    return yamlText.replace(/^[ \t]*-.*$/gm, (step) => step.replace(/([^\s、。「」"']+)([ \t]*[がは][ \t]*[「"']?(\d+(?:\.\d+)?)[」"']?[ \t]*(?:以上|以下|未満|を?超え|より))/g, (all, name, tail, n) => {
+        const want = [...(asked.get(Number(n)) || [])], table = tables.filter((t) => (t.columns || []).some((c) => c.name === name || c.labelJa === name));
+        const now = table.flatMap((t) => t.columns || []).find((c) => c.name === name || c.labelJa === name);
+        if (want.length !== 1 || table.length !== 1 || !now || now.labelJa === want[0] || (now.labelJa && new RegExp(`${esc(now.labelJa)}[^、。\\d]{0,3}${n}(?!\\d)`).test(text))) return all;
+        const right = (table[0].columns || []).filter((c) => c.labelJa === want[0]);
+        return right.length === 1 && right[0].name ? (name === now.name ? right[0].name : want[0]) + tail : all;
+    }));
 };
 
 // 「ノートの注文」の「ノート」を、手順が取引先の列で探す誤り（明細が空になる）への対応（2026-12-31）。7Bは、手順と一緒に書くと
