@@ -243,8 +243,9 @@ function fixEventCodeGlyphs(code, wid, evName, yamlText, addPrompt) {
     if (!isBackAppEvent(wid, evName)) {
         const S = window.EVENT_STEP_FIX, on = (getProjectData().tableOptOverrides || {})[wid + "_" + evName] || [];
         const used = (getProjectData().tables || []).filter((t) => on.includes(t.name)), ask = [getEventField(wid, evName, "doc"), addPrompt].join("\n");
-        code = S.fixLabelAsInputInCode(code, ask, yamlText || "", _stepFixContext(getProjectData()).widgets);
-        code = S.addMissingReturn(S.fixEmptyKeyInsert(S.fixAwaitIndex(S.fixRowIndexAsId(code, used)), used), yamlText || "");
+        const ctx = _stepFixContext(getProjectData());
+        code = S.fixUnknownForm(S.fixLabelAsInputInCode(code, ask, yamlText || "", ctx.widgets), ask, ctx.forms);
+        code = S.addMissingReturn(S.fixEmptyKeyInsert(S.fixAwaitIndex(S.fixRowIndexAsParam(S.fixRowIndexAsId(code, used), yamlText || "", ask, getProjectData().tables || [])), used), yamlText || "");
     }
     const R = window.REPORT_AI, request = getEventField(wid, evName, "doc") || "", reports = getProjectData().reports || [];
     const grids = (getProjectData().widgets || []).filter((w) => w.tag === "datagrid").map((w) => w.name);

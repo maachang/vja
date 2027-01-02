@@ -769,7 +769,7 @@ async function wizardGenerateFormLayout(yamlText, layoutPatternId, kind, tableNa
     if (generated === null) return false;
     const items = parseFormDesignJson(generated);
     if (!items) return false;
-    const full = ensureAiFormButtons(kind === "list" ? keepListItemsInYaml(items, yamlText) : items, yamlText, formW, formH);
+    const full = ensureAiFormButtons(kind === "list" ? fixListColumns(keepListItemsInYaml(items, yamlText), (getProjectData().tables || []).find((t) => t.name === tableName)) : items, yamlText, formW, formH);
     const arranged = kind === "list" ? arrangeListForm(full, formW, formH) : null;
     applyAiFormDesign(arranged || full, !!arranged);
     if (kind === "input") _wizardLockAutoId(tableName);

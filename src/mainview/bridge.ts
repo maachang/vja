@@ -19,7 +19,7 @@ import { taxFieldNames } from "../shared/report-tax";
 import { plainFields, fillPlain, commonPageNoItem, buildReportSchema, PAGENO_FORMATS, PAGENO_SIZES } from "../shared/report-model";
 import { resolveApiOptEnabled, setApiOptMode, splitApiOptState } from "../shared/api-auto";
 import { fixAsyncForEach, fixBoundaryCompare, fixBoundaryWords, fixFixedConditionInput, fixExtraSqlParams, fixGridArrayAccess, fixLodashGroupBy, fixReportRowNumbers, fixRowNoOfNewReport, fixSkippedReportRows, fixUnionCondition } from "../shared/event-code-fix";
-import { fixLabelAsInput, fixLabelAsInputInCode, fixReturnStep, addSaveColumns, fixReceivedId, fixRowIndexAsId, addMissingReturn, fixAwaitIndex, fixEmptyKeyInsert, passedKeys, findAutoIdInput } from "../shared/event-step-fix";
+import { fixLabelAsInput, fixLabelAsInputInCode, fixReturnStep, addSaveColumns, fixReceivedId, fixRowIndexAsId, fixRowIndexAsParam, fixUnknownForm, addMissingReturn, fixAwaitIndex, fixEmptyKeyInsert, passedKeys, findAutoIdInput } from "../shared/event-step-fix";
 import { addDroppedNumberConditions, addMissingFieldSteps, fixStepTableName, fixOrderCondition, removeImpossibleCondition, asksSeparatePdfs, gatherOrder, separateUnit, conditionNames, fixNameConditionColumns, fixNumberConditionColumns, fixProductCondition, normalizeColumnWords, findDroppedConditions, findInventedReportRows, findMissingFilter, findReportCodeIssues, findReportSplitMismatch, addMissingAmountCell, fixFixedTaxClass, fixReportNames, fixReportFieldNames, fixReportHeaderRows, removeInventedCondition, removeInventedNumberCondition, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields } from "../shared/report-code-check";
 import { fixChineseGlyphs, fixTextGlyphs } from "../shared/kanji-fix";
 import { parseReportDraft, layoutReportDraft, suggestReportName } from "../shared/report-ai-layout";
@@ -1094,7 +1094,7 @@ w.KANJI_FIX = { fixChineseGlyphs, fixTextGlyphs };
 w.REPORT_AI = { addDroppedNumberConditions, addMissingFieldSteps, fixStepTableName, fixOrderCondition, removeImpossibleCondition, asksSeparatePdfs, gatherOrder, separateUnit, conditionNames, fixNameConditionColumns, fixNumberConditionColumns, fixProductCondition, normalizeColumnWords, findDroppedConditions, buildReportsCtxText, buildReportSchema, findInventedReportRows, findMissingFilter, findReportCodeIssues, findReportSplitMismatch, addMissingAmountCell, fixFixedTaxClass, fixReportNames, fixReportFieldNames, fixReportHeaderRows, fixReportRowNumbers, removeInventedCondition, removeInventedNumberCondition, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields };
 // 生成JSの、直し方が1つに決まる誤りの修正（イベントJS生成の後処理が使う）
 w.findAutoIdInput = findAutoIdInput; // ウィザードの入力画面（vja-wizard.js の _wizardLockAutoId）
-w.EVENT_STEP_FIX = { fixLabelAsInput, fixLabelAsInputInCode, fixReturnStep, addSaveColumns, fixReceivedId, fixRowIndexAsId, addMissingReturn, fixAwaitIndex, fixEmptyKeyInsert, passedKeys };
+w.EVENT_STEP_FIX = { fixLabelAsInput, fixLabelAsInputInCode, fixReturnStep, addSaveColumns, fixReceivedId, fixRowIndexAsId, fixRowIndexAsParam, fixUnknownForm, addMissingReturn, fixAwaitIndex, fixEmptyKeyInsert, passedKeys };
 w.EVENT_CODE_FIX = { fixAsyncForEach, fixUnionCondition, fixExtraSqlParams, fixBoundaryCompare, fixBoundaryWords, fixFixedConditionInput, fixGridArrayAccess, fixLodashGroupBy, fixRowNoOfNewReport, fixSkippedReportRows };
 // フォームのQRコードウィジェットのプレビューも同じ関数で描く（vja-defs.js）。ライブラリ(qrcode.js)の読み込みは要らない
 // 帳票デザイナーの「PDFを作って開く」用: 編集中の定義(def)を渡してPDFを作る（vja.report.pdfは名前で引く）

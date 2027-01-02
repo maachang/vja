@@ -180,6 +180,37 @@ export const fixRowIndexAsId = (code: string, tables: StepTable[]): string => {
     return out;
 };
 
+// JSが開こうとしている画面が実在しない時（「顧客マスター登録画面」を CustomerMasterForm と書く）、依頼文にタイトルがある画面の名前に直す。
+// 実在しない名前が1種類で、依頼文に出るタイトルの画面が1つだけの時。「顧客マスター登録」の中の「顧客マスター」は数えない
+export const fixUnknownForm = (code: string, request: string, forms: StepForm[]): string => {
+    const re = /(vja\.(?:form\.)?navigate\s*\(\s*)(["'`])([^"'`$]+)\2/g, names = new Set(forms.map((f) => f.name));
+    const unknown = new Set([...code.matchAll(re)].map((m) => m[3]).filter((n) => !names.has(n)));
+    if (unknown.size !== 1) return code;
+    let rest = request;
+    const own = forms.filter((f) => (f.title || "").trim().length >= 2).sort((x, y) => y.title!.length - x.title!.length).filter((f, _, all) => {
+        // 「商品一覧」の中の「一覧」や、「一覧を更新する」のように画面を指していない語は数えない
+        const t = f.title!.trim(), found = new RegExp(`(?<![一-龠々ァ-ヶー\\w])${esc(t)}[」』>＞]?(?:\\s*(?:の)?(?:画面|フォーム)|[へに](?:戻|もど|移|進|遷|切|行)|を(?:開|ひら))`).test(rest);
+        if (found && all.filter((g) => g.title!.trim() === t).at(-1) === f) rest = rest.split(t).join("／"); // 同じタイトルの画面は、どれも数えてから取り除く
+        return found;
+    });
+    return own.length === 1 ? code.replace(re, (all, a, q, n) => (names.has(n) ? all : a + q + own[0].name + q)) : code;
+};
+
+// 表で選んだ行の「何番目か」を、そのまま次の画面へ渡しているコード（vja.form.setParam）を、手順にある列の値を渡すように直す。
+// 手順が「選択行の id を取得する」でも、7Bは番号を渡すことがある（2行目を選んで編集すると、idが1のデータが開く）。
+// 列は手順の「選択行の（列名）」から取る。列が1つに決まらない時と、手順や依頼が行の番号を求めている時は変えない
+export const fixRowIndexAsParam = (code: string, yaml: string, request: string, tables: StepTable[]): string => {
+    const cols = [...new Set([...yaml.matchAll(/選択(?:した|された|中の|している)?行の\s*["'「]?([A-Za-z_]\w*)/g)].map((m) => m[1]))];
+    const sels = [...code.matchAll(/\b(?:var|let|const)\s+([\w$]+)\s*=\s*vja\.widget\.getSelectedIndex\s*\(\s*(["'`])([^"'`]+)\2\s*\)\s*(\[\s*0\s*\])?\s*;/g)];
+    if (cols.length !== 1 || sels.length !== 1 || !tables.some((t) => t.columns.some((c) => c.name === cols[0])) || /番号|何行目|何番目|インデックス/.test(yaml + request)) return code;
+    const [, v, , grid, first] = sels[0], index = first ? esc(v) : `${esc(v)}\\s*\\[\\s*0\\s*\\]`, value = `vja.widget.get("${grid}")[${first ? v : v + "[0]"}].${cols[0]}`;
+    const param = (x: string) => new RegExp(`(vja\\.form\\.setParam\\s*\\(\\s*(?:"[^"]*"|'[^']*'|\`[^\`]*\`)\\s*,\\s*)${x}(\\s*\\))`, "g");
+    const out = code.replace(param(index), (_, a, b) => a + value + b);
+    // 別の変数に入れてから渡している時は、その代入を直す。その変数を行の番号としても使っていれば変えない
+    return out.replace(new RegExp(`(\\b(?:var|let|const)\\s+([\\w$]+)\\s*=\\s*)${index}(\\s*;)`, "g"), (all, a, x, b) =>
+        param(esc(x)).test(code) && !new RegExp(`\\[\\s*${esc(x)}\\s*\\]\\s*[.[]`).test(code) ? a + value + b : all);
+};
+
 // 他の画面が、この画面を開く時に渡している名前（vja.form.setParam の第1引数）。values=他の画面が持つ文字列（イベントのJSを含む）
 export const passedKeys = (values: string[], current: string): string[] => [...new Set(values
     .filter((v) => new RegExp(`vja\\.form\\.navigate\\s*\\(\\s*["'\`]${esc(current)}["'\`]`).test(v))

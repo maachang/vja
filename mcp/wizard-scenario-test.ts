@@ -141,7 +141,7 @@ for (const sc of scenarios) {
                     const hint = g.buildLayoutRegionsPromptText(y.layoutPatternId, sc.formSize.w, sc.formSize.h, g.countFormDesignInputFields(y.yaml));
                     const raw = await g.generateFormLayoutRaw(y.yaml, hint, sc.tables);
                     const parsed = raw ? g.parseFormDesignJson(raw) : null;
-                    const full = parsed ? g.ensureAiFormButtons(f.kind === "list" ? g.keepListItemsInYaml(parsed, y.yaml) : parsed, y.yaml, sc.formSize.w, sc.formSize.h) : null;
+                    const full = parsed ? g.ensureAiFormButtons(f.kind === "list" ? g.fixListColumns(g.keepListItemsInYaml(parsed, y.yaml), sc.tables.find((t: any) => t.name === f.table)) : parsed, y.yaml, sc.formSize.w, sc.formSize.h) : null;
                     fr.items = full ? (f.kind === "list" && g.arrangeListForm(full, sc.formSize.w, sc.formSize.h)) || g.arrangeAiFormItems(full, sc.formSize.w, sc.formSize.h) : null;
                     fr.ng = checkForm(f.kind, y.yaml, fr.items, sc.formSize.w, sc.formSize.h, listTitles, sc.tables);
                     rec.forms.push(fr);

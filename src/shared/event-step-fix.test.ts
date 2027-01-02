@@ -1,6 +1,6 @@
 // event-step-fix.ts（画面の基本の処理の直し）のテスト。例は、小さな業務アプリを通しで作った時に7Bが実際に書いた手順・コード
 import { describe, expect, test } from "bun:test";
-import { addMissingReturn, addSaveColumns, findAutoIdInput, fixAwaitIndex, fixEmptyKeyInsert, fixLabelAsInput, fixLabelAsInputInCode, fixReceivedId, fixReturnStep, fixRowIndexAsId, labelPairs, passedKeys } from "./event-step-fix";
+import { addMissingReturn, addSaveColumns, findAutoIdInput, fixAwaitIndex, fixEmptyKeyInsert, fixLabelAsInput, fixLabelAsInputInCode, fixReceivedId, fixReturnStep, fixRowIndexAsId, fixRowIndexAsParam, fixUnknownForm, labelPairs, passedKeys } from "./event-step-fix";
 
 const row = (i: number, n: string, text: string) => [{ name: "lbl" + n, tag: "label", x: 16, y: 26 + i * 70, w: 92, h: 24, text }, { name: "txt" + n, tag: "inputtype", x: 192, y: 24 + i * 70, w: 500, h: 28 }];
 const W = [...row(0, "CustomerId", "取引先ID"), ...row(1, "CompanyName", "会社名"), ...row(2, "PhoneNumber", "電話番号"), { name: "btnBack", tag: "button", x: 600, y: 500, w: 80, h: 28, text: "戻る" }, { name: "msgLabel", tag: "label", x: 16, y: 560, w: 90, h: 24, text: "" }];
@@ -126,5 +126,36 @@ describe("自動で番号が付くIDの欄（findAutoIdInput）", () => {
     test("「社員番号」のように自分で決める番号と、文字の主キーは選ばない", () => {
         expect(findAutoIdInput([...row(0, "Id", "社員番号"), ...row(2, "Item", "氏名")], pk("社員番号"))).toBe("");
         expect(findAutoIdInput([...row(0, "Id", "商品ID"), ...row(2, "Item", "品名")], pk("商品ID", "TEXT"))).toBe("");
+    });
+});
+
+describe("選んだ行の番号を、次の画面へ渡すコード（fixRowIndexAsParam）", () => {
+    const sel = 'var ids = vja.widget.getSelectedIndex("tblCustomers");\n', y = "  - tblCustomers の選択行の id を取得する\n  - 取引先登録画面を開き、その id をパラメータとして渡す", value = 'vja.widget.get("tblCustomers")[ids[0]].id';
+    const fix = (c: string, yaml = y, ask = "取引先のIDを渡して開く") => fixRowIndexAsParam(c, yaml, ask, T);
+    test("そのまま渡す・別の変数に入れてから渡す・[0]を先に取る", () => {
+        expect(fix(sel + 'vja.form.setParam("customerId", ids[0]);')).toBe(sel + `vja.form.setParam("customerId", ${value});`);
+        expect(fix(sel + 'var customerId = ids[0];\nvja.form.setParam("customerId", customerId);')).toBe(sel + `var customerId = ${value};\nvja.form.setParam("customerId", customerId);`);
+        expect(fix('var i = vja.widget.getSelectedIndex("tblCustomers")[0];\nvja.form.setParam("customerId", i);')).toContain('setParam("customerId", vja.widget.get("tblCustomers")[i].id)');
+    });
+    test("正しいコード、番号としても使う変数、列が決まらない手順、番号を渡す依頼は変えない", () => {
+        const ok = sel + `var customerId = ${value};\nvja.form.setParam("customerId", customerId);`, both = sel + 'var i = ids[0];\nvar row = vja.widget.get("tblCustomers")[i];\nvar name = vja.widget.get("tblCustomers")[i].company_name;\nvja.form.setParam("rowNo", i);', raw = sel + 'vja.form.setParam("row", ids[0]);';
+        expect(fix(ok)).toBe(ok);
+        expect(fix(both)).toBe(both);
+        expect(fix(raw, "  - tblCustomers の選択行を取得する")).toBe(raw);
+        expect(fix(raw, y + "\n  - 選択行の company_name を取得する")).toBe(raw);
+        expect(fix(raw, y, "選んだ行の番号を渡す")).toBe(raw);
+    });
+});
+
+describe("実在しない画面名（fixUnknownForm）", () => {
+    const go = (n: string) => `vja.form.setParam("id", 1);\nawait vja.form.navigate("${n}");`;
+    test("依頼文にタイトルがある画面の名前に直す", () => {
+        expect(fixUnknownForm(go("CustomerRegisterForm"), "顧客を選んで、取引先登録画面へ移動する", F)).toBe(go("CustomersForm"));
+        expect(fixUnknownForm(go("X"), "取引先登録画面を開く", [...F, { name: "TopForm", title: "取引先" }])).toBe(go("CustomersForm"));
+    });
+    test("実在する画面、タイトルが無い・2つある・同じタイトルの画面が2つある時は変えない", () => {
+        expect(fixUnknownForm(go("MenuForm"), "取引先登録画面を開く", F)).toBe(go("MenuForm"));
+        for (const t of ["次の画面を開く", "消した後はメニューを更新する", "得意先取引先登録画面を開く", "取引先一覧画面から取引先登録画面を開く"]) expect(fixUnknownForm(go("X"), t, F)).toBe(go("X"));
+        expect(fixUnknownForm(go("X"), "在庫管理画面を開く", [{ name: "A", title: "在庫管理" }, { name: "B", title: "在庫管理" }])).toBe(go("X"));
     });
 });

@@ -236,6 +236,26 @@
         return list.filter((it) => keep.has(it));
     }
 
+    // 一覧画面の表の列名が、テーブルに無い名前（在庫数: stockQty）の時、表示名が同じ列の名前（amount）に直す（2027-01-03）。
+    // 列名が違うと、データを読み込んでも表に出ない。表示名が「ID」「在庫ID」（テーブルの説明＋ID）の列は主キーとみなす。1つに決まらない列は変えない
+    function fixListColumns(items, table) {
+        if (!Array.isArray(items) || !table || !Array.isArray(table.columns)) return items;
+        const real = new Set(table.columns.map((c) => c.name)), pk = table.columns.filter((c) => c.pk);
+        return items.map((it) => {
+            if (!it || it.tag !== "datagrid" || !Array.isArray(it.columns)) return it;
+            const used = new Set(it.columns.map((c) => c && c.name).filter((n) => real.has(n)));
+            return { ...it, columns: it.columns.map((c) => {
+                if (!c || !c.name || real.has(c.name)) return c;
+                const shown = String(c.displayName || "").trim();
+                let hit = shown ? table.columns.filter((t) => t.labelJa === shown) : [];
+                if (hit.length === 0 && pk.length === 1 && ["ID", (table.description || "") + "ID"].includes(shown.toUpperCase())) hit = pk;
+                if (hit.length !== 1 || used.has(hit[0].name)) return c;
+                used.add(hit[0].name);
+                return { ...c, name: hit[0].name };
+            }) };
+        });
+    }
+
     const LIST_M = 16, LIST_ROW_H = 28, LIST_GAP = 8;
     function arrangeListForm(items, formW, formH) {
         if (!Array.isArray(items) || items.filter((it) => it && it.tag === "datagrid").length !== 1) return null;
@@ -296,5 +316,6 @@
         ensureAiFormButtons,
         arrangeListForm,
         keepListItemsInYaml,
+        fixListColumns,
     });
 })();

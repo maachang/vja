@@ -147,4 +147,10 @@ describe("arrangeListForm（ウィザードの一覧画面の配置）", () => {
         expect(keep(items, y("  - キーワード: inputtype text\n"))).toEqual(["会社名1", "txt1", "grid", "検索", "新規登録"]);
         expect(keep([items[1], grid], y("  - キーワード: inputtype text\n"))).toEqual(["txt1", "grid"]);
     });
+    it("表の列名がテーブルに無い時、表示名が同じ列の名前に直す。決まらない列は変えない", () => {
+        const t = { name: "stocks", description: "在庫", columns: [{ name: "id", pk: true }, { name: "product_id", labelJa: "商品ID" }, { name: "amount", labelJa: "在庫数" }] };
+        const fix = (cols: string[][]) => (globalThis as any).fixListColumns([{ tag: "datagrid", columns: cols.map(([name, displayName]) => ({ name, displayName, width: 50 })) }], t)[0].columns.map((c: any) => c.name);
+        expect(fix([["stockId", "在庫ID"], ["itemId", "商品ID"], ["stockQty", "在庫数"]])).toEqual(["id", "product_id", "amount"]);
+        expect(fix([["id", "ID"], ["product_name", "商品名"], ["amount", "在庫数"], ["qty", "在庫数"]])).toEqual(["id", "product_name", "amount", "qty"]);
+    });
 });
