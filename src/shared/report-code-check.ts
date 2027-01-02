@@ -309,7 +309,7 @@ export const findReportSplitMismatch = (code: string, request: string, columns: 
 };
 
 // 依頼文にある絞り込みの条件（2026-12-30）。inText=その条件の値が、コードや手順の文字にあるか
-//  ① 境目の値（「単価が200円未満」の200） ② 除くもの（「ペンは飛ばして」「佐藤工業を除いて」） ③ 「山田商店の注文を」の山田商店
+//  ① 境目の値（「単価が200円未満」の200） ② 除くもの（「ペンは飛ばして」「佐藤工業を除いて」「ノート以外の注文」） ③ 「山田商店の注文を」の山田商店
 // 税区分は「標準税率」と「標準10%」のように書き方が違うので、日本語の値は先頭の2文字が合えばよい
 type Column = { name?: string; labelJa?: string };
 const EITHER = "のどちらかに当てはまること";
@@ -334,6 +334,8 @@ export const requestConditions = (requestText: string, columns: Column[], otherN
     const add = (w: string, text: string) => { if (isValue(w) && !out.some((d) => d.key === w)) out.push({ key: w, text: text + where(w), inText: hasWord(w) }); };
     const word = "「?([^\\s、。「」のをがはにでと]{2,})」?", noun = "(?:注文|商品|明細|売上|取引|伝票|仕入|記録|行|データ|レコード)";
     for (const m of request.matchAll(new RegExp(`(?<=^|[、。\\sはにで])${word}(?:の${noun})?(?:は|を)(?:飛ば|除|外し|外す|抜い|抜く|(?:載せ|入れ|含め)(?:な|ず))`, "g"))) add(m[1], `「${m[1]}」を除くこと`);
+    // 「軽減税率以外」は「標準10%」だけを取るコードも正しいので、税区分は見ない（findMissingFilter が見る）
+    for (const m of request.matchAll(new RegExp(`(?<=^|[、。\\sはにで])「?([^\\s、。「」のをがはにでと]{2,}?)」?以外(?:の${noun})?(?=[をでにがは、]|だけ|のみ)`, "g"))) if (!/税|軽減|標準|^(?:上記|前述|下記)$/.test(m[1])) add(m[1], `「${m[1]}」を除くこと`);
     for (const m of request.matchAll(new RegExp(`(?<=^|[、。\\sはにで])${word}の${noun}(?=[をでにが、]|だけ|のみ|から|の(?:うち|中|内))`, "g"))) add(m[1], `「${m[1]}」のものだけにすること`);
     for (const [p, q] of unionParts(request)) for (const w of [p, q]) add(unionKey(w), `「${p}」と「${q}」${EITHER}`);
     return out;
@@ -386,13 +388,18 @@ export const addMissingFieldSteps = (yamlText: string, request: string, reportNa
 //  ① 帳票にだけある列の条件（「amount が「0」以外」「amount が「金額」」）。データベースの表に無い列なので、必ずエラーになる。
 //     依頼文にある数字の条件（「金額が500円以上」→「amount が「500」以上」）は、計算の条件の言い換えなので残す
 //  ② 宛名の敬称だけの値（請求先は「各位」→「customer が「各位」」）。取引先の名前ではない
+//  ③ 差し込みに入れる値（請求先は「営業部」→「customer が「営業部」」）。値が依頼文に1回しか出てこず、明細に載せる行を決める言葉
+//     （「お茶とペンの注文」「数量が3個以上」「全部」）が別にある時だけ。無い時は、その取引先の注文という意味かもしれないので残す
 // 条件が無くなったら「全件」にする（依頼文にある名前・数字の条件は、この後の処理と、JSの検査で補う）
-export const removeImpossibleCondition = (yamlText: string, request: string, columns: Column[], reportColumns: string[]): string => {
+export const removeImpossibleCondition = (yamlText: string, request: string, columns: Column[], reportColumns: string[], fields: string[] = []): string => {
     const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), known = new Set(columns.flatMap((c) => [c.name, c.labelJa]));
     const text = request.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/(\d),(?=\d{3})/g, "$1");
     const only = reportColumns.filter((c) => c && !known.has(c)).map(esc), honor = "(?:お客様|お客さま|お得意様|関係者|皆)?[ 　]*(?:各位|御中|様|さま|殿)";
     const tail = "[ \\t]*(?:以上|以下|未満|以外|より[^\\s、。「」ので]{1,3}|では?な[いく])?", or = "(?:[ \\t]*(?:または|もしくは|か)[ \\t]*「[^」]*」)*";
     const conds = [...(only.length > 0 ? [`(?:${only.join("|")})[ \\t]*[がは][ \\t]*「[^」]*」${or}${tail}`] : []), `[^\\s、。「」]+[ \\t]*[がは][ \\t]*「${honor}」${tail}`];
+    const chosen = /全部|全て|すべて|全件/.test(request) || requestConditions(request, columns, fields).length > 0 || /[^\s、。「」とのをがはにで]{2,}」?と「?[^\s、。「」とのをがはにで]{2,}」?の(?:注文|商品|明細|売上|取引|伝票|仕入|記録)/.test(request);
+    const filled = !chosen ? [] : fields.flatMap((f) => [...request.matchAll(new RegExp(`${esc(f)}」?(?:の欄)?(?:には|は|に|も|を)[ 　]*「([^」]+)」`, "g"))].map((m) => m[1])).filter((v) => request.split(v).length === 2);
+    if (filled.length > 0) conds.push(`[^\\s、。「」]+[ \\t]*[がは][ \\t]*「(?:${filled.map(esc).join("|")})」${tail}`);
     const bad = `(?:${conds.join("|")})`, and = "[ \\t]*(?:且つ|かつ|で|、)[ \\t]*、?[ \\t]*", end = "(?=[ \\t]*の?[ \\t]*(?:レコード|行|データ)を)";
     const keep = (s: string) => [...s.matchAll(/「(\d+(?:\.\d+)?)」/g)].some((m) => new RegExp(`(?<![\\d.])${esc(m[1])}(?![\\d.])`).test(text));
     return yamlText.replace(/^[ \t]*-.*から、.*(?:レコード|行|データ)を.*取得する.*$/gm, (step) => step
@@ -549,7 +556,8 @@ export const conditionNames = (request: string, columns: Column[], otherNames: s
 };
 
 // 上の答え（kinds）で、手順の取得の条件の列を直す。
-//  ① 「customer が「ノート」」→「item_name が「ノート」」。値が「ノートの注文」になっていれば「ノート」にする
+//  ① 「customer が「ノート」」→「item_name が「ノート」」。値が「ノートの注文」になっていれば「ノート」にする。値が 'ノート' と書かれて
+//     いれば「ノート」に直してから見る。税区分の列（「tax_class が 'ペン' 以外」）も、名前の値が入ることは無いので直す
 //  ② 「佐藤工業の注文とお茶の注文」は、「customer が「佐藤工業」または item_name が「お茶」」の形にする。取得の手順が1つで、
 //     ほかの条件が無い時だけ。2つの名前の列が同じで、どちらも手順にある時は、そのままでよい
 //  ③ 除く名前（excluded。「ノートは載せないで」）が手順のどこにも無い時は、「item_name が「ノート」以外」を取得の条件に足す。7Bは
@@ -560,9 +568,10 @@ export const fixNameConditionColumns = (yamlText: string, request: string, colum
     const cols = nameColumns(columns);
     if (!cols) return yamlText;
     const FETCH = /^[ \t]*-.*取得する["']?[ \t]*$/gm;
-    const swapped = yamlText.replace(FETCH, (step) => step.replace(/「([^」]+?)の(?:注文|商品|明細|売上|取引|伝票|仕入|記録|行|データ|レコード)」/g, (all, name) => (kinds[name] ? `「${name}」` : all)).replace(/([^\s、。「」]+?)([ \t]*[がは][ \t]*「([^」]+)」)/g, (all, col, tail, value) => {
+    const tax = columns.flatMap((c) => (/税区分|^tax_?class$/i.test(`${c.labelJa || c.name || ""}`) ? [c.name, c.labelJa] : []));
+    const swapped = yamlText.replace(FETCH, (step) => step.replace(/([がは][ \t]*)(['"])([^'"「」]+)\2/g, (all, head, _q, name) => (kinds[name] ? `${head.trimEnd()}「${name}」` : all)).replace(/「([^」]+?)の(?:注文|商品|明細|売上|取引|伝票|仕入|記録|行|データ|レコード)」/g, (all, name) => (kinds[name] ? `「${name}」` : all)).replace(/([^\s、。「」]+?)([ \t]*[がは][ \t]*「([^」]+)」)/g, (all, col, tail, value) => {
         const right = kinds[value] && cols[kinds[value]], wrong = right === cols.party ? cols.item : cols.party;
-        return !right ? all : col === wrong.name ? right.name + tail : col === wrong.labelJa ? (right.labelJa || right.name) + tail : all;
+        return !right ? all : col === wrong.name || (col && tax.includes(col)) ? right.name + tail : col === wrong.labelJa ? (right.labelJa || right.name) + tail : all;
     }));
     const steps = swapped.match(FETCH) || [];
     const body = swapped.split("\n").filter((l) => !/^説明/.test(l)).join("\n"), lost = excluded.filter((n) => kinds[n] && !body.includes(n));

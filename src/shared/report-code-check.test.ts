@@ -655,3 +655,27 @@ describe("addMissingFieldSteps（手順から抜けた、値の決まってい�
         for (const s of [has, two, none]) expect(f("請求先は「各位」", s)).toBe(s);
     });
 });
+
+describe("差し込みの値での絞り込みと、「〜以外」", () => {
+    const C = [{ name: "id" }, { name: "customer", labelJa: "取引先" }, { name: "item_name", labelJa: "品名" }, { name: "qty", labelJa: "数量" }, { name: "tax_class", labelJa: "税区分" }];
+    const f = (cond: string, request: string) => removeImpossibleCondition(`  - orders テーブルから、${cond}取得する`, request, C, ["品名", "amount"], ["請求先", "発行日"]), all = "  - orders テーブルの全件を取得する";
+    test("載せる行を決める言葉が別にある時は、差し込みの値での絞り込みを外す", () => {
+        expect(f("customer が「営業部」のレコードを", "お茶とペンの注文を請求書に載せて印刷したい。請求先には「営業部」と入れる")).toBe(all);
+        expect(f("customer が「営業部」のレコードを", "注文を全部載せた請求書。請求先は「営業部」")).toBe(all);
+        expect(f("customer が「営業部」のレコードを", "ノート以外の注文で請求書を。請求先は「営業部」")).toBe(all);
+        expect(f("qty が「3」以上で、customer が「営業部」のレコードを", "数量が3個以上の注文で請求書を。請求先は「営業部」")).toBe("  - orders テーブルから、qty が「3」以上のレコードを取得する");
+    });
+    test("値が依頼文の別の所にもある・載せる行を決める言葉が無い時は残す", () => {
+        const s = "customer が「山田商店」のレコードを", keep = `  - orders テーブルから、${s}取得する`;
+        expect(f(s, "山田商店の注文で請求書を。請求先は「山田商店」")).toBe(keep);
+        expect(f(s, "注文を単価の安い順に並べた請求書。請求先は「山田商店」")).toBe(keep);
+    });
+    test("「ノート以外の注文」を、除く条件として読む", () => {
+        const names = (t: string) => conditionNames(t, C, ["orders", "請求書", "請求先"]);
+        for (const t of ["ノート以外の注文を載せる", "請求書を作る。「ノート」以外を載せて", "ノート以外の商品だけで請求書を"]) expect(names(t)).toEqual([{ name: "ノート", exclude: true }]);
+        for (const t of ["軽減税率以外の注文を請求書に", "それ以外の注文を載せる", "ペンとお茶以外の注文を請求書に", "取引先以外を載せる"]) expect(names(t)).toEqual([]);
+        const y = "アクション:\n  - orders テーブルの全件を取得する", t = "ノート以外の注文を載せる";
+        for (const c of ["customer が 'ノート'", "tax_class が 'ノート'", "tax_class が「ノート」", "税区分 が「ノート」"]) expect(fixNameConditionColumns(`アクション:\n  - "orders テーブルから、${c} 以外のレコードを取得する"`, t, C, ["orders"], { ノート: "item" }, ["ノート"])).toBe(`アクション:\n  - "orders テーブルから、item_name が「ノート」 以外のレコードを取得する"`);
+        expect(fixNameConditionColumns(y, t, C, ["orders"], { ノート: "item" }, ["ノート"])).toBe("アクション:\n  - orders テーブルから、item_name が「ノート」以外のレコードを取得する");
+    });
+});
