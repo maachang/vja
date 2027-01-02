@@ -46,9 +46,15 @@ function _helpSummaryOf(md) {
     return m ? m[1].trim() : "";
 }
 
-// 表示・AIへの資料用に、先頭の `<!-- ... -->` コメントを除いた本文を返す
+// mdの2行目 `<!-- words: 帳票,請求書 -->` の言葉（無ければ空）。その項目でしか使わない言葉だけを書く（helpAddByWord が使う）
+function _helpWordsOf(md) {
+    const m = md.match(/^<!--\s*summary:[\s\S]*?-->\s*<!--\s*words:\s*([\s\S]*?)-->/);
+    return m ? m[1].split(",").map(s => s.trim()).filter(Boolean) : [];
+}
+
+// 表示・AIへの資料用に、先頭の `<!-- ... -->` コメント（summary・words）を除いた本文を返す
 function _helpBodyOf(md) {
-    return md.replace(/^<!--[\s\S]*?-->\s*/, "");
+    return md.replace(/^(?:<!--[\s\S]*?-->\s*)+/, "");
 }
 
 function _helpGetTopics() {
@@ -56,7 +62,7 @@ function _helpGetTopics() {
     const files = _helpLoadText("help/_list.txt").split("\n").map(s => s.trim()).filter(s => s && !s.startsWith("#"));
     _helpTopics = files.map(file => {
         _helpMdCache[file] = _helpLoadText("help/" + file);
-        return { file, title: _helpTitleOf(_helpMdCache[file], file), keywords: _helpSummaryOf(_helpMdCache[file]) };
+        return { file, title: _helpTitleOf(_helpMdCache[file], file), keywords: _helpSummaryOf(_helpMdCache[file]), words: _helpWordsOf(_helpMdCache[file]) };
     });
     return _helpTopics;
 }
@@ -122,6 +128,14 @@ function helpPickTopics(scores) {
     return scores.filter(x => x.score === max).slice(0, 3).map(x => x.file);
 }
 
+// 質問に、あるトピックの言葉（words）が入っていれば、採点の結果にそのトピックを足す（先頭に置き、全部で最大3つ）。
+// 7Bは「請求書にQRコードを載せるには？」のように言葉が入っていても0点を付けることがあり、summaryへ語を足しても
+// 見た質問にしか効かなかったため（2027-01-02）
+function helpAddByWord(question, files, topics) {
+    const hit = topics.filter(t => (t.words || []).some(w => question.includes(w))).map(t => t.file);
+    return [...hit, ...files.filter(f => !hit.includes(f))].slice(0, 3);
+}
+
 // 回答に使わなかったトピックのうち、点が1以上のものを、点の高い順（同点は目次の順）に最大3つ返す
 function helpPickRelated(scores, pickedFiles) {
     return scores
@@ -145,7 +159,7 @@ async function helpAnswerQuestion(question, onProgress) {
         const text = await aiChatOnce(sys, "質問: " + question, 0);
         scores.push({ file: topics[i].file, score: helpParseScore(text) });
     }
-    const files = helpPickTopics(scores);
+    const files = helpAddByWord(question, helpPickTopics(scores), topics);
     if (files.length === 0) return { files: [], answer: "", related: [] };
     if (onProgress) onProgress({ phase: "answer", files });
     const docs = files.map(f => {
@@ -252,4 +266,4 @@ async function helpAsk() {
     }
 }
 
-Object.assign(window, { openHelp, openHelpTopic, openHelpFromResult, helpBackToResult, helpAsk, helpParseScore, helpPickTopics, helpPickRelated, helpAnswerQuestion });
+Object.assign(window, { openHelp, openHelpTopic, openHelpFromResult, helpBackToResult, helpAsk, helpParseScore, helpPickTopics, helpAddByWord, helpPickRelated, helpAnswerQuestion });
