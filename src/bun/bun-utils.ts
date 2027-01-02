@@ -1,6 +1,10 @@
 // src/bun/bun-utils.ts
 // index.ts / standalone-index.ts 共通ユーティリティ
 
+import { createHash } from "crypto";
+import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from "fs";
+import { join } from "path";
+
 // CSVパースは src/shared/csv-utils.ts に統一（webview側と共通）。
 // 呼び出し元の互換のためここでも re-export する。
 export { parseCsvLine } from "../shared/csv-utils";
@@ -181,4 +185,34 @@ export const stripCloudCredentials = (proj: any): void => {
         inf.credentials = {};
         if ("credentialsJson" in inf) inf.credentialsJson = "";
     }
+};
+
+// ── コンパイル後のアプリの識別名と、データの置き場所 ──────────────
+// 識別名（com.vja.〜）。インストール先はこの名前で決まる。
+// 日本語などを含む名前は、名前から作った番号を後ろに足す。以前は「-」に置き換えるだけで、「在庫管理」と「顧客管理」が
+// 同じ com.vja.---- になっていた（2027-01-03）。英数字・記号だけの名前は、インストール済みのアプリと変わらないよう今までどおり
+export const appIdentifier = (name: string): string => {
+    const id = name.toLowerCase().replace(/[^a-z0-9]/g, "-");
+    if (!/[^\x00-\x7f]/.test(name)) return "com.vja." + id;
+    const ascii = id.replace(/-+/g, "-").replace(/^-|-$/g, "") || "app";
+    return `com.vja.${ascii}-${createHash("sha256").update(name.normalize("NFC")).digest("hex").slice(0, 8)}`;
+};
+
+// コンパイル後のアプリのデータ（db・logs）の置き場所。アプリ本体のフォルダは、入れ直すと丸ごと消えるため、その外に置く
+export const appDataDir = (home: string, name: string): string =>
+    join(home, ".vja-apps", (name.trim() || "project").replace(/[\\/:*?"<>|]/g, "_"));
+
+// 以前の置き場所（アプリ本体のフォルダの中）にだけDBがある時、新しい場所へコピーする。元のファイルは消さない。
+// 途中で止まっても半端なDBが残らないよう、別名でコピーしてから名前を変える。戻り値: コピーしたか
+export const adoptOldAppDb = (oldDir: string, newDir: string): boolean => {
+    if (existsSync(join(newDir, "app.db")) || !existsSync(join(oldDir, "app.db"))) return false;
+    const tmp = newDir + ".copying";
+    rmSync(tmp, { recursive: true, force: true });
+    mkdirSync(tmp, { recursive: true });
+    for (const f of ["app.db", "app.db-wal", "schema.json"]) {
+        if (existsSync(join(oldDir, f))) copyFileSync(join(oldDir, f), join(tmp, f));
+    }
+    rmSync(newDir, { recursive: true, force: true });
+    renameSync(tmp, newDir);
+    return true;
 };

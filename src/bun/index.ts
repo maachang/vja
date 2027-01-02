@@ -22,7 +22,7 @@ import { buildEventsJs } from "./events-js";
 import electrobunPkg from "electrobun/package.json";
 import { copyCompileAssets, getVersion, resolveWebviewLibPath, listWebviewLibFiles, COPY_BUILD_FILES, BUILD_VJA_SRC_PATH, WEBVIEW_RUNTIME_LIBS, ELECTROBUN_PIN_VERSION, ELECTROBUN_BUN_VERSION, ELECTROBUN_PATCH_FILE, REPORT_PDF_DEPENDENCIES } from "./copy-compile-assets";
 import { clearProjectDb, closeProjectDb } from "./db-manager";
-import { execFetch, buildConstInitScript, buildImageInitScript, resolvePictureSrc, pickStartForm, encryptAiKeys, decryptAiKeys, stripAiKeys, stripCloudCredentials, omitAppInputCredentials } from "./bun-utils";
+import { appIdentifier, execFetch, buildConstInitScript, buildImageInitScript, resolvePictureSrc, pickStartForm, encryptAiKeys, decryptAiKeys, stripAiKeys, stripCloudCredentials, omitAppInputCredentials } from "./bun-utils";
 import {
     fileReadHandler, fileWriteHandler, fileReadBytesHandler, fileWriteBytesHandler,
     fileExistsHandler, fileDeleteHandler, fileCopyHandler,
@@ -852,7 +852,6 @@ const compileProject = async (): Promise<{ ok: boolean; error?: string; distPath
         }
         const projName = _currentProjectName;
         const projVersion = _currentProjectVersion || "1.0.0";
-        const projId = projName.toLowerCase().replace(/[^a-z0-9]/g, "-");
         const distPath = join(_distDir, projName);
 
         // ── ディレクトリ構成を作成（既存の場合はクリア） ──
@@ -963,6 +962,8 @@ const compileProject = async (): Promise<{ ok: boolean; error?: string; distPath
         // Windows向けビルドでのアイコン埋め込みフック(postBuild)とアイコンを配置する.
         mkdirSync(join(distPath, "scripts"), { recursive: true });
         copyFileSync(join(vjaRoot, "scripts", "win-embed-icon.ts"), join(distPath, "scripts", "win-embed-icon.ts"));
+        // 日本語のプロジェクト名・画面名でもコンパイルできるようにする前処理（下のbuildProcが読み込ませる）
+        copyFileSync(join(vjaRoot, "scripts", "archive-name-fix.js"), join(distPath, "scripts", "archive-name-fix.js"));
         mkdirSync(join(distPath, "icon"), { recursive: true });
         copyFileSync(join(vjaRoot, "icon", "vja.ico"), join(distPath, "icon", "vja.ico"));
         // Mac向けアイコン(.iconset。生成するelectrobun.config.tsのmac.iconsが参照する).
@@ -980,7 +981,7 @@ import type { ElectrobunConfig } from "electrobun";
 export default {
     app: {
         name: ${JSON.stringify(projName)},
-        identifier: ${JSON.stringify("com.vja." + projId)},
+        identifier: ${JSON.stringify(appIdentifier(projName))},
         version: ${JSON.stringify(projVersion)},
     },
     build: {
@@ -1038,6 +1039,8 @@ export default {
         console.log(`[compile] electrobun build --env=stable 実行中...`);
         const buildProc = Bun.spawn(["bun", "x", "electrobun", "build", "--env=stable"], {
             cwd: distPath,
+            // 出力先のパスには空白や日本語が入るため、相対パスで指定する
+            env: { ...process.env, BUN_OPTIONS: "--preload=./scripts/archive-name-fix.js" },
             stdout: "pipe",
             stderr: "pipe",
         });

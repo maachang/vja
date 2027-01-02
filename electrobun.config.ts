@@ -78,6 +78,7 @@ if (process.argv.includes("build") || process.argv.includes("dev")) {
     // vjaプロジェクトのコンパイル時に、生成先へWindowsアイコン埋め込みフックとアイコンを配置するため
     // Resources/app/ へ同梱する（compileProject()が参照）。
     target[join("scripts", "win-embed-icon.ts")] = join("scripts", "win-embed-icon.ts");
+    target[join("scripts", "archive-name-fix.js")] = join("scripts", "archive-name-fix.js");
     target[join("icon", "vja.ico")] = join("icon", "vja.ico");
     target[join("icon", "icon.iconset")] = join("icon", "icon.iconset");
     // VJAデザイナー本体（vja-templates-loader.js）が起動時に同期XHRで読み込む

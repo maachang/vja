@@ -1,7 +1,10 @@
 // src/bun/bun-utils.test.ts
 // parseCsvLine / decompressGzip の純粋ロジックに対するユニットテスト。
 import { describe, test, expect } from "bun:test";
-import { parseCsvLine, decompressGzip, execFetch, buildConstInitScript, buildImageInitScript, resolvePictureSrc, pickImages, pickStartForm, encryptAiKeys, decryptAiKeys, stripAiKeys, AI_KEY_PREFIX, stripCloudCredentials, omitAppInputCredentials } from "./bun-utils";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
+import { appIdentifier, appDataDir, adoptOldAppDb, parseCsvLine, decompressGzip, execFetch, buildConstInitScript, buildImageInitScript, resolvePictureSrc, pickImages, pickStartForm, encryptAiKeys, decryptAiKeys, stripAiKeys, AI_KEY_PREFIX, stripCloudCredentials, omitAppInputCredentials } from "./bun-utils";
 
 describe("parseCsvLine", () => {
     test("単純なカンマ区切り", () => {
@@ -277,5 +280,43 @@ describe("クラウド認証情報の除去・アプリ側入力項目の除外"
     });
     test("stripCloudCredentialsは、cloudInfrasが無くても例外にならない", () => {
         expect(() => stripCloudCredentials({})).not.toThrow();
+    });
+});
+
+describe("コンパイル後のアプリの識別名とデータの置き場所", () => {
+    test("英数字・記号だけの名前の識別名は、今までと同じ", () => {
+        expect(appIdentifier("shopcheck")).toBe("com.vja.shopcheck");
+        expect(appIdentifier("My App_2")).toBe("com.vja.my-app-2");
+    });
+
+    test("文字数が同じ日本語名でも、識別名が重ならない。同じ名前なら、いつも同じ", () => {
+        expect(appIdentifier("在庫管理")).toMatch(/^com\.vja\.app-[0-9a-f]{8}$/);
+        expect(appIdentifier("在庫管理")).not.toBe(appIdentifier("顧客管理"));
+        expect(appIdentifier("在庫管理")).toBe(appIdentifier("在庫管理"));
+        expect(appIdentifier("在庫App")).toMatch(/^com\.vja\.app-[0-9a-f]{8}$/);
+    });
+
+    test("データの置き場所は、アプリ本体の外（ホームの中）。フォルダ名に使えない文字は置き換える", () => {
+        expect(appDataDir("/home/u", "在庫管理")).toBe(join("/home/u", ".vja-apps", "在庫管理"));
+        expect(appDataDir("/home/u", "a/b:c")).toBe(join("/home/u", ".vja-apps", "a_b_c"));
+        expect(appDataDir("/home/u", "")).toBe(join("/home/u", ".vja-apps", "project"));
+    });
+
+    test("以前の置き場所のDBをコピーする。元は消さず、新しい場所にDBがあれば何もしない", () => {
+        const d = mkdtempSync(join(tmpdir(), "vja-adopt-"));
+        try {
+            const [o, n] = [join(d, "old"), join(d, "new", "db")];
+            expect(adoptOldAppDb(o, n)).toBe(false); // 元が無い
+            mkdirSync(o);
+            writeFileSync(join(o, "app.db"), "1");
+            writeFileSync(join(o, "schema.json"), "{}");
+            expect(adoptOldAppDb(o, n)).toBe(true);
+            expect(readFileSync(join(n, "app.db"), "utf-8")).toBe("1");
+            expect(existsSync(join(n, "schema.json"))).toBe(true);
+            expect(existsSync(join(o, "app.db"))).toBe(true);
+            writeFileSync(join(n, "app.db"), "2");
+            expect(adoptOldAppDb(o, n)).toBe(false);
+            expect(readFileSync(join(n, "app.db"), "utf-8")).toBe("2");
+        } finally { rmSync(d, { recursive: true, force: true }); }
     });
 });

@@ -50,3 +50,5 @@
 ## electrobun.configのcopyは「コピー元」がキー（同じ元を2回登録すると後が前を上書き）（2026-10-11）
 - `conf.build.copy`は`{コピー元: コピー先}`のマップ。`COPY_BUILD_FILES`（`src/mainview/qrcode.js`→`src/mainview/qrcode.js`）と、後半の`views/mainview/`への登録が同じキーで衝突し、`Resources/app/src/mainview/`へ`qrcode.js`/`marked.umd.js`が置かれなかった（実行時「実行用ライブラリコピー失敗」、ビルド後のコンパイルは`copyFileSync`が例外）。
 - 対処: 実行時ライブラリは`COPY_BUILD_FILES`から外し（`vja-runtime.js`だけは残す）、場所は`resolveWebviewLibPath`（`views/mainview/`→`src/mainview/`の順）で解決。`listWebviewLibFiles`を`buildProjectFiles`/`compileProject`/`copyCompileAssets`で使う。新しい実行時ライブラリは`WEBVIEW_RUNTIME_LIBS`へ足すだけでよい。
+
+- **日本語のプロジェクト名・画面名でコンパイルが失敗する（Electrobunのコマンドの問題）→ 前処理で回避済み**（2027-01-03、Linuxで確認）: `electrobun`コマンド（1.18.1）は古いbun 1.3.13を内蔵し、その`Bun.Archive`は英数字以外のファイル名を含むと`Failed to create tarball: ArchiveHeaderError`になる。`compileProject`が`BUN_OPTIONS=--preload=./scripts/archive-name-fix.js`を付けて、版を見分ける番号の計算に渡すファイル名だけを英数字の形に変える（配布物のファイル名は変わらない）。出力先のパスに空白が入ると`BUN_OPTIONS`が切れるため、相対パスで指定する。Electrobunを上げた時は、内蔵のbun（`BUN_BE_BUN=1 node_modules/electrobun/.cache/electrobun --version`）で直っているかを確かめ、不要なら外す
