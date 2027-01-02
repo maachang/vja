@@ -2722,7 +2722,7 @@ select.pv-input option {
 .help-md h3 { font-size: 14px; margin: 16px 0 6px; }
 .help-md p, .help-md ul, .help-md ol { margin: 8px 0; }
 .help-md ul, .help-md ol { padding-left: 22px; }
-.help-md code { font-family: monospace; font-size: 12px; background: var(--bg3); padding: 1px 4px; border-radius: 3px; }
+.help-md code { font-family: var(--editor-font-family); font-size: 12px; background: var(--bg3); padding: 1px 4px; border-radius: 3px; }
 .help-md pre { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 8px 10px; overflow-x: auto; }
 .help-md pre code { background: none; padding: 0; }
 /* スクリーンショット等の画像は、本文エリアの幅に収める（元の大きさを超えて拡大はしない） */
