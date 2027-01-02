@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { addDroppedNumberConditions, fixStepTableName, removeImpossibleCondition, asksSeparatePdfs, gatherOrder, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, fixNumberConditionColumns, fixProductCondition, normalizeColumnWords, findDroppedConditions, removeInventedCondition, removeInventedNumberCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
+import { addDroppedNumberConditions, addMissingFieldSteps, fixStepTableName, removeImpossibleCondition, asksSeparatePdfs, gatherOrder, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, fixNumberConditionColumns, fixProductCondition, normalizeColumnWords, findDroppedConditions, removeInventedCondition, removeInventedNumberCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -634,5 +634,24 @@ describe("removeImpossibleCondition（あり得ない取得の条件）", () => 
         for (const c of ["item_name が「ノート」のレコードを", "数量 が「3」以上のレコードを", "customer が「山田商店」のレコードを", "customer が「山田商店様」のレコードを", "qty が「0」でないレコードを id の順に"]) expect(f(c)).toBe(y(c));
         expect(f("amount が「500」以上のレコードを", "金額が500円以上の注文")).toBe(y("amount が「500」以上のレコードを"));
         expect(f("item_name が「ノート」で、amount が「500」以上のレコードを", "ノートの注文で、金額が５００円以上のもの")).toBe(y("item_name が「ノート」で、amount が「500」以上のレコードを"));
+    });
+});
+
+describe("addMissingFieldSteps（手順から抜けた、値の決まっている差し込み）", () => {
+    const pdf = '  - 帳票「請求書」のPDFを作成する', y = (...s: string[]) => ["説明: 請求先は「各位」", "アクション:", "  - orders テーブルの全件を取得する", ...s].join("\n");
+    const f = (request: string, yaml = y(pdf)) => addMissingFieldSteps(yaml, request, "請求書", ["請求先", "発行日"]);
+    const step = (v: string) => `  - 帳票「請求書」の差し込み「請求先」に 「${v}」 を入れる`;
+    test("PDFを作る手順の前に足す", () => {
+        expect(f("請求書を作ってほしい。請求先は「関係者各位」、金額は数量×単価")).toBe(y(step("関係者各位"), pdf));
+        for (const t of ["請求先に「各位」と入れる", "請求先には「各位」を入れて", "請求先を「各位」にして", "請求先も「各位」にする"]) expect(f(t)).toBe(y(step("各位"), pdf));
+        const quoted = y('  - "帳票「請求書」のPDFを作成する"');
+        expect(f("請求先は「各位」", quoted)).toBe(y('  - "帳票「請求書」の差し込み「請求先」に 「各位」 を入れる"', '  - "帳票「請求書」のPDFを作成する"'));
+        const loop = y("  - グループごとに以下を繰り返す:", "      - 帳票「請求書」のPDFを作成する");
+        expect(f("請求先は「各位」", loop)).toBe(y("  - グループごとに以下を繰り返す:", "    " + step("各位"), "      - 帳票「請求書」のPDFを作成する"));
+    });
+    test("もうある・値が決まらない・PDFの手順が1つでない時は変えない", () => {
+        for (const t of ["請求先は取引先の名前", "請求先は「御中」ではなく「各位」", "請求先が「各位」の注文", "請求先は「各位」の場合だけ印刷", "宛先は「各位」", ""]) expect(f(t)).toBe(y(pdf));
+        const has = y(step("各位"), pdf), two = y(pdf, pdf), none = y();
+        for (const s of [has, two, none]) expect(f("請求先は「各位」", s)).toBe(s);
     });
 });

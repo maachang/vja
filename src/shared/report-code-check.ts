@@ -366,6 +366,22 @@ export const removeInventedCondition = (yamlText: string, request: string, colum
     return yamlText.replace(/^([ \t]*-[ \t]*["']?\S+[ \t]*テーブル)から、[^\s、。「」]+[ \t]*[がは][ \t]*「(\d+)」[ \t]*の?[ \t]*(?:レコード|行)を(.*取得する)/gm, (all, head, n, tail) => (new RegExp(`(?<!\\d)${n}(?!\\d)`).test(digits) ? all : `${head}の全件を${tail}`));
 };
 
+// 依頼文が値まで決めている差し込み（「請求先は「関係者各位」」）が手順のどこにも無い時に、入れる手順を「PDFを作成する」の前に足す
+// （2027-01-02）。7Bは手順からよく落とし、JSを作り直しても入らないことがあるため。値が「」で書かれていて1つに決まり、帳票にその
+// 差し込みがあり、PDFを作る手順が1つの時だけ。「〜ではなく」「〜の場合」等の言い方は変えない
+export const addMissingFieldSteps = (yamlText: string, request: string, reportName: string, fields: string[]): string => {
+    const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), at = Math.max(0, yamlText.search(/^アクション:/m));
+    const body = yamlText.slice(at), pdfs = body.match(/^[ \t]*-.*PDF(?:を|の)作成.*$/gm) || [];
+    if (pdfs.length !== 1) return yamlText;
+    const add = fields.filter((f) => !body.includes(f)).flatMap((f) => {
+        const said = [...request.matchAll(new RegExp(`${esc(f)}」?(?:の欄)?(?:には|は|に|も|を)[ 　]*「([^」]+)」([^、。]{0,6})`, "g"))];
+        return said.length === 1 && !/ではな|でな|以外|場合|なら|とき|時|同じ/.test(said[0][2]) ? [`帳票「${reportName}」の差し込み「${f}」に 「${said[0][1]}」 を入れる`] : [];
+    });
+    if (add.length === 0) return yamlText;
+    const [, head, quote] = pdfs[0].match(/^([ \t]*-[ \t]*)(["']?)/)!;
+    return yamlText.slice(0, at) + body.replace(pdfs[0], () => [...add.map((s) => `${head}${quote}${s}${quote}`), pdfs[0]].join("\n"));
+};
+
 // 手順の取得の条件から、あり得ない条件を外す（2027-01-02）。残すと、JSがエラーで止まるか、明細が空になるため。
 //  ① 帳票にだけある列の条件（「amount が「0」以外」「amount が「金額」」）。データベースの表に無い列なので、必ずエラーになる。
 //     依頼文にある数字の条件（「金額が500円以上」→「amount が「500」以上」）は、計算の条件の言い換えなので残す

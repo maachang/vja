@@ -1271,7 +1271,8 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
             // 依頼に無い数字の条件は、ほかの条件がある時だけ外す。名前の条件（「山田商店の注文」）を補って初めて2つになることがあるので、もう一度外す
             const columns = usedTables.flatMap((t) => t.columns || []);
             const asked = enabledReports.length > 0 ? window.REPORT_AI.removeInventedNumberCondition(named, window.REPORT_AI.normalizeColumnWords(inputText, columns), columns) : named;
-            const stripped = enabledReports.length > 0 ? fixGatherOrder(asked, inputText, usedTables, pd.widgets) : asked;
+            const ordered = enabledReports.length > 0 ? fixGatherOrder(asked, inputText, usedTables, pd.widgets) : asked;
+            const stripped = reportDefs.length === 1 ? window.REPORT_AI.addMissingFieldSteps(ordered, inputText, reportDefs[0].name, _reportFields(reportDefs).map((f) => f.key)) : ordered;
 
             // モーダルを再表示する前にデータモデルに新YAMLと依頼テキストを書き込み
             _applyGeneratedEventYaml(wid, evName, stripped, inputText);
