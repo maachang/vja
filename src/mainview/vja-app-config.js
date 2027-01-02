@@ -91,7 +91,10 @@ async function saveAppEvent() {
     showToast("アプリイベントを保存しました");
 }
 
-function openProjectInfo() {
+// プロジェクト情報を保存した後に続ける処理（実行の時に名前が空だった場合）。メニューから開いた時は、前の分が残らないよう空にする
+let _piOnSaved = null;
+function openProjectInfo(onSaved) {
+    _piOnSaved = typeof onSaved === "function" ? onSaved : null;
     showModal(
         mhdrHTML("📁 プロジェクト情報") +
         render("ac-tpl-project-info", {
@@ -115,6 +118,7 @@ function openProjectInfo() {
 // 保留していた次ステップへの継続コールバックも破棄し、ウィザードを中断する
 function piCancel() {
     if (typeof WIZARD_STATE !== "undefined") WIZARD_STATE.resumeAfterProjectInfo = null;
+    _piOnSaved = null;
     closeModal();
 }
 
@@ -151,6 +155,9 @@ function saveProjectInfo() {
         WIZARD_STATE.resumeAfterProjectInfo = null;
         resume();
     }
+    const onSaved = _piOnSaved;
+    _piOnSaved = null;
+    if (onSaved) onSaved();
 }
 
 /* ── 拡張ランタイム ── */

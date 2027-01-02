@@ -218,7 +218,7 @@ export type VjaRPCType = {
             runProjectRequest: { params: { projectData: string }; response: { ok: boolean; error?: string } };
 
             // ── DBデータクリア ────────────────────────────
-            clearProjectDbRequest: { params: { _?: never }; response: { ok: boolean; error?: string } };
+            clearProjectDbRequest: { params: { name?: string }; response: { ok: boolean; error?: string } };
 
             // ── DBバックアップ/リストア ────────────────────
             backupDbRequest: { params: { destPath: string }; response: { ok: boolean; error?: string } };

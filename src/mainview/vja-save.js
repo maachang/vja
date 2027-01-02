@@ -212,6 +212,12 @@ async function actCompileProject() {
 
 async function actRunProject() {
     if (!bunSaveProject) { showVjaAlert("bridge が読み込まれていません"); return; }
+    // DBの保存場所はプロジェクト名で決まる。名前が空だと、名前の無いほかのアプリと同じDBを使い、データを消してしまう（2027-01-03）
+    if (!getProjectData().projectInfo.name?.trim()) {
+        showToast("実行する前に、プロジェクト情報（プロジェクト名）を入力してください");
+        openProjectInfo(actRunProject);
+        return;
+    }
     const runBtn = $("btn-run-project");
     const stopBtn = $("btn-stop-project");
     if (runBtn) runBtn.disabled = true;
@@ -242,12 +248,17 @@ async function actRunProject() {
 
 async function actClearProjectDb() {
     closeAllMenus();
+    const name = getProjectData().projectInfo.name || "";
+    if (!name.trim()) {
+        showVjaAlert("プロジェクト名が空のため、削除するDBを決められません。プロジェクト情報でプロジェクト名を設定してください。");
+        return;
+    }
     const confirmed = await vja.app.showConfirm(
-        "このプロジェクトのDBデータを全て削除します。\nこの操作は元に戻せません。よろしいですか？"
+        "プロジェクト「" + name + "」のDBデータを全て削除します。\nこの操作は元に戻せません。よろしいですか？"
     );
     if (!confirmed) return;
     try {
-        await vja.project.clearDb();
+        await vja.project.clearDb(name);
         showToast("DBデータをクリアしました");
     } catch (e) {
         showVjaAlert("DBクリアに失敗しました: " + (e.message || "不明なエラー"));

@@ -576,13 +576,15 @@ const vjaRPC = BrowserView.defineRPC<VjaRPCType>({
 
             // ══ DBデータクリア ════════════════════════════
 
-            clearProjectDbRequest: async () => {
+            // 【AIメモ】消すDBは、画面から渡された名前で決める。以前は最後に開いた・保存した・実行したプロジェクトを消しており、
+            // 「新規作成」の後に押すと、前のプロジェクトのデータが消えた（2027-01-03）
+            clearProjectDbRequest: async ({ name }) => {
                 try {
-                    if (!_currentProjectDbDir) {
-                        return { ok: false, error: "プロジェクトが読み込まれていません" };
+                    if (!name?.trim()) {
+                        return { ok: false, error: "プロジェクト名が設定されていません" };
                     }
                     closeProjectDb();
-                    clearProjectDb(_currentProjectDbDir);
+                    clearProjectDb(join(_projectWorkDir, name, "db"));
                     return { ok: true };
                 } catch (e: any) {
                     return { ok: false, error: e.message };

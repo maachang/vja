@@ -1162,8 +1162,9 @@ w.vja = {
         },
         navigate: (formName: string) =>
             r.navigateFormRequest({ formName }).then(() => { }),
-        clearDb: () =>
-            r.clearProjectDbRequest({}).then((res: any) => { if (!res.ok) throw new Error(res.error || "clearDb failed"); }),
+        // name: 画面で開いているプロジェクトの名前。Bun側は、新規作成をしても前のプロジェクトを覚えたままのため、必ず渡す
+        clearDb: (name: string) =>
+            r.clearProjectDbRequest({ name }).then((res: any) => { if (!res.ok) throw new Error(res.error || "clearDb failed"); }),
     },
     // ── セッション管理 ────────────────────────────────
     session: {
