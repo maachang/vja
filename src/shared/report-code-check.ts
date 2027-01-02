@@ -405,6 +405,18 @@ export const addMissingFieldSteps = (yamlText: string, request: string, reportNa
     return yamlText.slice(0, at) + body.replace(pdfs[0], () => [...add.map((s) => `${head}${quote}${s}${quote}`), pdfs[0]].join("\n"));
 };
 
+// 取得の手順で、並び順が条件の値になっているもの（「qty が「降順」のレコードを取得する」）を、並び順の書き方（「全件を qty の降順に取得する」）に直す
+// （2027-01-02）。条件の値として読まれると、品名等の条件を補う処理が働かず、JSでは名前の条件が崩れて行が抜けるため。
+// 後ろに別の並び順（「id の順に」）があっても、依頼を写した「降順」の方を残す
+export const fixOrderCondition = (yamlText: string, columns: Column[]): string => {
+    const names = new Set(columns.flatMap((c) => [c.name, c.labelJa]).filter(Boolean));
+    return yamlText.replace(/^([ \t]*-[ \t]*["']?\S+[ \t]*テーブル)から、(.*?)([^\s、。「」]+)[ \t]*[がは][ \t]*「(降順|昇順)」(?:で、?|の)?[ \t]*(.*?)(レコード|行|データ)を[ \t]*(?:[^\s、。「」を]+[ \t]*の[ \t]*(?:昇|降)?順[ \t]*(?:に|で)[ \t]*)?(取得する["']?[ \t]*)$/gm, (all, head, before, col, dir, after, noun, tail) => {
+        if (!names.has(col) || /「(?:降順|昇順)」/.test(before + after)) return all;
+        const cond = `${before}${after}`.trim().replace(/(?:で|の|、|且つ|かつ)+$/, "").trim();
+        return `${head}${cond ? `から、${cond}の${noun}を` : "の全件を"} ${col} の${dir}に${tail}`;
+    });
+};
+
 // 手順の取得の条件から、あり得ない条件を外す（2027-01-02）。残すと、JSがエラーで止まるか、明細が空になるため。
 //  ① 帳票にだけある列の条件（「amount が「0」以外」「amount が「金額」」）。データベースの表に無い列なので、必ずエラーになる。
 //     依頼文にある数字の条件（「金額が500円以上」→「amount が「500」以上」）は、計算の条件の言い換えなので残す
@@ -586,15 +598,35 @@ export const conditionNames = (request: string, columns: Column[], otherNames: s
 //     手順を作る時に除く条件をよく落とし、JSを作り直しても入らないことがあるため。取得の手順が1つで、「または」が無い時だけ
 //  ④ 絞り込む名前（「山田商店の注文で」）が1つだけで、取得の手順にも「〜の場合」にも無い時は、「customer が「山田商店」」を足す（2027-01-01）。
 //     差し込み（請求先）に同じ名前があっても、絞り込みにはならないので、数えない
+//  ⑤ 「ノートの注文とペンの注文を、得意先ごとに並べて」の取得が、値だけ違う2つの手順（ノートを取得・ペンを取得）に分かれている時は、
+//     「item_name が「ノート」または「ペン」」の1つの手順にまとめる（2027-01-02）。分かれたままだと、全体の並び順にならないため。
+//     「会社ごとに」から、依頼に無い名前（「会社A」「会社B」）を作って分けている時も、依頼の2つの名前に直す。
+//     「ノートを先に」のように順番の指定がある時と、2つの手順の間に別の手順がある時は、まとめない
+const mergeSplitFetch = (yamlText: string, request: string, kinds: Record<string, NameKind>, nameCols: (string | undefined)[], columnOf: (name: string) => string | undefined): string => {
+    const pairs = [...unionParts(request).map((p) => p.map(unionKey)), ...namePairs(request)].filter(([p, q]) => p !== q && kinds[p] && kinds[p] === kinds[q]);
+    if (pairs.length === 0 || /先に|後に|続け|次に|最初に|最後に|その後|それぞれ|別々/.test(request)) return yamlText;
+    const STEP = /^([ \t]*-[ \t]*["']?\S+[ \t]*テーブルから、)([^\s、。「」]+)[ \t]*[がは][ \t]*[「'"]([^「」'"]+)[」'"][ \t]*(の?[ \t]*(?:レコード|行|データ)を.*取得する["']?)[ \t]*$/;
+    const lines = yamlText.split("\n"), out: string[] = [], same = (a: RegExpMatchArray, b: RegExpMatchArray | null) => !!b && [1, 2, 4].every((k) => a[k] === b[k]);
+    for (let i = 0; i < lines.length; i++) {
+        const first = lines[i].match(STEP), group = first ? [first] : [];
+        while (first) { const next = lines[i + group.length]?.match(STEP) ?? null; if (!same(first, next)) break; group.push(next!); }
+        const values = [...new Set(group.map((m) => m[3]))], pair = values.length < 2 ? undefined
+            : pairs.find((p) => values.length === 2 && values.every((v) => p.includes(v))) || (pairs.length === 1 && nameCols.includes(first![2]) && !values.some((v) => request.includes(v)) ? pairs[0] : undefined);
+        if (!pair) { out.push(lines[i]); continue; }
+        out.push(`${first![1]}${values.every((v) => pair.includes(v)) ? first![2] : columnOf(pair[0])} が「${pair[0]}」または「${pair[1]}」${first![4]}`);
+        i += group.length - 1;
+    }
+    return out.join("\n");
+};
 export const fixNameConditionColumns = (yamlText: string, request: string, columns: Column[], tableNames: string[], kinds: Record<string, NameKind>, excluded: string[] = []): string => {
     const cols = nameColumns(columns);
     if (!cols) return yamlText;
     const FETCH = /^[ \t]*-.*取得する["']?[ \t]*$/gm;
     const tax = columns.flatMap((c) => (/税区分|^tax_?class$/i.test(`${c.labelJa || c.name || ""}`) ? [c.name, c.labelJa] : []));
-    const swapped = yamlText.replace(FETCH, (step) => step.replace(/([がは][ \t]*)(['"])([^'"「」]+)\2/g, (all, head, _q, name) => (kinds[name] ? `${head.trimEnd()}「${name}」` : all)).replace(/「([^」]+?)の(?:注文|商品|明細|売上|取引|伝票|仕入|記録|行|データ|レコード)」/g, (all, name) => (kinds[name] ? `「${name}」` : all)).replace(/([^\s、。「」]+?)([ \t]*[がは][ \t]*「([^」]+)」)/g, (all, col, tail, value) => {
+    const swapped = mergeSplitFetch(yamlText.replace(FETCH, (step) => step.replace(/([がは][ \t]*)(['"])([^'"「」]+)\2/g, (all, head, _q, name) => (kinds[name] ? `${head.trimEnd()}「${name}」` : all)).replace(/「([^」]+?)の(?:注文|商品|明細|売上|取引|伝票|仕入|記録|行|データ|レコード)」/g, (all, name) => (kinds[name] ? `「${name}」` : all)).replace(/([^\s、。「」]+?)([ \t]*[がは][ \t]*「([^」]+)」)/g, (all, col, tail, value) => {
         const right = kinds[value] && cols[kinds[value]], wrong = right === cols.party ? cols.item : cols.party;
         return !right ? all : col === wrong.name || (col && tax.includes(col)) ? right.name + tail : col === wrong.labelJa ? (right.labelJa || right.name) + tail : all;
-    }));
+    })), request, kinds, [cols.party, cols.item].flatMap((c) => [c.name, c.labelJa]), (n) => cols[kinds[n]].name);
     const steps = swapped.match(FETCH) || [];
     const body = swapped.split("\n").filter((l) => !/^説明/.test(l)).join("\n"), lost = excluded.filter((n) => kinds[n] && !body.includes(n));
     if (lost.length > 0 && steps.length === 1 && tableNames.length === 1 && !/または|もしくは/.test(steps[0])) {
@@ -614,6 +646,9 @@ export const fixNameConditionColumns = (yamlText: string, request: string, colum
         || namePairs(request).find(([p, q]) => kinds[p] && kinds[p] === kinds[q] && only.length === 2);
     if (!pair || steps.length !== 1 || tableNames.length !== 1) return swapped;
     const step = steps[0], values = [...step.matchAll(/「([^」]*)」/g)].map((m) => m[1]), conds = pair.map((v) => `${cols[kinds[v]].name} が「${v}」`);
+    // 条件が無く、並び順だけがある手順（「全件を qty の降順に取得する」）は、並び順を残して条件を足す
+    const sorted = step.match(/^([ \t]*-[ \t]*["']?\S+[ \t]*テーブル)の全件を[ \t]*([^\s、。「」を]+[ \t]*の(?:昇|降)?順に取得する.*)$/);
+    if (sorted && sorted[1].includes(tableNames[0])) return swapped.replace(step, () => `${sorted[1]}から、${kinds[pair[0]] === kinds[pair[1]] ? `${cols[kinds[pair[0]]].name} が「${pair[0]}」または「${pair[1]}」` : conds.join("または ")}のレコードを ${sorted[2]}`);
     if (values.some((v) => !pair.includes(v)) || /以外|でない|ではない|且つ|かつ|順/.test(step) || conds.every((c) => step.includes(c)) || (kinds[pair[0]] === kinds[pair[1]] && pair.every((v) => values.includes(v)))) return swapped;
     return swapped.replace(step, () => `${step.match(/^[ \t]*/)![0]}- ${tableNames[0]} テーブルから、${conds.join("または ")}のレコードを取得する`);
 };

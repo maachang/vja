@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { addDroppedNumberConditions, addMissingFieldSteps, fixStepTableName, removeImpossibleCondition, asksSeparatePdfs, gatherOrder, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, fixNumberConditionColumns, fixProductCondition, normalizeColumnWords, findDroppedConditions, removeInventedCondition, removeInventedNumberCondition, findInventedReportRows, findReportCodeIssues, fixReportNames, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
+import { addDroppedNumberConditions, addMissingFieldSteps, fixStepTableName, fixOrderCondition, removeImpossibleCondition, asksSeparatePdfs, gatherOrder, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, fixNumberConditionColumns, fixProductCondition, normalizeColumnWords, findDroppedConditions, removeInventedCondition, removeInventedNumberCondition, findInventedReportRows, findReportCodeIssues, fixReportNames, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -721,5 +721,39 @@ describe("fixReportNames（帳票名の代わりに書かれた日本語の呼�
         expect(fixReportNames(c("見積書"), [inv], ["invoice"])).toBe(c("見積書"));
         expect(fixReportNames(c("請求書"), [inv, d("invoice2", "請求書。控え")], ["invoice"])).toBe(c("請求書"));
         expect(fixReportNames(c("請求書"), [d("invoice")], ["invoice"])).toBe(c("請求書"));
+    });
+});
+
+describe("分かれた取得・条件に入った並び順（37回目）", () => {
+    const C = [{ name: "customer", labelJa: "取引先" }, { name: "item_name", labelJa: "品名" }, { name: "qty", labelJa: "数量" }, { name: "price", labelJa: "単価" }];
+    const K = { ノート: "item", ペン: "item" } as any, step = (s: string) => `アクション:\n  - ${s}\n  - 取得した各行を入れる`;
+    const fix = (y: string, t: string, k = K) => fixNameConditionColumns(y, t, C, ["orders"], k);
+    const two = 'アクション:\n  - "orders テーブルから、customer が \'ノート\' のレコードを qty の順に取得する"\n  - "orders テーブルから、customer が \'ペン\' のレコードを qty の順に取得する"\n  - 取得した各行を入れる';
+    test("値だけ違う2つの取得を、1つにまとめる", () => {
+        for (const t of ["ノートの注文とペンの注文を、得意先ごとに並べて", "ノートとペンの注文を、得意先ごとに並べて"]) expect(fix(two, t)).toMatch(/^アクション:\n  - "orders テーブルから、item_name が「ノート」または「ペン」\s?のレコードを qty の順に取得する"\n  - 取得した各行を入れる$/);
+    });
+    test("依頼に無い名前を作って分けた取得を、依頼の2つの名前に直す", () => {
+        const made = two.replace("'ノート'", "'会社A'").replace("'ペン'", "'会社B'"), t = "ノートの注文とペンの注文を、会社ごとに並べて";
+        const want = /^アクション:\n  - "orders テーブルから、item_name が「ノート」または「ペン」\s?のレコードを qty の順に取得する"\n  - 取得した各行を入れる$/;
+        expect(fix(made, t)).toMatch(want);
+        expect(fix(made.replace("  - 取得した", "  - \"orders テーブルから、customer が '会社C' のレコードを qty の順に取得する\"\n  - 取得した"), t)).toMatch(want);
+        expect(fix(made, "ノートの注文とペンの注文と、会社Aの注文")).not.toContain("または");
+        expect(fix(made.replace(/customer/g, "qty"), t)).not.toContain("または");
+    });
+    test("順番の指定がある・間に別の手順がある・条件がほかも違う時は、まとめない", () => {
+        expect(fix(two, "ノートの注文とペンの注文を載せたい。ノートを先に")).not.toContain("または");
+        expect(fix(two.replace('"\n  - "orders', '"\n  - 明細に入れる\n  - "orders'), "ノートの注文とペンの注文を、得意先ごとに並べて")).not.toContain("または");
+        expect(fix(two.replace("qty の順", "price の順"), "ノートの注文とペンの注文を、得意先ごとに並べて")).not.toContain("または");
+    });
+    test("条件に入った「降順」を、並び順に直す。ほかの条件は残す", () => {
+        const f = (s: string) => fixOrderCondition(step(s), C);
+        expect(f("orders テーブルから、qty が「降順」のレコードを取得する")).toBe(step("orders テーブルの全件を qty の降順に取得する"));
+        expect(f("orders テーブルから、数量 が「降順」のレコードを id の順に取得する")).toBe(step("orders テーブルの全件を 数量 の降順に取得する"));
+        expect(f("orders テーブルから、price が「降順」で、item_name が「お茶」以外のレコードを取得する")).toBe(step("orders テーブルから、item_name が「お茶」以外のレコードを price の降順に取得する"));
+        expect(f("orders テーブルから、item_name が「お茶」以外で、price が「昇順」のレコードを取得する")).toBe(step("orders テーブルから、item_name が「お茶」以外のレコードを price の昇順に取得する"));
+        for (const s of ["orders テーブルから、memo が「降順」のレコードを取得する", "orders テーブルから、qty が「3」以上のレコードを取得する"]) expect(f(s)).toBe(step(s));
+    });
+    test("並び順だけの手順に、2つの名前の条件を足す（並び順は残す）", () => {
+        expect(fix(step("orders テーブルの全件を qty の降順に取得する"), "ノートの注文とペンの注文を、数量の多い順に並べて")).toBe(step("orders テーブルから、item_name が「ノート」または「ペン」のレコードを qty の降順に取得する"));
     });
 });
