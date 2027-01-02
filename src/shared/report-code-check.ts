@@ -116,8 +116,7 @@ export const findMissingFilter = (code: string, request: string, columnLabels: s
     const notValue = (s: string) => /(?:名|名前|額|日|数|価|番号|欄|列|計|区分|税|率|順|一覧|テーブル)$/.test(s) || names.some((n) => n.includes(s) || s.includes(n));
     // 「注文ごとに1つのPDF」の「ごと」は、「注文ご」と「に1つ」ではない（2027-01-01。正しいコードに、ありえない条件を足させていた）
     // Aは区切りから「と」まで。「商品一覧表にみかんとぶどうを印刷」は、最初の助詞の後を取る（「はがき」「のり」は切らない）
-    const pair = [...request.matchAll(/(?<=^|[、。\s])「?([^\s、。「」とを]+)(?<!(?<!りん|いち|たま|だん)ご)」?と「?([^\s、。「」とを]{1,2}[^\s、。「」とをのにはがで]*)」?(の[^\s、。をでにがは]{1,8}|(?:だけ)?を(?:載せ|入れ|印刷|出力))/g)]
-        .map((m) => ({ a: m[1].replace(/^[^にはで]{2,}?(?:には|では|に|は|で)(?=.)/, ""), b: m[2], tail: m[3] })).find((x) => !notValue(x.a) && !notValue(x.b));
+    const pair = pairsOf(request).find((x) => !notValue(x.a) && !notValue(x.b));
     if (pair && !only && !label) return [{ line: lineOf(code, select), message: `依頼文の「${pair.a}と${pair.b}${pair.tail}」の条件がSQLに無く、全件を取得しています。SELECT に WHERE 列 IN (?, ?) を足し、値に「${pair.a}」と「${pair.b}」を渡して、その行だけを取得してください` }];
     const none = [...request.matchAll(/(?<=^|[、。\s])「?([^\s、。「」の]{2,})」?の[^\s、。「」のをに]{1,6}(?=が(?:[1１一]件も|(?:[1１一]|ひと)つも)?(?:無|な[いけ]))/g)]
         .find((m) => !notValue(m[1]) && !/^(?:対象|該当|条件|指定|選択|登録|今日|本日|昨日|今月|先月|今年|全|すべて|画面|入力|注文|商品|顧客|取引|売上|在庫|データ|帳票|表)/.test(m[1]));
@@ -316,6 +315,15 @@ const EITHER = "のどちらかに当てはまること";
 const COMPANY = /(?:商店|商会|商事|工業|産業|製作所|会社|物産|建設|電機|（株）|\(株\))$/;
 const partyColumns = (columns: Column[]) => columns.filter((c) => /取引先|得意先|顧客|客先|納品先|会社|customer|client/i.test(`${c.name || ""} ${c.labelJa || ""}`));
 const itemColumns = (columns: Column[]) => { const party = partyColumns(columns); return columns.filter((c) => !party.includes(c) && /品名|商品名|製品名|品目|^(?:item|product)(?:_?name)?$/i.test(`${c.labelJa || c.name || ""}`)); };
+// 「AとBの注文」「AとBを載せた」のAとB、その後の言葉
+const pairsOf = (request: string) => [...request.matchAll(/(?<=^|[、。\s])「?([^\s、。「」とを]+)(?<!(?<!りん|いち|たま|だん)ご)」?と「?([^\s、。「」とを]{1,2}[^\s、。「」とをのにはがで]*)」?(の[^\s、。をでにがは]{1,8}|(?:だけ)?を(?:載せ|入れ|印刷|出力))/g)]
+    .map((m) => ({ a: m[1].replace(/^[^にはで]{2,}?(?:には|では|に|は|で)(?=.)/, ""), b: m[2], tail: m[3] }));
+// 「ペンとノートの注文」（どちらかに当てはまる注文）の2つの名前（2027-01-02）。「AとBを載せた」は帳票の項目のこともあり、
+// 「ペンとお茶以外」「ペンとお茶の注文は除く」は逆の意味になるので、対象にしない。
+// 助詞が混じるもの（「空のときは全部の商品」の「と＋きは全部」）も、名前ではない
+const namePairs = (request: string): [string, string][] => /以外|除|抜[いき]|外[しす]|飛ば|(?:載せ|入れ|含め)(?:な|ず)/.test(request) ? []
+    : pairsOf(request).filter((p) => /^の(?:注文|商品|明細|売上|取引|伝票|仕入|記録|行|データ|レコード)/.test(p.tail)).map((p): [string, string] => [p.a, p.b])
+        .filter((p) => p.every((w) => !/[のはがにで]|^き/.test(w)));
 const unionKey = (part: string) => part.replace(/^.*[\s「]|」$/g, "");
 export const requestConditions = (requestText: string, columns: Column[], otherNames: string[]): { key: string; text: string; inText: (s: string) => boolean }[] => {
     // 「ただしお茶は除く」の「ただし」は、値に含めない
@@ -338,6 +346,7 @@ export const requestConditions = (requestText: string, columns: Column[], otherN
     for (const m of request.matchAll(new RegExp(`(?<=^|[、。\\sはにで])「?([^\\s、。「」のをがはにでと]{2,}?)」?以外(?:の${noun})?(?=[をでにがは、]|だけ|のみ)`, "g"))) if (!/税|軽減|標準|^(?:上記|前述|下記)$/.test(m[1])) add(m[1], `「${m[1]}」を除くこと`);
     for (const m of request.matchAll(new RegExp(`(?<=^|[、。\\sはにで])${word}の${noun}(?=[をでにが、]|だけ|のみ|から|の(?:うち|中|内))`, "g"))) add(m[1], `「${m[1]}」のものだけにすること`);
     for (const [p, q] of unionParts(request)) for (const w of [p, q]) add(unionKey(w), `「${p}」と「${q}」${EITHER}`);
+    for (const [p, q] of namePairs(request)) if ([p, q].every((w) => w.length >= 2 && !/\d|税|軽減|標準/.test(w) && isValue(w))) for (const w of [p, q]) add(w, `「${p}」と「${q}」${EITHER}`);
     return out;
 };
 
@@ -560,6 +569,7 @@ export const conditionNames = (request: string, columns: Column[], otherNames: s
 //     いれば「ノート」に直してから見る。税区分の列（「tax_class が 'ペン' 以外」）も、名前の値が入ることは無いので直す
 //  ② 「佐藤工業の注文とお茶の注文」は、「customer が「佐藤工業」または item_name が「お茶」」の形にする。取得の手順が1つで、
 //     ほかの条件が無い時だけ。2つの名前の列が同じで、どちらも手順にある時は、そのままでよい
+//     「ペンとノートの注文」も、2つの名前の列が同じで、ほかに名前が無い時は、同じ形で補う
 //  ③ 除く名前（excluded。「ノートは載せないで」）が手順のどこにも無い時は、「item_name が「ノート」以外」を取得の条件に足す。7Bは
 //     手順を作る時に除く条件をよく落とし、JSを作り直しても入らないことがあるため。取得の手順が1つで、「または」が無い時だけ
 //  ④ 絞り込む名前（「山田商店の注文で」）が1つだけで、取得の手順にも「〜の場合」にも無い時は、「customer が「山田商店」」を足す（2027-01-01）。
@@ -583,12 +593,13 @@ export const fixNameConditionColumns = (yamlText: string, request: string, colum
         return swapped.replace(step, () => fixed);
     }
     const only = Object.keys(kinds), from = steps[0]?.match(/^([ \t]*-[ \t]*["']?\S+[ \t]*テーブル)(?:から、(?=.*(?:レコード|行)を)|の全件を)(.*)$/);
-    if (only.length === 1 && !excluded.includes(only[0]) && steps.length === 1 && tableNames.length === 1 && from && from[1].includes(tableNames[0]) && !/または|もしくは/.test(steps[0]) && unionParts(request).length === 0
+    if (only.length === 1 && !excluded.includes(only[0]) && steps.length === 1 && tableNames.length === 1 && from && from[1].includes(tableNames[0]) && !/または|もしくは/.test(steps[0]) && unionParts(request).length === 0 && namePairs(request).length === 0
         && !swapped.split("\n").some((l) => (l === steps[0] || /場合/.test(l)) && l.includes(only[0]))) {
         const cond = `${cols[kinds[only[0]]].name} が「${only[0]}」`;
         return swapped.replace(steps[0], () => `${from[1]}から、${cond}${steps[0].includes("の全件を") ? "のレコードを" : "で、"}${from[2]}`);
     }
-    const pair = unionParts(request).map((p) => p.map(unionKey)).find(([p, q]) => kinds[p] && kinds[q]);
+    const pair = unionParts(request).map((p) => p.map(unionKey)).find(([p, q]) => kinds[p] && kinds[q])
+        || namePairs(request).find(([p, q]) => kinds[p] && kinds[p] === kinds[q] && only.length === 2);
     if (!pair || steps.length !== 1 || tableNames.length !== 1) return swapped;
     const step = steps[0], values = [...step.matchAll(/「([^」]*)」/g)].map((m) => m[1]), conds = pair.map((v) => `${cols[kinds[v]].name} が「${v}」`);
     if (values.some((v) => !pair.includes(v)) || /以外|でない|ではない|且つ|かつ|順/.test(step) || conds.every((c) => step.includes(c)) || (kinds[pair[0]] === kinds[pair[1]] && pair.every((v) => values.includes(v)))) return swapped;

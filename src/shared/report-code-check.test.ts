@@ -679,3 +679,22 @@ describe("差し込みの値での絞り込みと、「〜以外」", () => {
         expect(fixNameConditionColumns(y, t, C, ["orders"], { ノート: "item" }, ["ノート"])).toBe("アクション:\n  - orders テーブルから、item_name が「ノート」以外のレコードを取得する");
     });
 });
+
+describe("「ペンとノートの注文」（名前が2つの条件）", () => {
+    const C = [{ name: "id" }, { name: "customer", labelJa: "取引先" }, { name: "item_name", labelJa: "品名" }, { name: "qty", labelJa: "数量" }, { name: "tax_class", labelJa: "税区分" }];
+    const all = "アクション:\n  - orders テーブルの全件を取得する", both = "アクション:\n  - orders テーブルから、item_name が「ペン」または item_name が「ノート」のレコードを取得する";
+    const names = (t: string) => conditionNames(t, C, ["orders", "請求書", "請求先", "発行日"]).map((n) => n.name);
+    const f = (y: string, t: string, k: any = { ペン: "item", ノート: "item" }) => fixNameConditionColumns(y, t, C, ["orders"], k);
+    test("2つの名前を読み、全件を取る手順に補う", () => {
+        for (const t of ["ペンとノートの注文で請求書を作る", "請求書にペンとノートの注文を載せる", "「ペン」と「ノート」の商品を請求書に"]) { expect(names(t)).toEqual(["ペン", "ノート"]); expect(f(all, t)).toBe(both); }
+    });
+    test("読まない・補わない言い方", () => {
+        for (const t of ["ペンとノート以外の注文を請求書に", "ペンとノートの注文は除いて請求書に", "取引先と品名の明細を請求書に", "今日と昨日の注文を請求書に", "標準税率と軽減税率の注文を請求書に", "住所と電話を入れた請求書", "入力欄が空のときは全部の商品を請求書に", "何も無いときは全部の注文を請求書に"]) expect(names(t).filter((n) => !/^(?:ペン|ノート)$/.test(n))).toEqual([]);
+        expect(f(all, "ペンとノートの注文は除いて請求書に")).toBe(all);
+        const t = "ペンとノートの注文で請求書を作る", has = all.replace("の全件を", "から、qty が「3」以上のレコードを");
+        expect(f(has, t)).toBe(has);
+        expect(f(both, t)).toBe(both);
+        expect(f(all, t, { ペン: "item" })).toBe(all); // 片方しか分からない時
+        expect(f(all, "山田商店とペンの注文で請求書を作る", { 山田商店: "party", ペン: "item" })).toBe(all); // 列が違う時
+    });
+});
