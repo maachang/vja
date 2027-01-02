@@ -1,6 +1,6 @@
 // event-step-fix.ts（画面の基本の処理の直し）のテスト。例は、小さな業務アプリを通しで作った時に7Bが実際に書いた手順・コード
 import { describe, expect, test } from "bun:test";
-import { addMissingReturn, addSaveColumns, fixAwaitIndex, fixEmptyKeyInsert, fixLabelAsInput, fixLabelAsInputInCode, fixReceivedId, fixReturnStep, fixRowIndexAsId, labelPairs, passedKeys } from "./event-step-fix";
+import { addMissingReturn, addSaveColumns, findAutoIdInput, fixAwaitIndex, fixEmptyKeyInsert, fixLabelAsInput, fixLabelAsInputInCode, fixReceivedId, fixReturnStep, fixRowIndexAsId, labelPairs, passedKeys } from "./event-step-fix";
 
 const row = (i: number, n: string, text: string) => [{ name: "lbl" + n, tag: "label", x: 16, y: 26 + i * 70, w: 92, h: 24, text }, { name: "txt" + n, tag: "inputtype", x: 192, y: 24 + i * 70, w: 500, h: 28 }];
 const W = [...row(0, "CustomerId", "取引先ID"), ...row(1, "CompanyName", "会社名"), ...row(2, "PhoneNumber", "電話番号"), { name: "btnBack", tag: "button", x: 600, y: 500, w: 80, h: 28, text: "戻る" }, { name: "msgLabel", tag: "label", x: 16, y: 560, w: 90, h: 24, text: "" }];
@@ -108,5 +108,23 @@ describe("そのほかのJSの直し", () => {
         expect(fixEmptyKeyInsert(c('vja.widget.get("txtCustomerId"), name'), T)).toBe(c('vja.widget.get("txtCustomerId") || null, name'));
         expect(fixEmptyKeyInsert(c("cid || null, name"), T)).toBe(c("cid || null, name"));
         expect(fixEmptyKeyInsert(c("cid, name"), [{ ...T[0], columns: [{ name: "id", type: "TEXT", pk: true }] }])).toBe(c("cid, name"));
+    });
+});
+
+describe("自動で番号が付くIDの欄（findAutoIdInput）", () => {
+    const pk = (labelJa: string, type = "INTEGER") => ({ name: "orders", columns: [{ name: "id", labelJa, type, pk: true }, { name: "customer_id", labelJa: "取引先ID", type: "INTEGER" }, { name: "item", labelJa: "品名", type: "TEXT" }] });
+    test("主キーの欄だけを選び、ほかの表のIDの欄は選ばない", () => {
+        expect(findAutoIdInput([...row(0, "OrderId", "注文ID"), ...row(1, "CustomerId", "取引先ID"), ...row(2, "Item", "品名")], pk("注文ID"))).toBe("txtOrderId");
+        expect(findAutoIdInput([...row(1, "CustomerId", "取引先ID"), ...row(2, "Item", "品名")], pk("注文ID"))).toBe("");
+    });
+    test("列に日本語名が無い時も、他の表のID（商品ID）を主キーの欄と取り違えない", () => {
+        const t = { name: "stocks", description: "在庫", columns: [{ name: "id", type: "INTEGER", pk: true }, { name: "product_id", type: "INTEGER" }] };
+        expect(findAutoIdInput([...row(0, "ProductId", "商品ID")], t)).toBe("");
+        expect(findAutoIdInput([...row(0, "Id", "ID"), ...row(1, "ProductId", "商品ID")], t)).toBe("txtId");
+        expect(findAutoIdInput([...row(0, "StockId", "在庫ID"), ...row(1, "ProductId", "商品ID")], t)).toBe("txtStockId");
+    });
+    test("「社員番号」のように自分で決める番号と、文字の主キーは選ばない", () => {
+        expect(findAutoIdInput([...row(0, "Id", "社員番号"), ...row(2, "Item", "氏名")], pk("社員番号"))).toBe("");
+        expect(findAutoIdInput([...row(0, "Id", "商品ID"), ...row(2, "Item", "品名")], pk("商品ID", "TEXT"))).toBe("");
     });
 });

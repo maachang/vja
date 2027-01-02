@@ -5,7 +5,7 @@
 import { blank, closeOf } from "./event-code-fix";
 
 export type StepWidget = { name: string; tag: string; x?: number; y?: number; w?: number; h?: number; text?: string };
-export type StepTable = { name: string; columns: { name: string; labelJa?: string; type?: string; pk?: boolean; managed?: boolean }[] };
+export type StepTable = { name: string; description?: string; columns: { name: string; labelJa?: string; type?: string; pk?: boolean; managed?: boolean }[] };
 export type StepForm = { name: string; title?: string };
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -80,6 +80,16 @@ export const columnInputs = (widgets: StepWidget[], table: StepTable): { column:
         const hit = byName.length ? byName : inputs.filter((i) => c.labelJa && caption(i) === c.labelJa);
         return hit.length === 1 ? [{ column: c.name, input: hit[0].name, pk: !!c.pk }] : [];
     });
+};
+
+// 入力画面で、自動で番号が付く主キー（整数）の入力欄の名前。見出しが「ID」で終わる時だけ（「社員番号」等は利用者が決める番号）。
+// 主キー自身の見出し（日本語名。無ければ「ID」・列名・「テーブルの説明＋ID」）の欄に限る。注文の画面の「取引先ID」は他の表のID。1つに決まらなければ空文字
+export const findAutoIdInput = (widgets: StepWidget[], t: StepTable): string => {
+    const pk = t.columns.find((c) => c.pk && /^INT/i.test(c.type || "")), label = pk ? pk.labelJa || "ID" : "";
+    if (!pk || !/(?:ID|ＩＤ)$/i.test(label)) return "";
+    const pairs = labelPairs(widgets), names = pk.labelJa ? [label] : [label, pk.name, (t.description || "") + "ID"];
+    const ids = widgets.filter((l) => pairs.has(l.name) && names.some((n) => n.toLowerCase() === (l.text || "").replace(/[\s:：*＊]/g, "").toLowerCase())).map((l) => pairs.get(l.name)!);
+    return ids.length === 1 ? ids[0] : "";
 };
 
 // 「customers テーブルに INSERT する」とだけ書かれた手順へ、画面の入力欄と対応する列をすべて書き足す（7Bは、手順に名前が出た列しか保存しない）。

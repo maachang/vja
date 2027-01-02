@@ -143,6 +143,8 @@
     const ACTION_NAME_MAP = [
         [/検索|絞り込|フィルタ/, "Search"],
         [/新規|追加/, "Add"],
+        [/編集|修正/, "Edit"],
+        [/メニュー/, "Menu"],
         [/登録|保存|確定|更新/, "Save"],
         [/戻る/, "Back"],
         [/削除/, "Delete"],
@@ -199,9 +201,100 @@
         return list;
     }
 
+    // ---- 一覧画面の配置（ウィザード専用） ----
+    // 一覧画面は、業務アプリで定番の「上=検索、中=表（幅いっぱい）、下=ボタン（右端にメニューへ）」に、コードで並べる（2027-01-03）。
+    // AIに任せると、「左:入力/右:表示」の配置で検索欄が表に数px重なり、重なりの解消で表の下へ落ちていた（右端276・表の左端272）。
+    // 表が1つの時だけ並べる。それ以外は null（呼び出し側は、AIの座標を補正する従来の処理を使う）。
+    // 一覧画面で、画面の定義（YAML）に無い入力欄・見出し・ボタンを取り除く（2027-01-03）。
+    // AIは配置の段階で、全カラムの入力欄や「追加」ボタン等を勝手に足すことがある。
+    function keepListItemsInYaml(items, yamlText) {
+        if (!Array.isArray(items)) return items;
+        const sec = String(yamlText || "").match(/入力項目:[ \t]*\n((?:[ \t]+-.*(?:\n|$))*)/);
+        const fields = (sec ? sec[1].split("\n") : []).map((l) => l.match(/^\s+-\s*(.+?)\s*(?::\s*(.*))?$/)).filter(Boolean).map((m) => ({ name: m[1], grid: /datagrid/i.test(m[2] || "") }));
+        const conds = fields.filter((f) => !f.grid).map((f) => f.name), actions = _actionNamesOf(yamlText), used = new Set();
+        const list = items.filter((it) => it && typeof it === "object"), norm = (t) => String(t || "").replace(/[\s:：*＊]/g, "");
+        const match = (t, n) => norm(t) !== "" && (norm(t).includes(norm(n)) || norm(n).includes(norm(t)));
+        const keep = new Set(), pairs = [];
+        list.forEach((it, i) => {
+            if (it.tag === "button") {
+                const act = actions.find((a) => !used.has(a) && match(it.text, a));
+                if (act) { used.add(act); keep.add(it); }
+            } else if (it.tag === "label") {
+                const next = list[i + 1];
+                if (next && PAIR_TAGS.includes(next.tag)) pairs.push([it, next]);
+                else if (fields.some((f) => norm(f.name) === norm(it.text))) keep.add(it);
+            } else if (it.tag === "datagrid") keep.add(it);
+        });
+        if (conds.length === 0) return list.filter((it) => keep.has(it));
+        // 見出しが定義の項目名と合う組を残す。見出しの無い入力欄は、定義の項目数に足りない分だけ残す
+        const ok = pairs.filter(([l]) => conds.some((n) => match(l.text, n)));
+        ok.forEach((p) => p.forEach((it) => keep.add(it)));
+        const paired = new Set(pairs.flat()), rest = list.filter((it) => !keep.has(it) && !paired.has(it) && it.tag !== "label" && it.tag !== "button");
+        rest.slice(0, Math.max(0, conds.length - ok.length)).forEach((it) => keep.add(it));
+        // 言い換えた見出し（定義は「キーワード」、配置は「検索語」等）しか無い時は、項目数の分だけ前から残す
+        if (ok.length === 0 && rest.length === 0) pairs.slice(0, conds.length).forEach((p) => p.forEach((it) => keep.add(it)));
+        return list.filter((it) => keep.has(it));
+    }
+
+    const LIST_M = 16, LIST_ROW_H = 28, LIST_GAP = 8;
+    function arrangeListForm(items, formW, formH) {
+        if (!Array.isArray(items) || items.filter((it) => it && it.tag === "datagrid").length !== 1) return null;
+        const list = items.filter((it) => it && typeof it === "object").map((it) => ({ ...it }));
+        const grid = list.find((it) => it.tag === "datagrid"), inner = formW - LIST_M * 2;
+        const num = (v, def) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : def);
+        const textW = (t) => [...String(t || "")].reduce((w, c) => w + (c.charCodeAt(0) < 256 ? 7 : 13), 0);
+        const buttons = list.filter((it) => it.tag === "button");
+        buttons.forEach((b) => { b.w = Math.max(84, Math.ceil((textW(b.text) + 24) / 4) * 4); b.h = LIST_ROW_H; });
+        const kind = (b) => (/検索|絞り込|フィルタ|クリア|リセット/.test(b.text || "") ? "top" : (/メニュー|戻る|閉じる|終了/.test(b.text || "") ? "right" : "left"));
+
+        // 上段: 「ラベル+入力」を1組として左から並べ、入りきらなければ次の段へ。検索ボタンは最後の組の右
+        const units = [], used = new Set([grid, ...buttons]);
+        list.forEach((it, i) => {
+            if (used.has(it)) return;
+            const next = list[i + 1], pair = it.tag === "label" && next && PAIR_TAGS.includes(next.tag) && !used.has(next) ? next : null;
+            used.add(it);
+            if (pair) used.add(pair);
+            const members = pair ? [it, pair] : [it];
+            members.forEach((m) => {
+                const tall = ["textarea", "listbox", "qrcode", "markdown"].includes(m.tag);
+                m.w = m.tag === "label" || m.tag === "checkbox" || m.tag === "radio" ? textW(m.text) + (m.tag === "label" ? 8 : 28) : Math.min(num(m.w, 160), 160);
+                m.h = m.tag === "label" ? 24 : (tall ? num(m.h, 60) : LIST_ROW_H);
+            });
+            units.push(members);
+        });
+        buttons.filter((b) => kind(b) === "top").forEach((b) => units.push([b]));
+        let x = LIST_M, y = LIST_M, rowH = 0;
+        units.forEach((u) => {
+            const w = u.reduce((a, m) => a + m.w, 0) + LIST_GAP * (u.length - 1);
+            if (x > LIST_M && x + w > formW - LIST_M) { x = LIST_M; y += rowH + LIST_GAP; rowH = 0; }
+            const h = Math.max(LIST_ROW_H, ...u.map((m) => m.h));
+            u.forEach((m) => { m.x = x; m.y = y + (m.tag === "label" ? 2 : 0); x += m.w + LIST_GAP; });
+            x += LIST_GAP;
+            rowH = Math.max(rowH, h);
+        });
+        const top = units.length > 0 ? y + rowH + LIST_GAP : LIST_M;
+
+        // 下段: 新規登録・編集・削除・そのほかを左から、メニューへ（戻る・閉じる）を右端から
+        const order = (b) => { const i = [/新規|追加|登録/, /編集|修正|変更/, /削除/].findIndex((re) => re.test(b.text || "")); return i < 0 ? 9 : i; };
+        const left = buttons.filter((b) => kind(b) === "left").sort((a, b) => order(a) - order(b)), right = buttons.filter((b) => kind(b) === "right");
+        const foot = [...left, ...right];
+        const sum = foot.reduce((a, b) => a + b.w + LIST_GAP, -LIST_GAP);
+        if (sum > inner) foot.forEach((b) => { b.w = Math.floor((inner - LIST_GAP * (foot.length - 1)) / foot.length / 4) * 4; });
+        const fy = formH - LIST_M - LIST_ROW_H;
+        x = LIST_M;
+        left.forEach((b) => { b.x = x; b.y = fy; x += b.w + LIST_GAP; });
+        x = formW - LIST_M;
+        right.reverse().forEach((b) => { x -= b.w; b.x = x; b.y = fy; x -= LIST_GAP; });
+
+        Object.assign(grid, { x: LIST_M, y: top, w: inner, h: Math.max(LIST_ROW_H * 2, (foot.length > 0 ? fy - 12 : formH - LIST_M) - top) });
+        return list;
+    }
+
     // グローバル展開
     Object.assign(window, {
         arrangeAiFormItems,
         ensureAiFormButtons,
+        arrangeListForm,
+        keepListItemsInYaml,
     });
 })();

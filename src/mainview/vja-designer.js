@@ -401,7 +401,8 @@ const AI_FORM_DESIGN_TAGS = ["inputtype", "textarea", "checkbox", "radio", "sele
 const AI_FORM_DESIGN_INPUT_TYPES = ["text", "password", "number", "email", "tel", "date", "time", "url"];
 // datagridのカラム幅の既定値（AI出力のwidthが数値でない/未指定の場合のフォールバック）
 const AI_FORM_DESIGN_DEFAULT_COL_WIDTH = 20;
-function applyAiFormDesign(items) {
+// arranged=true は、座標をコードで決め終えている時（一覧画面の arrangeListForm）。AIの座標ミスの補正を通さない
+function applyAiFormDesign(items, arranged = false) {
     if (!Array.isArray(items) || items.length === 0) {
         showToast("AIの出力にウィジェットが含まれていませんでした");
         return;
@@ -421,7 +422,7 @@ function applyAiFormDesign(items) {
     let skipped = 0;
 
     // AIの座標ミス（ボタンの右端計算・ウィジェット同士の重なり等）を機械的に是正する（vja-form-layout-fix.js）
-    items = arrangeAiFormItems(items, formW, formH);
+    if (!arranged) items = arrangeAiFormItems(items, formW, formH);
 
     items.forEach((item) => {
         if (!item || !AI_FORM_DESIGN_TAGS.includes(item.tag)) { skipped++; return; }

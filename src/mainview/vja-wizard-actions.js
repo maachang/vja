@@ -17,12 +17,16 @@
 // - 既に同等のボタンがある場合は足さない（保存/追加/更新は「登録」の代わりとみなす）。
 // - 補完するボタン:
 //     input: 確定ボタン「登録」（登録/保存/追加/更新/確定が無ければ）、「戻る」（無ければ）
-//     list : 「検索」（datagrid以外の入力項目があり、検索系が無ければ）、「新規登録」（無ければ）
+//     list : 「検索」（datagrid以外の入力項目があり、検索系が無ければ）、「新規登録」「編集」「削除」（無ければ）、
+//            「メニューへ」（メニュー画面がある時だけ。メニュー・戻るが無ければ。2027-01-03）
 //     menu : listTitles（一覧画面のformTitle）ごとの遷移ボタン。文言は末尾の「一覧」を除いたもの
 // - list画面で「入力項目:」にdatagridが無い場合は、先頭へ「一覧: datagrid」を補う（2026-10-03）。
 //   AIが一覧画面なのにdatagrid項目を出さないことがあり（YAML生成の揺らぎ）、その場合レイアウト側で
 //   datagridが作られず一覧が表示されなくなる。項目名は固定の「一覧」。入力項目セクションが無ければ
 //   「説明:」の次の行（説明も無ければ先頭）へセクションごと新設する。
+// - list画面の「入力項目:」に書かれたボタン（`新規登録: button`）は、アクション項目へ移す。検索欄と数えてしまい、
+//   入力欄が無いのに「検索」が付いていた（2027-01-03）
+// - menuの遷移ボタンは、「商品」が「商品マスター一覧」の先頭と一致すれば同じボタンとみなす（1つの一覧だけに一致する時。2027-01-03）
 // - kindが上記以外（AIが追加した画面等）は何もしない。
 // ═══════════════════════════════════════════
 (function () {
@@ -66,12 +70,40 @@
         return out;
     }
 
+    // list画面の「入力項目:」に書かれたボタンを取り除き、その名前の配列を返す（linesを書き換える）
+    function _takeButtonFields(lines) {
+        const sec = _section(lines, "入力項目");
+        const idx = sec ? _itemIdx(lines, sec.h + 1, sec.end).filter((i) => /:\s*button\b/i.test(lines[i])) : [];
+        const names = idx.map((i) => _actionLabel(lines[i]));
+        idx.reverse().forEach((i) => lines.splice(i, 1));
+        return names;
+    }
+
+    // 入力画面の「入力項目:」の先頭へ、自動で番号が付く主キー（整数）の欄が無ければ足す。
+    // 編集の時にどのデータを更新するかをこの欄で決めるため。日本語名が無い主キーは、AIが欄を作らない（2027-01-03）。
+    // 日本語名が「ID」で終わらない主キー（社員番号等）は、利用者が決める番号なので足さない。
+    function ensureWizardIdField(yamlText, table) {
+        const text = String(yamlText || "");
+        const pk = ((table && table.columns) || []).find((c) => c.pk && /^INT/i.test(c.type || ""));
+        const label = pk ? String(pk.labelJa || "ID").trim() : "";
+        if (!/(?:ID|ＩＤ)$/i.test(label)) return text;
+        const lines = text.split("\n"), sec = _section(lines, "入力項目");
+        if (!sec) return text;
+        const same = [label, "ID", pk.name, (table.description || "") + "ID"].map((s) => s.toLowerCase());
+        const items = _itemIdx(lines, sec.h + 1, sec.end);
+        if (items.some((i) => same.includes(_actionLabel(lines[i]).toLowerCase()))) return text;
+        lines[sec.h] = "入力項目:"; // 「入力項目: []」の形を直す
+        lines.splice(items.length > 0 ? items[0] : sec.h + 1, 0, "  - " + label + ": inputtype number");
+        return lines.join("\n");
+    }
+
     // yamlTextの「アクション項目:」へ不足分を補った新しいYAML文字列を返す。
-    // kind: "menu" | "list" | "input"。listTitles: 一覧画面のformTitle配列（menuのみ使用）
-    function ensureWizardFormActions(yamlText, kind, listTitles) {
+    // kind: "menu" | "list" | "input"。listTitles: 一覧画面のformTitle配列（menuのみ使用）。hasMenu: メニュー画面があるか（listのみ使用）
+    function ensureWizardFormActions(yamlText, kind, listTitles, hasMenu) {
         const text = String(yamlText || "");
         if (kind !== "menu" && kind !== "list" && kind !== "input") return text;
         let lines = text.split("\n");
+        const moved = kind === "list" ? _takeButtonFields(lines) : [];
         if (kind === "list") lines = _ensureDatagridField(lines);
 
         const inSec = _section(lines, "入力項目");
@@ -85,16 +117,23 @@
 
         // 挿入する項目: { label, where: "start" | "end" | "beforeBack" }
         const adds = [];
+        moved.forEach((label) => { if (label && !labels.includes(label)) { adds.push({ label, where: "end" }); labels.push(label); } });
         if (kind === "input") {
             if (!has(/登録|保存|追加|更新|確定|OK|ＯＫ/i)) adds.push({ label: "登録", where: "beforeBack" });
             if (!has(/戻る/)) adds.push({ label: "戻る", where: "end" });
         } else if (kind === "list") {
             if (hasCondInput && !has(/検索|絞り込|フィルタ/)) adds.push({ label: "検索", where: "start" });
             if (!has(/新規|追加|登録/)) adds.push({ label: "新規登録", where: "end" });
+            if (!has(/編集|修正|変更/)) adds.push({ label: "編集", where: "end" });
+            if (!has(/削除/)) adds.push({ label: "削除", where: "end" });
+            if (hasMenu && !has(/メニュー|戻る/)) adds.push({ label: "メニューへ", where: "end" });
         } else {
-            (listTitles || []).forEach((title) => {
-                const stem = String(title || "").replace(/\s/g, "").replace(/一覧$/, "");
-                if (stem && !labels.some((t) => t.replace(/\s/g, "").includes(stem))) {
+            const stems = (listTitles || []).map((title) => String(title || "").replace(/\s/g, "").replace(/一覧$/, ""));
+            stems.forEach((stem) => {
+                if (stem && !labels.some((t) => {
+                    const l = t.replace(/\s/g, "");
+                    return l.includes(stem) || (l.length >= 2 && stem.startsWith(l) && stems.filter((s) => s.startsWith(l)).length === 1);
+                })) {
                     adds.push({ label: stem, where: "end" });
                 }
             });
@@ -124,5 +163,5 @@
         return lines.join("\n");
     }
 
-    Object.assign(window, { ensureWizardFormActions });
+    Object.assign(window, { ensureWizardFormActions, ensureWizardIdField });
 })();

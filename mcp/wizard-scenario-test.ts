@@ -101,10 +101,11 @@ function checkForm(kind: string | undefined, yaml: string, items: Item[] | null,
         const hasCond = /入力項目:\n([\s\S]*?)(?:\n\S|$)/.exec(yaml)?.[1].split("\n").some((l) => /^\s{2}-/.test(l) && !/datagrid/i.test(l));
         if (hasCond && !has(/検索|絞り込|フィルタ/)) ng.push("条件入力があるのに検索が無い(YAML)");
         if (!has(/新規|追加|登録/)) ng.push("新規登録が無い(YAML)");
+        if (!has(/編集|修正|変更/) || !has(/削除/)) ng.push("編集・削除が無い(YAML)");
     } else if (kind === "menu") {
         listTitles.forEach((t) => {
             const stem = t.replace(/\s/g, "").replace(/一覧$/, "");
-            if (stem && !btnText.some((b) => b.replace(/\s/g, "").includes(stem))) ng.push("メニューに「" + stem + "」ボタンが無い");
+            if (stem && !btnText.some((b) => b.replace(/\s/g, "").includes(stem) || (b.length >= 2 && stem.startsWith(b)))) ng.push("メニューに「" + stem + "」ボタンが無い");
         });
     }
     // アクション項目の各ボタンが実際のウィジェットになっているか
@@ -134,13 +135,14 @@ for (const sc of scenarios) {
                 const listTitles = forms.filter((f: any) => f.kind === "list").map((f: any) => f.formTitle);
                 for (const f of forms) {
                     const fr: any = { formName: f.formName, kind: f.kind || null, title: f.formTitle, docDraft: f.docDraft, yaml: null, pattern: null, items: null, ng: [] };
-                    const y = await g.wizardGenerateFormYaml(f.docDraft, f.kind, listTitles);
+                    const y = await g.wizardGenerateFormYaml(f.docDraft, f.kind, listTitles, forms.some((x: any) => x.kind === "menu"), f.table);
                     if (!y) { fr.ng.push("YAML生成失敗"); rec.forms.push(fr); continue; }
                     fr.yaml = y.yaml; fr.pattern = y.layoutPatternId;
                     const hint = g.buildLayoutRegionsPromptText(y.layoutPatternId, sc.formSize.w, sc.formSize.h, g.countFormDesignInputFields(y.yaml));
                     const raw = await g.generateFormLayoutRaw(y.yaml, hint, sc.tables);
                     const parsed = raw ? g.parseFormDesignJson(raw) : null;
-                    fr.items = parsed ? g.arrangeAiFormItems(g.ensureAiFormButtons(parsed, y.yaml, sc.formSize.w, sc.formSize.h), sc.formSize.w, sc.formSize.h) : null;
+                    const full = parsed ? g.ensureAiFormButtons(f.kind === "list" ? g.keepListItemsInYaml(parsed, y.yaml) : parsed, y.yaml, sc.formSize.w, sc.formSize.h) : null;
+                    fr.items = full ? (f.kind === "list" && g.arrangeListForm(full, sc.formSize.w, sc.formSize.h)) || g.arrangeAiFormItems(full, sc.formSize.w, sc.formSize.h) : null;
                     fr.ng = checkForm(f.kind, y.yaml, fr.items, sc.formSize.w, sc.formSize.h, listTitles, sc.tables);
                     rec.forms.push(fr);
                 }

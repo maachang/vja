@@ -103,3 +103,48 @@ describe("ensureAiFormButtons", () => {
         expect(ensure([tall], "アクション項目:\n  - 戻る\n", 480, 360)[1].y).toBe(360 - 28 - 14);
     });
 });
+
+describe("arrangeListForm（ウィザードの一覧画面の配置）", () => {
+    let arrange: (items: any[], w: number, h: number) => any[] | null;
+    beforeAll(() => {
+        (globalThis as any).window = globalThis;
+        eval(readFileSync(join(import.meta.dir, "vja-form-layout-fix.js"), "utf-8"));
+        arrange = (globalThis as any).arrangeListForm;
+    });
+    const grid = { tag: "datagrid", name: "grid", x: 272, y: 24, w: 512, h: 396 };
+    const field = (n: number) => [{ tag: "label", name: "lbl" + n, text: "会社名" + n, x: 16, y: 28, w: 92, h: 24 }, { tag: "inputtype", name: "txt" + n, x: 116, y: 24, w: 160, h: 28 }];
+    const btns = ["メニューへ", "削除", "検索", "新規登録", "編集"].map((text, i) => ({ tag: "button", name: "btn" + i, text, x: i * 90, y: 550, w: 85, h: 28 }));
+    const hits = (r: any[], w: number, h: number) => r.flatMap((a, i) => [
+        ...(a.x < 0 || a.y < 0 || a.x + a.w > w || a.y + a.h > h ? [a.name + "が枠外"] : []),
+        ...r.slice(i + 1).filter((b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h).map((b) => a.name + "×" + b.name)]);
+
+    it("検索欄は表の上、表は幅いっぱい、ボタンは表の下（新規登録・編集・削除が左、メニューへが右端）", () => {
+        const r = arrange([...field(1), grid, ...btns], 800, 600)!, at = (k: string) => r.find((w) => w.text === k || w.name === k);
+        expect(at("txt1").y + 28).toBeLessThan(at("grid").y);
+        expect(at("検索").y).toBe(at("txt1").y);
+        expect([at("grid").x, at("grid").w]).toEqual([16, 768]);
+        const foot = r.filter((w) => w.tag === "button" && w.y > at("grid").y + at("grid").h).sort((a, b) => a.x - b.x);
+        expect(foot.map((b) => b.text)).toEqual(["新規登録", "編集", "削除", "メニューへ"]);
+        expect(at("メニューへ").x + at("メニューへ").w).toBe(784);
+        expect(hits(r, 800, 600)).toEqual([]);
+    });
+    it("検索欄が多い時・小さい画面でも、重ならず枠に収まる", () => {
+        for (const n of [0, 1, 2, 3, 4]) for (const [w, h] of [[800, 600], [640, 420], [480, 360]]) {
+            const r = arrange([...Array.from({ length: n }, (_, i) => field(i)).flat(), grid, ...btns], w, h)!;
+            expect(hits(r, w, h)).toEqual([]);
+        }
+    });
+    it("表が1つでない時は並べない", () => {
+        expect(arrange(field(1), 800, 600)).toBe(null);
+        expect(arrange([grid, { ...grid, name: "grid2" }], 800, 600)).toBe(null);
+    });
+    it("定義に無い入力欄・見出し・ボタンは取り除く。定義にある検索欄は残す", () => {
+        const keep = (items: any[], y: string) => (globalThis as any).keepListItemsInYaml(items, y).map((w: any) => w.text || w.name);
+        const y = (f: string) => "入力項目:\n  - 注文一覧: datagrid\n" + f + "\nアクション項目:\n  - 検索\n  - 新規登録\n";
+        const items = [...field(1), { tag: "label", name: "l", text: "検索" }, grid, ...["検索", "追加", "新規登録"].map((text) => ({ tag: "button", name: text, text }))];
+        expect(keep(items, y(""))).toEqual(["grid", "検索", "新規登録"]);
+        expect(keep(items, y("  - 会社名1: inputtype text\n"))).toEqual(["会社名1", "txt1", "grid", "検索", "新規登録"]);
+        expect(keep(items, y("  - キーワード: inputtype text\n"))).toEqual(["会社名1", "txt1", "grid", "検索", "新規登録"]);
+        expect(keep([items[1], grid], y("  - キーワード: inputtype text\n"))).toEqual(["txt1", "grid"]);
+    });
+});

@@ -30,15 +30,21 @@ describe("ensureWizardFormActions（ウィザード生成画面の必須ボタ�
         expect(out).toContain("参照テーブル:\n  - t");
     });
     it("一覧画面: datagrid以外の入力項目があれば検索を先頭へ足す", () => {
-        expect(acts(ensure(listYaml, "list"))).toEqual(["検索", "新規登録"]);
+        expect(acts(ensure(listYaml, "list"))).toEqual(["検索", "新規登録", "編集", "削除"]);
     });
     it("一覧画面: datagridだけなら検索は足さない", () => {
         const y = "入力項目:\n  - 一覧: datagrid\n\nアクション項目:\n  - 新規登録";
-        expect(acts(ensure(y, "list"))).toEqual(["新規登録"]);
+        expect(acts(ensure(y, "list"))).toEqual(["新規登録", "編集", "削除"]);
     });
-    it("一覧画面: 検索・新規登録が既にあれば変更しない", () => {
-        const y = listYaml.replace("  - 新規登録", "  - 検索ボタン\n  - 新規登録ボタン");
+    it("一覧画面: 検索・新規登録・編集・削除が既にあれば変更しない", () => {
+        const y = listYaml.replace("  - 新規登録", "  - 検索ボタン\n  - 新規登録ボタン\n  - 修正\n  - 選んだ行を削除");
         expect(ensure(y, "list")).toBe(y);
+    });
+    it("一覧画面: 「メニューへ」は、メニュー画面がある時だけ最後に足す。戻るがあれば足さない", () => {
+        expect(acts(ensureAny(listYaml, "list", [], true)).at(-1)).toBe("メニューへ");
+        expect(acts(ensureAny(listYaml, "list", [], false))).not.toContain("メニューへ");
+        expect(acts(ensureAny(listYaml.replace("  - 新規登録", "  - 新規登録\n  - 戻る"), "list", [], true))).not.toContain("メニューへ");
+        expect(acts(ensureAny(inputYaml, "input", [], true))).not.toContain("メニューへ");
     });
     it("メニュー: 一覧ごとの遷移ボタンが無ければ足す（「一覧」は除く）", () => {
         const y = "説明: メニュー\n\nアクション項目:\n  - 日次入力\n  - 品目マスター\n  - 終了";
@@ -49,11 +55,31 @@ describe("ensureWizardFormActions（ウィザード生成画面の必須ボタ�
         const y = "アクション項目:\n  - 日次入力\n  - 品目マスター";
         expect(ensure(y, "menu", ["日次入力一覧", "品目マスター一覧"])).toBe(y);
     });
+    it("メニュー: 「商品」は「商品マスター一覧」へのボタンとみなす。どちらの一覧か決まらない時は足す", () => {
+        const y = "アクション項目:\n  - 商品\n  - 終了";
+        expect(ensure(y, "menu", ["商品マスター一覧"])).toBe(y);
+        expect(acts(ensure(y, "menu", ["商品マスター一覧", "商品分類一覧"]))).toEqual(["商品", "終了", "商品マスター", "商品分類"]);
+    });
+    it("一覧画面: 入力項目に書かれたボタンはアクションへ移し、検索欄と数えない", () => {
+        const out = ensure("入力項目:\n  - 注文一覧: datagrid\n  - 新規登録: button\n  - CSV出力: button\n\nアクション項目:\n  - 新規登録", "list");
+        expect(fields(out)).toEqual(["  - 注文一覧: datagrid"]);
+        expect(acts(out)).toEqual(["新規登録", "CSV出力", "編集", "削除"]);
+    });
+    it("入力画面: 自動で番号が付くIDの欄が無ければ先頭へ足す。社員番号のような主キーには足さない", () => {
+        const add = (y: string, pk: any) => fields((globalThis as any).ensureWizardIdField(y, { name: "memos", description: "メモ", columns: [{ name: "id", type: "INTEGER", pk: true, ...pk }, { name: "body", type: "TEXT" }] }))[0];
+        const y = "入力項目:\n  - 内容: textarea\n\nアクション項目:\n  - 登録";
+        expect(add(y, {})).toBe("  - ID: inputtype number");
+        expect(add(y, { labelJa: "メモID" })).toBe("  - メモID: inputtype number");
+        expect(add(y, { labelJa: "社員番号" })).toBe("  - 内容: textarea");
+        expect(add(y, { type: "TEXT" })).toBe("  - 内容: textarea");
+        expect(add(y.replace("  - 内容", "  - メモID: inputtype text\n  - 内容"), {})).toBe("  - メモID: inputtype text");
+    });
     it("kind不明・未指定は何もしない", () => {
         expect(ensure(inputYaml, "")).toBe(inputYaml);
         expect(ensure(inputYaml, "other")).toBe(inputYaml);
     });
 
+    const ensureAny = (...a: any[]) => (globalThis as any).ensureWizardFormActions(...a);
     const fields = (y: string) => (y.match(/入力項目:\n((?:  - .*\n?)*)/)?.[1] || "").split("\n").filter(Boolean);
 
     it("一覧画面: datagridが無ければ入力項目の先頭へ「一覧: datagrid」を補う", () => {

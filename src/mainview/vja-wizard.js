@@ -593,9 +593,10 @@ async function wizardDecomposeFormsCore(tables, appOverview, systemModelHint) {
 
     // 確定済みスロットの画面種別(kind)を持たせる。生成後のアクション補完
     // （ensureWizardFormActions）が、一覧/入力/メニューごとの必須ボタンを判断するために使う。
-    const kindByName = {};
-    skeleton.forEach((sl) => { kindByName[sl.formName] = sl.kind; });
-    return { forms: forms.map((f) => (kindByName[f.formName] ? { ...f, kind: kindByName[f.formName] } : f)), missing, skeleton };
+    // table は、入力画面のID欄（自動で付く番号）を見分けるために使う。
+    const slotByName = {};
+    skeleton.forEach((sl) => { slotByName[sl.formName] = sl; });
+    return { forms: forms.map((f) => (slotByName[f.formName] ? { ...f, kind: slotByName[f.formName].kind, table: slotByName[f.formName].table } : f)), missing, skeleton };
 }
 
 async function wizardDecomposeForms() {
@@ -692,14 +693,14 @@ async function wizardConfirmAndGenerate() {
         showToast("フォーム" + (i + 1) + "/" + total + ": " + f.cfg.title + " を生成中…");
         const plan = WIZARD_STATE.formPlan[i] || {};
         const listTitles = WIZARD_STATE.formPlan.filter((p) => p.kind === "list").map((p) => p.formTitle);
-        const genResult = await wizardGenerateFormYaml(f.formDesignDocDraft, plan.kind, listTitles);
+        const genResult = await wizardGenerateFormYaml(f.formDesignDocDraft, plan.kind, listTitles, WIZARD_STATE.formPlan.some((p) => p.kind === "menu"), plan.table);
         if (!genResult) continue; // 失敗した場合はこのフォームは空のまま次へ進む
         const { yaml, layoutPatternId } = genResult;
         f.formDesignDraft = yaml;
         f.formLayoutPattern = layoutPatternId;
         getProjectData().formDesignDraft = yaml; // 同期を保つ（次のswitchForm()呼び出しで消されないように）
         getProjectData().formLayoutPattern = layoutPatternId;
-        const ok = await wizardGenerateFormLayout(yaml, layoutPatternId);
+        const ok = await wizardGenerateFormLayout(yaml, layoutPatternId, plan.kind, plan.table);
         if (ok) successCount++;
     }
 
@@ -741,10 +742,13 @@ async function wizardConfirmAndGenerate() {
 // kind/listTitlesを渡すと、画面種別ごとの必須ボタン（登録/検索/メニューの一覧遷移）を
 // 生成後のYAMLへコード側で補完する（詳細はvja-wizard-actions.jsのAIメモ参照）。
 // 補完をここへ置くことで、実アプリのウィザード生成と画面なしの自動テストが同じ処理を通る。
-async function wizardGenerateFormYaml(docDraft, kind, listTitles) {
+async function wizardGenerateFormYaml(docDraft, kind, listTitles, hasMenu, tableName) {
     const r = await generateFormDesignYaml(docDraft || "", getProjectData().tables || []);
     if (!r) return r;
-    const yaml = ensureWizardFormActions(r.yaml, kind, listTitles);
+    const filled = ensureWizardFormActions(r.yaml, kind, listTitles, hasMenu);
+    const yaml = kind === "input" ? ensureWizardIdField(filled, (getProjectData().tables || []).find((t) => t.name === tableName)) : filled;
+    // 一覧画面の配置はコードで決める（arrangeListForm）ので、パターンもその形に固定する
+    if (kind === "list") return { ...r, yaml, layoutPatternId: "topInputBottomDisplay" };
     // 一覧画面へdatagridを補った場合があるため、レイアウトパターンの補正（表示無しへの差し替え）は
     // 補完後のYAMLで判定し直す（補正前のIDから）
     const layoutPatternId = r.originalLayoutPatternId ? correctLayoutPatternByFields(r.originalLayoutPatternId, yaml) : r.layoutPatternId;
@@ -756,7 +760,8 @@ async function wizardGenerateFormYaml(docDraft, kind, listTitles) {
 // vja-yaml-editor.js）と同じ「🖼 レイアウト」の厳格な配置エリア指示を渡すようにした
 // （従来は空文字のまま渡しており、ウィザード経由の生成ではlayout_pattern選択の効果が
 // 一切反映されていなかった）。
-async function wizardGenerateFormLayout(yamlText, layoutPatternId) {
+// kind: "list" は配置をコードで決め、"input" は tableName の表の、自動で番号が付くIDの欄を読み取り専用にする（2027-01-03）
+async function wizardGenerateFormLayout(yamlText, layoutPatternId, kind, tableName) {
     const formW = getProjectData().formCfg.w;
     const formH = getProjectData().formCfg.h;
     const layoutHint = buildLayoutRegionsPromptText(layoutPatternId, formW, formH, countFormDesignInputFields(yamlText));
@@ -764,8 +769,23 @@ async function wizardGenerateFormLayout(yamlText, layoutPatternId) {
     if (generated === null) return false;
     const items = parseFormDesignJson(generated);
     if (!items) return false;
-    applyAiFormDesign(ensureAiFormButtons(items, yamlText, formW, formH));
+    const full = ensureAiFormButtons(kind === "list" ? keepListItemsInYaml(items, yamlText) : items, yamlText, formW, formH);
+    const arranged = kind === "list" ? arrangeListForm(full, formW, formH) : null;
+    applyAiFormDesign(arranged || full, !!arranged);
+    if (kind === "input") _wizardLockAutoId(tableName);
     return true;
+}
+
+// 入力画面の、自動で番号が付くIDの欄を読み取り専用にする。欄を残すのは、編集の時にどのデータを更新するかをこの欄で決めるため。
+// 対象は、見出しが「ID」で終わる整数の主キーだけ（「社員番号」等は、自分で番号を決めたい表なので、入力できるままにする）
+function _wizardLockAutoId(tableName) {
+    const pd = getProjectData(), table = (pd.tables || []).find((t) => t.name === tableName);
+    const name = table ? findAutoIdInput(pd.widgets.map((w) => ({ name: w.name, tag: w.tag, x: w.x, y: w.y, w: w.w, h: w.h, text: w.props.text || "" })), table) : "";
+    const w = name && pd.widgets.find((v) => v.name === name);
+    if (!w) return;
+    w.props.readonly = true;
+    w.props.placeholder = "自動で付きます";
+    fullRedraw();
 }
 
 Object.assign(window, {
