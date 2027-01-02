@@ -48,6 +48,8 @@ export const buildEventsJs = (form: any, allForms: any[], appEvents: any = {}): 
     lines.push('  const key = widgetName + "_" + eventName;');
     lines.push('  if (!_vjaB64[key]) return; // イベント未定義の場合はスキップ');
     lines.push('  const label = "[" + widgetName + "." + eventName + "]";');
+    // 受け取りが済んだ後は待たない（待つと、キー操作の既定の動作を止める処理が間に合わなくなる）
+    lines.push('  if (window._vjaFormReady) await window._vjaFormReady; // 前の画面から渡された値の受け取り（vja-runtime.js の _restoreState）');
     lines.push('  window._vjaLastError = null;');
     lines.push('  window._vjaCurrentEvent = event || null; // vja.event.*で参照するイベントオブジェクト');
     lines.push('  // vja.event.get()で参照するイベントデータ。');

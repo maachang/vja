@@ -187,6 +187,11 @@ w.vja.session = {
         r.sessionSetRequest({ key: "__clear_all__", value: "__clear__" }).then((res: any) => res.ok),
 };
 
+// 前の画面が預けた値（vja.form.setParam 等）を受け取る。終わるまでイベントを待たせる（events-js.ts の _vjaRun）
+w._vjaFormReady = w.vja.form._restoreState()
+    .catch((e: any) => console.warn("[vja.form] 前の画面の値を受け取れませんでした: " + e.message))
+    .finally(() => { w._vjaFormReady = null; });
+
 // ファイル選択（openCsv/openJson用）
 // vja._openFile を差し替えることで vja.io.openFile/openCsv/openJson がRPC経由になる
 w.vja._openFile = (filter: string = "*") =>

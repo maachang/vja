@@ -224,11 +224,28 @@ function fixByteMojibake(text) {
     });
 }
 
+// 手順とJSの基本の直し（src/shared/event-step-fix.ts）へ渡す、編集中の画面の部品・画面の一覧・他の画面が渡している名前
+function _stepFixContext(pd) {
+    const forms = (pd.forms || []).map((f) => ({ name: f.cfg?.name || "", title: f.cfg?.title || "" })), at = pd.curFormIdx;
+    const strings = (o) => typeof o === "string" ? [o] : o && typeof o === "object" ? Object.values(o).flatMap(strings) : [];
+    const current = pd.formCfg?.name || forms[at]?.name || "";
+    return {
+        widgets: (pd.widgets || []).map((w) => ({ name: w.name, tag: w.tag, x: w.x, y: w.y, w: w.w, h: w.h, text: w.props?.text || "" })),
+        forms, current, keys: window.EVENT_STEP_FIX.passedKeys((pd.forms || []).filter((_, i) => i !== at).flatMap(strings), current),
+    };
+}
+
 // AIが生成したJSの文字列に混ざった中国語の字体（「处理済」等）を、このイベントの依頼文・YAML・追加指示にある語へ戻す
 // （規則の詳細は src/shared/kanji-fix.ts）。
 // 直し方が1つに決まる誤りも、ここで直す（src/shared/event-code-fix.ts、report-code-check.ts）
 function fixEventCodeGlyphs(code, wid, evName, yamlText, addPrompt) {
     const source = [yamlText, addPrompt, getEventField(wid, evName, "doc")].join("\n");
+    if (!isBackAppEvent(wid, evName)) {
+        const S = window.EVENT_STEP_FIX, on = (getProjectData().tableOptOverrides || {})[wid + "_" + evName] || [];
+        const used = (getProjectData().tables || []).filter((t) => on.includes(t.name)), ask = [getEventField(wid, evName, "doc"), addPrompt].join("\n");
+        code = S.fixLabelAsInputInCode(code, ask, yamlText || "", _stepFixContext(getProjectData()).widgets);
+        code = S.addMissingReturn(S.fixEmptyKeyInsert(S.fixAwaitIndex(S.fixRowIndexAsId(code, used)), used), yamlText || "");
+    }
     const R = window.REPORT_AI, request = getEventField(wid, evName, "doc") || "", reports = getProjectData().reports || [];
     const grids = (getProjectData().widgets || []).filter((w) => w.tag === "datagrid").map((w) => w.name);
     const fixed = window.EVENT_CODE_FIX.fixGridArrayAccess(R.removeInventedReportFields(window.EVENT_CODE_FIX.fixLodashGroupBy(R.fixReportNames(window.KANJI_FIX.fixChineseGlyphs(code, source), reports, (getProjectData().reportOptOverrides || {})[wid + "_" + evName] || [])), source, request), grids);
@@ -1261,9 +1278,12 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
             const converted = _stripBracketsAroundKnownNames(_fixWidgetNameCase(_convertTextToYamlEngKeysToJp(stripped0), pd.widgets), knownNames);
             // 依頼文の語の字体・仮名が変わっていたら戻す（「りんご」→「リンゴ」等）。実在の名前も根拠に含め、名前の方は変えない
             const fixedText = window.KANJI_FIX.fixTextGlyphs(converted, [inputText, ...knownNames, ...gridColumns].join("\n"));
+            // 画面の基本の処理の直し（見出しのラベル→入力欄、「〜画面に戻る」）。アプリイベントには画面が無いので対象外（src/shared/event-step-fix.ts）
+            const S = window.EVENT_STEP_FIX, screen = isAppEvent ? null : _stepFixContext(pd);
+            const basic = screen ? S.fixReturnStep(S.fixLabelAsInput(fixedText, inputText, screen.widgets), inputText, screen.forms, screen.current, screen.widgets) : fixedText;
             const reportDefs = (pd.reports || []).filter((r) => enabledReports.includes(r.name));
             const usedTables = (pd.tables || []).filter((t) => enabledTables.includes(t.name));
-            const drafted = keepRequestInDescription(splitReportSteps(movePdfOutOfLoop(removeInventedCondition(removeUnaskedReportSteps(fixTaxClassValue(fixReportFilterColumn(fixNamedInputInYaml(fixEmptyInputName(addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(window.EVENT_CODE_FIX.fixBoundaryWords(fixedText, inputText), enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns), reportCases), inputText, pd.tables, pd.widgets), inputText, reportDefs, usedTables), reportDefs, usedTables, inputText), inputText, enabledReports, reportDefs), inputText, reportDefs, usedTables), inputText), inputText, usedTables), inputText, enabledReports);
+            const drafted = keepRequestInDescription(splitReportSteps(movePdfOutOfLoop(removeInventedCondition(removeUnaskedReportSteps(fixTaxClassValue(fixReportFilterColumn(fixNamedInputInYaml(fixEmptyInputName(addMatchKeyToSteps(addTableNameToUpdateSteps(keepEnabledNamesInYaml(window.EVENT_CODE_FIX.fixBoundaryWords(basic, inputText), enabledTables, enabledReports), pd.tables), inputText, pd.tables, gridColumns), reportCases), inputText, pd.tables, pd.widgets), inputText, reportDefs, usedTables), reportDefs, usedTables, inputText), inputText, enabledReports, reportDefs), inputText, reportDefs, usedTables), inputText), inputText, usedTables), inputText, enabledReports);
             const tabled = enabledReports.length > 0 ? window.REPORT_AI.fixStepTableName(drafted, inputText, usedTables.map((t) => t.name), (pd.widgets || []).map((w) => w.name)) : drafted;
             const reportColumns = reportDefs.flatMap((r) => (r.pages || []).flatMap((p) => (p.tables || []).flatMap((t) => (t.columns || []).map((c) => c.key))));
             const possible = enabledReports.length > 0 ? window.REPORT_AI.removeImpossibleCondition(window.REPORT_AI.fixOrderCondition(tabled, usedTables.flatMap((t) => t.columns || [])), inputText, usedTables.flatMap((t) => t.columns || []), reportColumns, _reportFields(reportDefs).map((f) => f.key)) : tabled;
@@ -1275,8 +1295,9 @@ async function generateTextToYaml(wid, evName, inputText, domOverride = null) {
             const stripped = reportDefs.length === 1 ? window.REPORT_AI.addMissingFieldSteps(ordered, inputText, reportDefs[0].name, _reportFields(reportDefs).map((f) => f.key)) : ordered;
 
             // モーダルを再表示する前にデータモデルに新YAMLと依頼テキストを書き込み
-            _applyGeneratedEventYaml(wid, evName, stripped, inputText);
-            result = stripped;
+            const saved = screen ? S.fixReceivedId(S.addSaveColumns(stripped, inputText, usedTables, screen.widgets), inputText, usedTables, screen.widgets, screen.keys) : stripped;
+            _applyGeneratedEventYaml(wid, evName, saved, inputText);
+            result = saved;
         },
         onCancel: async () => {},
         onError: async () => {},

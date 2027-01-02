@@ -419,50 +419,72 @@ import { parseCsvLine, parseTsv } from "../shared/csv-utils";
     // vja.form.* — 画面遷移・状態管理
     // ════════════════════════════════════════════════
 
-    // 画面履歴スタック
-    const _formHistory = [];   // { formName, inputs }
-    const _formParams = {};   // 画面間パラメータ
+    // 【AIメモ】画面を移るとHTMLが読み直され、ここの変数は消える。渡す値と履歴は、移る前にセッション（Bun側のメモリ）へ預け、
+    // 次の画面が _restoreState で受け取る。Loadイベントは受け取りが終わってから動く（events-js.ts の _vjaRun が _vjaFormReady を待つ）。
+    // 以前は変数に置くだけで、setParam の値も back の履歴も、次の画面へ届いていなかった（2027-01-02）
+    const _FORM_STATE_KEY = "__form_state__";
+    const _formHistory = [];   // 画面履歴スタック { formName, inputs, params }
+    const _formParams = {};   // 前の画面から受け取ったパラメータ
+    const _nextParams = {};   // 次の画面へ渡すパラメータ（この画面で setParam したもの。次の画面だけに届く）
+    const _formName = () => decodeURIComponent((location.pathname.split("/").pop() || "").replace(/\.html$/, ""));
+    const _saveFormState = async (params, inputs) => {
+        try { await vja.session?.set?.(_FORM_STATE_KEY, JSON.stringify({ params, inputs, history: _formHistory })); }
+        catch (e) { console.warn("[vja.form] 画面間の値を渡せませんでした: " + e.message); }
+    };
 
     vja.form = {
 
         // 画面遷移（現在の入力を保存してから遷移）
-        navigate(formName, options = {}) {
+        async navigate(formName, options = {}) {
             const save = options.save !== false; // デフォルトtrue
             if (save) {
-                const inputs = vja.widget.getAllInputs();
-                _formHistory.push({ formName: document.title || "", inputs });
+                _formHistory.push({ formName: _formName(), inputs: vja.widget.getAllInputs(), params: { ..._formParams } });
             }
             // RPC経由でBun側にフォーム切り替えを依頼
             if (vja.project?.navigate) {
-                vja.project.navigate(formName);
+                await _saveFormState(_nextParams, null);
+                await vja.project.navigate(formName);
             } else {
                 console.warn("[vja.form.navigate] vja.project.navigate が未定義です");
             }
         },
 
-        // 前の画面に戻る（入力内容を復元）
+        // 前の画面に戻る（入力内容を復元）。この画面で setParam した値も、戻り先へ届く
         async back() {
             const prev = _formHistory.pop();
             if (!prev) { console.warn("[vja.form.back] 履歴がありません"); return; }
             if (vja.project?.navigate) {
+                await _saveFormState({ ...prev.params, ..._nextParams }, prev.inputs);
                 await vja.project.navigate(prev.formName);
-                // 少し待ってから復元（DOM更新後）
-                setTimeout(() => vja.widget.setAllInputs(prev.inputs), 50);
             } else {
                 console.warn("[vja.form.back] vja.project.navigate が未定義です");
             }
+        },
+
+        // 前の画面が預けた値・履歴・入力内容を受け取る（project-bridge.ts が、画面の読み込み時に1回だけ呼ぶ）
+        async _restoreState() {
+            const text = await vja.session.get(_FORM_STATE_KEY);
+            if (!text) return;
+            await vja.session.delete(_FORM_STATE_KEY);
+            const st = JSON.parse(text);
+            Object.assign(_formParams, st.params || {});
+            _formHistory.push(...(st.history || []));
+            if (!st.inputs) return;
+            if (document.readyState === "loading") await new Promise((done) => document.addEventListener("DOMContentLoaded", () => setTimeout(done, 0)));
+            vja.widget.setAllInputs(st.inputs);
         },
 
         // 履歴をクリア
         clearHistory() { _formHistory.length = 0; },
 
         // 画面間パラメータ
-        setParam(key, value) { _formParams[key] = value; },
+        setParam(key, value) { _nextParams[key] = value; },
         getParam(key, defaultVal = null) {
-            return key in _formParams ? _formParams[key] : defaultVal;
+            const all = { ..._formParams, ..._nextParams };
+            return key in all ? all[key] : defaultVal;
         },
-        clearParams() { Object.keys(_formParams).forEach(k => delete _formParams[k]); },
-        getAllParams() { return { ..._formParams }; },
+        clearParams() { [_formParams, _nextParams].forEach((o) => Object.keys(o).forEach((k) => delete o[k])); },
+        getAllParams() { return { ..._formParams, ..._nextParams }; },
 
         // 現在の入力内容を保存
         saveInputs() { return vja.widget.getAllInputs(); },
@@ -1393,6 +1415,7 @@ import { parseCsvLine, parseTsv } from "../shared/csv-utils";
     // ════════════════════════════════════════════════
     vja.navigate = async function (formName) {
         try {
+            await _saveFormState(_nextParams, null);
             const result = await vja.project.navigate(formName);
             if (!result.ok) {
                 console.error("[vja] navigate error:", result.error);
