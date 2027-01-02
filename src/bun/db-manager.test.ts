@@ -121,3 +121,50 @@ describe("importCsvText / importJsonData", () => {
         expect(rows()).toEqual([]);
     });
 });
+
+describe("initProjectDb: テーブルの作り変え", () => {
+    const col = (name: string, o: any = {}) => ({ name, type: "TEXT", notNull: false, pk: false, index: false, ...o });
+    const id = col("id", { type: "INTEGER", pk: true });
+    const t = (name: string, updatedAt: string, ...cols: any[]) => ({ name, updatedAt, columns: cols });
+    const all = (sql: string) => getProjectDb(_dir).query(sql).all() as any[];
+    // 会社名だけの取引先が2件（片方は会社名なし）入った状態を作る
+    const old = async () => {
+        await initProjectDb(_dir, [t("customers", "2027-01-01", id, col("company"))]);
+        getProjectDb(_dir).run("INSERT INTO customers (id, company) VALUES (1, '青空商事'), (2, NULL)");
+    };
+
+    test("必須の列を足せない時、データは元のまま残り、後のテーブルは作られる", async () => {
+        await old();
+        const failures = await initProjectDb(_dir, [t("customers", "2027-01-02", id, col("name", { labelJa: "顧客名", notNull: true })), t("stocks", "2027-01-02", id, col("amount"))]);
+        expect(failures).toEqual([{ table: "customers", reason: "必須の列「顧客名（name）」に、値の無いデータがあります。" }]);
+        expect(all("SELECT * FROM customers ORDER BY id")).toEqual([{ id: 1, company: "青空商事" }, { id: 2, company: null }]);
+        expect(all("SELECT * FROM stocks")).toEqual([]);
+        expect(all("SELECT name FROM sqlite_master WHERE name LIKE '__vja_tmp%'")).toEqual([]);
+    });
+    test("失敗したテーブルは次の起動でもう一度試し、定義を直せば作り変えられる", async () => {
+        await old();
+        const ng = [t("customers", "2027-01-02", id, col("company"), col("rank", { notNull: true }))];
+        expect(await initProjectDb(_dir, ng)).toHaveLength(1);
+        expect(await initProjectDb(_dir, ng)).toHaveLength(1);
+        expect(await initProjectDb(_dir, [t("customers", "2027-01-03", id, col("company"), col("rank", { notNull: true, useDefault: true, default: "B" }))])).toEqual([]);
+        expect(all("SELECT * FROM customers ORDER BY id")).toEqual([{ id: 1, company: "青空商事", rank: "B" }, { id: 2, company: null, rank: "B" }]);
+    });
+    test("今ある列を必須にする時、デフォルト値があれば、値の無いデータだけを埋める", async () => {
+        await old();
+        expect((await initProjectDb(_dir, [t("customers", "2027-01-02", id, col("company", { notNull: true }))]))[0].reason).toContain("「company」");
+        expect(await initProjectDb(_dir, [t("customers", "2027-01-03", id, col("company", { notNull: true, useDefault: true, default: "未設定" }))])).toEqual([]);
+        expect(all("SELECT company FROM customers ORDER BY id").map((r) => r.company)).toEqual(["青空商事", "未設定"]);
+    });
+    test("主キーの値が重なる時の説明", async () => {
+        await initProjectDb(_dir, [t("items", "2027-01-01", id, col("code"))]);
+        getProjectDb(_dir).run("INSERT INTO items (id, code) VALUES (1, 'A'), (2, 'A')");
+        const failures = await initProjectDb(_dir, [t("items", "2027-01-02", col("code", { pk: true }))]);
+        expect(failures[0].reason).toBe("主キーの列「code」に、同じ値のデータが2件以上あります。");
+        expect(all("SELECT * FROM items")).toHaveLength(2);
+    });
+    test("ふつうの作り変えは、失敗を返さずデータを引き継ぐ", async () => {
+        await old();
+        expect(await initProjectDb(_dir, [t("customers", "2027-01-02", id, col("company"), col("phone"))])).toEqual([]);
+        expect(all("SELECT * FROM customers WHERE id = 1")).toEqual([{ id: 1, company: "青空商事", phone: null }]);
+    });
+});

@@ -10,6 +10,7 @@ import { join } from "path";
 
 // ウィンドウを開いた時点で行う確認（openProjectWindowのテストが設定する）
 let _onOpen: () => void = () => { };
+const _boxes: any[] = []; // 表示したお知らせ
 let _fireClose: () => void = () => { }; // 最後に開いたウィンドウを閉じた時の通知
 mock.module("electrobun/bun", () => ({
     BrowserWindow: class {
@@ -18,7 +19,7 @@ mock.module("electrobun/bun", () => ({
         on(_name: string, fn: () => void) { _fireClose = fn; }
     },
     BrowserView: { defineRPC: () => ({}) },
-    Utils: {},
+    Utils: { showMessageBox: async (o: any) => { _boxes.push(o); return { response: 0 }; } },
 }));
 const runner = await import("./project-runner");
 const { closeProjectDb, getProjectDb } = await import("./db-manager");
@@ -150,6 +151,19 @@ describe("prepareProjectDb", () => {
 
 // OnStartと最初のフォームのLoadの順番。ウィンドウを開くとLoadが動くため、開く前にOnStartが終わっていること
 describe("openProjectWindow", () => {
+    test("作り変えられなかったテーブルがある時だけ、お知らせを出す", async () => {
+        _boxes.length = 0;
+        await open("vja.db.execute(\"INSERT INTO items (id, name) VALUES (1, 'りんご')\");");
+        expect(_boxes).toHaveLength(0);
+        runner.setProjectData({
+            forms: [], tables: [{ ...tables[0], columns: [...tables[0].columns, { name: "price", type: "INTEGER", notNull: true, pk: false, index: false }] }] as any, name: "t", dbDir: join(_dir, "db"), extRuntime: "",
+            cloudInfras: [], onStartCode: "", onExitCode: "", vjaPass: "",
+        });
+        await runner.openProjectWindow(join(_dir, "f.html"), 100, 100);
+        expect(_boxes).toHaveLength(1);
+        expect(_boxes[0].detail).toContain("【items】必須の列「price」");
+        expect(rows()).toEqual([{ id: 1, name: "りんご" }]);
+    });
     const open = async (onStartCode: string, onError?: (r: any) => void) => {
         const seen: any[] = [];
         _onOpen = () => { seen.push([runner._session.get("k"), rows().length]); };

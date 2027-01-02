@@ -8,7 +8,7 @@ import { join, dirname } from "path";
 import { homedir } from "os";
 import { writeLog } from "./logger";
 import { decompressGzip, parseCsvLine, execFetch } from "./bun-utils";
-import { initProjectDb, clearProjectDb, getProjectDb, closeProjectDb, backupProjectDb, restoreProjectDb, importCsvText, importJsonData } from "./db-manager";
+import { type TableInitFailure, initProjectDb, clearProjectDb, getProjectDb, closeProjectDb, backupProjectDb, restoreProjectDb, importCsvText, importJsonData } from "./db-manager";
 import type { VjaRPCType, TableDef } from "../shared/types";
 import {
     fileReadHandler, fileWriteHandler, fileReadBytesHandler, fileWriteBytesHandler,
@@ -199,11 +199,13 @@ const _runAppEventCode = async (name: string, code: string): Promise<void> => {
 // テーブルの作成・更新と、マスターCSVの取り込み
 // 【AIメモ】フォームのLoadがDBを使うため、必ずウィンドウを開く前に終わらせる（以前はrunOnStartの中にあり、
 // 初回起動ではLoadが先に動いて「unable to open database file」になっていた）
-export const prepareProjectDb = async (): Promise<void> => {
+// 戻り値: 新しい定義に作り変えられなかったテーブル
+export const prepareProjectDb = async (): Promise<TableInitFailure[]> => {
+    let failures: TableInitFailure[] = [];
     // テーブル定義があればDB初期化
     if (_currentProjectDbDir && _currentProjectTables.length > 0) {
         if (!existsSync(_currentProjectDbDir)) mkdirSync(_currentProjectDbDir, { recursive: true });
-        try { await initProjectDb(_currentProjectDbDir, _currentProjectTables); }
+        try { failures = await initProjectDb(_currentProjectDbDir, _currentProjectTables); }
         catch (e: any) { console.error("[db] DB初期化エラー:", e.message); }
     }
 
@@ -240,6 +242,20 @@ export const prepareProjectDb = async (): Promise<void> => {
             console.error(`[db] マスターCSVインポートエラー (${tbl.name}):`, e.message);
         }
     }
+    return failures;
+};
+
+// 作り変えられなかったテーブルを、利用者に知らせる（デザイナーからの実行・コンパイル後のアプリの両方）
+const _showDbFailures = (failures: TableInitFailure[]): void => {
+    if (failures.length === 0) return;
+    Promise.resolve(Utils.showMessageBox({
+        type: "warning", title: _currentProjectName || "vja",
+        message: "データベースのテーブルを、新しい定義に作り変えられませんでした。",
+        detail: failures.map(f => `【${f.table}】${f.reason}`).join("\n") +
+            "\n\n入っているデータは変わっていません。このテーブルを使う画面は、正しく動かないことがあります。" +
+            "\nテーブル編集でその列の「DEFAULT」を設定するか、「NOT NULL」を外すと、作り変えられます。",
+        buttons: ["OK"],
+    })).catch((e: any) => console.error("[db] テーブルの作り変えの失敗を表示できませんでした:", e.message));
 };
 
 export const runOnStart = async (): Promise<void> => {
@@ -315,7 +331,7 @@ export const openProjectWindow = async (htmlPath: string, w: number, h: number, 
     _session.clear();
     _onRuntimeError = onRuntimeError;
 
-    await prepareProjectDb();
+    const dbFailures = await prepareProjectDb();
     // 【AIメモ】OnStartは、必ずウィンドウを開く前に終わらせる。以前は開いた300ミリ秒後にタイマーで動かしており、
     // OnStartに時間がかかると最初のフォームのLoadが先に動いて、OnStartで用意した値や行が無い状態になっていた
     await runOnStart();
@@ -544,4 +560,5 @@ export const openProjectWindow = async (htmlPath: string, w: number, h: number, 
     _projectWindow.on("close", () => { _onProjectWindowClosed(); });
 
     console.log(`[project] opened: ${htmlPath} (${w}x${h})`);
+    _showDbFailures(dbFailures); // OKを押すまでBun側の処理が止まるため、ウィンドウを開いた後に出す
 };

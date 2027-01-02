@@ -29,6 +29,12 @@ export interface TableDef {
     updatedAt?: string; // ISO文字列 テーブルの最終更新時刻
 }
 
+// 新しい定義に作り変えられなかったテーブル（データは元のまま）。reason は利用者に見せる説明
+export interface TableInitFailure {
+    table: string;
+    reason: string;
+}
+
 // schema.json の型
 type SchemaRecord = Record<string, string>; // tableName → updatedAt
 
@@ -57,7 +63,10 @@ export const closeProjectDb = (): void => {
 // ── メイン: DB初期化・マイグレーション ───────────────
 // dbDir: プロジェクトの db/ ディレクトリパス
 // tables: vjaのテーブル定義配列
-export const initProjectDb = async (dbDir: string, tables: TableDef[]): Promise<void> => {
+// 戻り値: 作り変えられなかったテーブル。1つ失敗しても、残りのテーブルは続ける
+// 【AIメモ】以前は失敗した所で例外を投げて止まり、それより後のテーブルが作られなかった（画面では「一覧が空」にしか見えない）
+export const initProjectDb = async (dbDir: string, tables: TableDef[]): Promise<TableInitFailure[]> => {
+    const failures: TableInitFailure[] = [];
     if (!existsSync(dbDir)) mkdirSync(dbDir, { recursive: true });
 
     const dbPath     = join(dbDir, "app.db");
@@ -90,13 +99,28 @@ export const initProjectDb = async (dbDir: string, tables: TableDef[]): Promise<
         }
 
         // スキーマが新しい → マイグレーション
-        await _migrateTable(dbPath, dbDir, tbl);
+        try { await _migrateTable(dbPath, dbDir, tbl); }
+        catch (e: any) {
+            // schema.json は更新しない（次の起動で、もう一度作り変える）
+            failures.push({ table: tbl.name, reason: _migrateFailureReason(tbl, String(e?.message || e)) });
+            continue;
+        }
         schema[tbl.name] = tblUpdatedAt || new Date().toISOString();
     }
 
     // schema.json を更新
     await Bun.write(schemaPath, JSON.stringify(schema, null, 2));
     console.log(`[db] 初期化完了: ${dbPath}`);
+    return failures;
+};
+
+// SQLiteのエラー文を、利用者に見せる説明にする
+const _migrateFailureReason = (tbl: TableDef, message: string): string => {
+    const m = message.match(/(NOT NULL|UNIQUE) constraint failed: (.+)$/);
+    if (!m) return message;
+    const cols = m[2].split(",").map(s => s.trim().split(".").pop() || "")
+        .map(n => { const ja = tbl.columns.find(c => c.name === n)?.labelJa; return ja ? `${ja}（${n}）` : n; }).join("、");
+    return m[1] === "NOT NULL" ? `必須の列「${cols}」に、値の無いデータがあります。` : `主キーの列「${cols}」に、同じ値のデータが2件以上あります。`;
 };
 
 // ── テーブル作成 ──────────────────────────────────────
@@ -172,7 +196,12 @@ const _alterTable = async (db: Database, tbl: TableDef): Promise<void> => {
     const commonCols = newCols.filter(c => existingCols.includes(c));
     if (commonCols.length > 0) {
         const colList = commonCols.join(", ");
-        db.run(`INSERT INTO ${tmpName} (${colList}) SELECT ${colList} FROM ${tbl.name}`);
+        // 必須でデフォルト値のある列は、値の無いデータをデフォルト値で埋める（新しく増えた列は、列を指定しないのでDEFAULTが入る）
+        const srcList = commonCols.map(n => {
+            const c = tbl.columns.find(x => x.name === n)!;
+            return c.notNull && !c.pk && c.useDefault ? `COALESCE(${n}, ${_defaultLiteral(c)})` : n;
+        }).join(", ");
+        db.run(`INSERT INTO ${tmpName} (${colList}) SELECT ${srcList} FROM ${tbl.name}`);
     }
 
     // 5. 旧テーブルを DROP → 一時テーブルをリネーム
@@ -214,6 +243,13 @@ const _sqlLiteralForDefault = (value: string): string => {
     return "'" + v.replace(/'/g, "''") + "'";
 };
 
+// 列のデフォルト値のSQLリテラル
+const _defaultLiteral = (c: TableColumn): string => {
+    const raw = (c.default !== undefined && c.default !== "") ? c.default : _defaultValueForType(c.type);
+    const t = (c.type || "TEXT").toUpperCase();
+    return (t === "TEXT" || t === "BLOB") ? _sqlLiteralForDefault(raw) : raw;
+};
+
 const _generateDDL = (tbl: TableDef, overrideName?: string): string => {
     const name = overrideName || tbl.name;
     const cols = tbl.columns.filter(c => c.name.trim());
@@ -223,14 +259,7 @@ const _generateDDL = (tbl: TableDef, overrideName?: string): string => {
         let def = `  ${c.name} ${c.type}`;
         if (c.pk && pkCols.length === 1) def += " PRIMARY KEY";
         if (c.notNull && !c.pk)          def += " NOT NULL";
-        if (c.useDefault) {
-            const raw = (c.default !== undefined && c.default !== "")
-                ? c.default
-                : _defaultValueForType(c.type);
-            const t = (c.type || "TEXT").toUpperCase();
-            const dv = (t === "TEXT" || t === "BLOB") ? _sqlLiteralForDefault(raw) : raw;
-            def += ` DEFAULT ${dv}`;
-        }
+        if (c.useDefault) def += ` DEFAULT ${_defaultLiteral(c)}`;
         return def;
     });
 
