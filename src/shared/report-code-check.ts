@@ -178,6 +178,18 @@ export const addMissingAmountCell = (code: string, defs: ReportDef[], request: s
 //  ③ doc.field("客先", x): 帳票に「客先」が無く、相手先の差し込みが1つだけ（請求先）で、まだ入れていない → その名前にする（2026-12-31）。
 //     APIの説明の使用例の「客先」を7Bが写し、必ずエラーで止まるため。ほかの名前は、写しとは言えないので②だけ
 const PARTY_FIELD = /^(?:請求先|宛先|宛名|納品先|客先|取引先|得意先|顧客|お客様|会社)名?$/;
+// 帳票名の代わりに書かれた日本語の呼び名を、帳票名に直す（2027-01-02。begin('請求書') → begin('invoice')）。画面で付けられる帳票名は
+// 英数字だけで、日本語の呼び名は「説明」にあるため、7Bが呼び名の方を書くことがある。使う帳票（利用帳票がON）のうち、説明にその語があるものが
+// ちょうど1つで、使わない帳票の名前・説明にはその語が無い時だけ直す。
+// 説明の最初の文がその語だけの帳票（✨のAI作成は「請求書。…」と入れる）があれば、それを優先する（別の帳票を頼んでいるのかもしれない時は、検査の指摘に任せる）
+export const fixReportNames = (code: string, all: ReportDef[], used: string[]): string =>
+    code.replace(/(\bvja\.report\.(?:begin|pdf)\s*\(\s*)(["'`])((?:(?!\2).)*)\2/g, (src, head, q, name) => {
+        if (!name.trim() || all.some((d) => d.name === name)) return src;
+        const exact = all.filter((d) => (d.description || "").split("。")[0].trim() === name);
+        const hit = exact.length > 0 ? exact : all.filter((d) => d.name.includes(name) || (d.description || "").includes(name));
+        return hit.length === 1 && used.includes(hit[0].name) ? head + q + hit[0].name + q : src;
+    });
+
 export const fixReportFieldNames = (code: string, defs: ReportDef[], request: string): string => {
     let out = code;
     for (const b of code.matchAll(/(\w+)\s*=\s*await\s+vja\.report\.begin\s*\(\s*(["'`])((?:(?!\2).)*)\2/g)) {

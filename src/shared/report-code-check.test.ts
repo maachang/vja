@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { addDroppedNumberConditions, addMissingFieldSteps, fixStepTableName, removeImpossibleCondition, asksSeparatePdfs, gatherOrder, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, fixNumberConditionColumns, fixProductCondition, normalizeColumnWords, findDroppedConditions, removeInventedCondition, removeInventedNumberCondition, findInventedReportRows, findReportCodeIssues, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
+import { addDroppedNumberConditions, addMissingFieldSteps, fixStepTableName, removeImpossibleCondition, asksSeparatePdfs, gatherOrder, findReportSplitMismatch, separateUnit, conditionNames, fixNameConditionColumns, fixNumberConditionColumns, fixProductCondition, normalizeColumnWords, findDroppedConditions, removeInventedCondition, removeInventedNumberCondition, findInventedReportRows, findReportCodeIssues, fixReportNames, fixReportFieldNames, fixReportHeaderRows, removeInventedReportFields, removeInventedTaxCondition, removeUnknownTotalFields, findMissingFilter, fixFixedTaxClass, addMissingAmountCell } from "./report-code-check";
 import type { ReportDef } from "./report-model";
 
 const def = (): ReportDef => ({
@@ -696,5 +696,30 @@ describe("「ペンとノートの注文」（名前が2つの条件）", () => 
         expect(f(both, t)).toBe(both);
         expect(f(all, t, { ペン: "item" })).toBe(all); // 片方しか分からない時
         expect(f(all, "山田商店とペンの注文で請求書を作る", { 山田商店: "party", ペン: "item" })).toBe(all); // 列が違う時
+    });
+});
+
+describe("fixReportNames（帳票名の代わりに書かれた日本語の呼び名）", () => {
+    const d = (name: string, description?: string) => ({ name, description, pages: [] }) as any;
+    const inv = d("invoice", "請求書。取引先へ送る"), quo = d("quotation", "見積書。取引先へ出す");
+    const c = (n: string) => `const doc = await vja.report.begin("${n}");`;
+    test("使う帳票の説明にある呼び名を、帳票名に直す（begin・pdf）", () => {
+        expect(fixReportNames(c("請求書"), [inv, quo], ["invoice"])).toBe(c("invoice"));
+        expect(fixReportNames("const r = await vja.report.pdf('見積書', { head: {} });", [inv, quo], ["invoice", "quotation"])).toBe("const r = await vja.report.pdf('quotation', { head: {} });");
+    });
+    test("説明の最初の文がその呼び名の帳票を、途中に出てくるだけの帳票より優先する", () => {
+        const dn = d("delivery_note", "納品書。見積書の内容を納品する");
+        expect(fixReportNames(c("見積書"), [dn, quo], ["quotation"])).toBe(c("quotation"));
+        expect(fixReportNames(c("見積書"), [dn, quo], ["delivery_note"])).toBe(c("見積書"));
+    });
+    test("正しい名前・変数の名前は変えない", () => {
+        for (const s of [c("invoice"), "const doc = await vja.report.begin(name);", 'vja.app.toast("請求書");']) expect(fixReportNames(s, [inv], ["invoice"])).toBe(s);
+        expect(fixReportNames(c("請求書"), [d("請求書"), inv], ["請求書"])).toBe(c("請求書"));
+    });
+    test("使わない帳票のこと・どれか決まらない・説明に無い時は変えない", () => {
+        expect(fixReportNames(c("見積書"), [inv, quo], ["invoice"])).toBe(c("見積書"));
+        expect(fixReportNames(c("見積書"), [inv], ["invoice"])).toBe(c("見積書"));
+        expect(fixReportNames(c("請求書"), [inv, d("invoice2", "請求書。控え")], ["invoice"])).toBe(c("請求書"));
+        expect(fixReportNames(c("請求書"), [d("invoice")], ["invoice"])).toBe(c("請求書"));
     });
 });

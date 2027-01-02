@@ -231,7 +231,7 @@ function fixEventCodeGlyphs(code, wid, evName, yamlText, addPrompt) {
     const source = [yamlText, addPrompt, getEventField(wid, evName, "doc")].join("\n");
     const R = window.REPORT_AI, request = getEventField(wid, evName, "doc") || "", reports = getProjectData().reports || [];
     const grids = (getProjectData().widgets || []).filter((w) => w.tag === "datagrid").map((w) => w.name);
-    const fixed = window.EVENT_CODE_FIX.fixGridArrayAccess(R.removeInventedReportFields(window.EVENT_CODE_FIX.fixLodashGroupBy(window.KANJI_FIX.fixChineseGlyphs(code, source)), source, request), grids);
+    const fixed = window.EVENT_CODE_FIX.fixGridArrayAccess(R.removeInventedReportFields(window.EVENT_CODE_FIX.fixLodashGroupBy(R.fixReportNames(window.KANJI_FIX.fixChineseGlyphs(code, source), reports, (getProjectData().reportOptOverrides || {})[wid + "_" + evName] || [])), source, request), grids);
     return window.EVENT_CODE_FIX.fixBoundaryCompare(window.EVENT_CODE_FIX.fixUnionCondition(window.EVENT_CODE_FIX.fixExtraSqlParams(window.EVENT_CODE_FIX.fixRowNoOfNewReport(window.EVENT_CODE_FIX.fixSkippedReportRows(window.EVENT_CODE_FIX.fixAsyncForEach(window.EVENT_CODE_FIX.fixFixedConditionInput(R.addMissingAmountCell(R.fixReportHeaderRows(R.fixFixedTaxClass(R.removeUnknownTotalFields(R.fixReportFieldNames(R.fixReportRowNumbers(fixed), reports, request), reports, request), reports, getProjectData().tables || [], request), reports, request), reports, request), request, yamlText)), request))), request), source);
 }
 
